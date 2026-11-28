@@ -408,7 +408,7 @@ export class TextRenderer {
      * space is what the breaker measured.
      */
     const emitPiece = (
-      piece: { text: string; glyphs?: number[] },
+      piece: { text: string; glyphs?: number[]; readsAs?: string },
       shape: (word: string) => { text: string; glyphs?: number[] },
       rtl: boolean,
       x: number,
@@ -417,11 +417,12 @@ export class TextRenderer {
       runFont: RunFont,
       spacing: number,
     ): number => {
-      const push = (at: number, text: string, glyphs?: number[]): void => {
-        runs.push({ type: "text", x: at, text, ...(glyphs ? { glyphs } : {}), ...style });
+      const push = (at: number, text: string, glyphs?: number[], readsAs?: string): void => {
+        const reads = readsAs !== undefined && readsAs !== text ? { readsAs } : {};
+        runs.push({ type: "text", x: at, text, ...(glyphs ? { glyphs } : {}), ...reads, ...style });
       };
       if (extra === 0 || !piece.text.includes(" ")) {
-        push(x, piece.text, piece.glyphs);
+        push(x, piece.text, piece.glyphs, piece.readsAs);
         return runAdvance(objectManager, piece.text, runFont, spacing);
       }
       const spaceWidth = runAdvance(objectManager, " ", runFont, spacing);
@@ -429,13 +430,15 @@ export class TextRenderer {
       const words = piece.text.split(" ");
       if (piece.glyphs && rtl) words.reverse();
       let pen = x;
+      let at = 0; // where the word starts in the unshaped text, for its slice of `readsAs`
       words.forEach((word, i) => {
         if (word !== "") {
           const drawn = piece.glyphs ? shape(word) : { text: word };
-          push(pen, drawn.text, drawn.glyphs);
+          push(pen, drawn.text, drawn.glyphs, piece.readsAs?.slice(at, at + word.length));
           pen += runAdvance(objectManager, word, runFont, spacing);
         }
         if (i < words.length - 1) pen += spaceWidth + extra;
+        at += word.length + 1;
       });
       return pen - x;
     };
@@ -580,7 +583,13 @@ export class TextRenderer {
         const { fontFamily: family, fontSize: size, fontStyle: style } = run.font;
         const segLetterSpacing = run.letterSpacing;
         const runLigatures = run.font.ligatures ?? true;
-        const piece = shapedPiece(part, family, style, runLigatures);
+        const shaped = shapedPiece(part, family, style, runLigatures);
+        // Unshaped right-to-left text is the logical text reversed and MIRRORED: what each glyph stands
+        // for is that reversal unmirrored, so copying the text gives the brackets the author wrote.
+        const piece =
+          part.rtl && !shaped.glyphs
+            ? { ...shaped, readsAs: [...part.logical].reverse().join("") }
+            : shaped;
         const runText = piece.text;
         const runColor = segment.fontColor || color;
         // `vertical-align`: this run alone leaves the line's baseline. Its own decoration and link box

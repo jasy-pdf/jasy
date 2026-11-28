@@ -234,6 +234,42 @@ export class PdfBackend {
     return `[${out}${encode(chunk)}]`;
   }
 
+  /**
+   * Show operators for a run whose characters do not all read as drawn: each stretch that differs is
+   * marked content with `/ActualText`, so copy and search get what the author wrote while the page keeps
+   * the drawn glyph. The kerning stays: an adjustment that falls between two stretches opens the next
+   * one's array, so every glyph lands where the plain run would have put it.
+   */
+  static showReadingAs(
+    drawn: string[],
+    reads: string[],
+    kerns: number[],
+    encode: (t: string) => string,
+    pdfString: (t: string) => string,
+  ): string {
+    const gap = (i: number) => kerns[i] ?? 0; // no kerning: an empty list
+    const ops: string[] = [];
+    for (let start = 0; start < drawn.length; ) {
+      const differs = drawn[start] !== reads[start];
+      let end = start + 1;
+      while (end < drawn.length && (drawn[end] !== reads[end]) === differs) end++;
+      const inner = Array.from({ length: end - start - 1 }, (_, i) => gap(start + i));
+      const lead = start > 0 ? gap(start - 1) : 0;
+      const units = drawn.slice(start, end);
+      let show: string;
+      if (lead === 0 && inner.every((k) => k === 0)) {
+        show = `${encode(units.join(""))} Tj`;
+      } else {
+        const array = PdfBackend.kernedArray(units, inner, (chunk) => encode(chunk.join("")));
+        show = `${lead === 0 ? array : `[${-lead} ${array.slice(1)}`} TJ`;
+      }
+      const actual = reads.slice(start, end).join("");
+      ops.push(differs ? `/Span <</ActualText ${pdfString(actual)}>> BDC ${show} EMC` : show);
+      start = end;
+    }
+    return ops.join(" ");
+  }
+
   /** The path-construction operators for a command list. Shared by a filled path and by a clip. */
   private static pathOps(commands: readonly PathCommand[]): string {
     const f = (n: number) => n.toFixed(3);
@@ -424,9 +460,13 @@ export class PdfBackend {
             ? kerns.some((k) => k !== 0)
               ? `${PdfBackend.kernedArray(node.glyphs, kerns, (chunk) => `<${om.registerGlyphs(node.fontFamily, chunk, node.fontStyle)}>`)} TJ`
               : `<${shapedHex}> Tj`
-            : kerns.some((k) => k !== 0)
-              ? `${PdfBackend.kernedArray([...node.text], kerns, (chunk) => encode(chunk.join("")))} TJ`
-              : `${encode(node.text)} Tj`;
+            : node.readsAs !== undefined
+              ? PdfBackend.showReadingAs([...node.text], [...node.readsAs], kerns, encode, (t) =>
+                  om.pdfString(t),
+                )
+              : kerns.some((k) => k !== 0)
+                ? `${PdfBackend.kernedArray([...node.text], kerns, (chunk) => encode(chunk.join("")))} TJ`
+                : `${encode(node.text)} Tj`;
         // letterSpacing is the `Tc` operator: extra advance after EVERY glyph (an embedded
         // Identity-H font too - that is `Tw`, word spacing, which only touches single-byte code 32).
         const spacing = node.letterSpacing ? `${node.letterSpacing.toFixed(3)} Tc\n` : "";

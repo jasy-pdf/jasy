@@ -214,3 +214,44 @@ describe("a shaped run and the colour-emoji split", () => {
     expect(runs[0].glyphs).toEqual([...content].map((_, i) => 2000 + i));
   });
 });
+
+describe("a mirrored bracket reads as the one the author wrote", () => {
+  it("draws the mirror and says what it stands for", async () => {
+    const [run] = await drawn(
+      new TextElement({ content: "א(ב)", fontSize: 10, fontFamily: "Helvetica", direction: "rtl" }),
+    );
+    // Drawn right to left and mirrored: the closing bracket comes first and is drawn as "(".
+    expect(run!.text).toBe("(ב)א");
+    expect(run!.readsAs).toBe(")ב(א");
+  });
+
+  it("keeps it aligned when a justified line cuts the run into words", async () => {
+    const runs = await drawn(
+      new TextElement({
+        content: "א(ב) ג(ד) ה",
+        fontSize: 10,
+        fontFamily: "Helvetica",
+        direction: "rtl",
+        textAlignment: HorizontalAlignment.justify,
+      }),
+      100,
+    );
+    // The first line holds two words and is stretched, so it is drawn word by word.
+    expect(runs.filter((r) => r.readsAs !== undefined).length).toBeGreaterThan(1);
+    for (const r of runs.filter((r) => r.readsAs !== undefined)) {
+      expect([...r.readsAs!].length).toBe([...r.text].length);
+      expect(r.readsAs).toBe([...r.text].map((c) => ({ "(": ")", ")": "(" })[c] ?? c).join(""));
+    }
+    expect(runs.some((r) => r.readsAs !== undefined)).toBe(true);
+  });
+
+  it("is absent where nothing is mirrored - left to right, or no bracket", async () => {
+    const ltr = await drawn(
+      new TextElement({ content: "a(b)", fontSize: 10, fontFamily: "Helvetica" }),
+    );
+    const plain = await drawn(
+      new TextElement({ content: "אב", fontSize: 10, fontFamily: "Helvetica", direction: "rtl" }),
+    );
+    expect([...ltr, ...plain].every((r) => r.readsAs === undefined)).toBe(true);
+  });
+});
