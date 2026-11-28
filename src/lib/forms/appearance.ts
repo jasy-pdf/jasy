@@ -18,7 +18,7 @@ export interface FaceFont {
 /**
  * The part of a field's text its font can draw, and the code points it cannot. A field face draws every
  * character as a glyph - a space and a soft hyphen too, which `coverText` leaves to the line breaker -
- * so a font without them would draw a .notdef there.
+ * so a font without them would draw a .notdef there. A CR or CRLF is a line break, as `\n` is.
  */
 export function coverFieldText(
   text: string,
@@ -26,7 +26,7 @@ export function coverFieldText(
   style: FontStyle,
   metrics: FontMetrics,
 ): CoverageResult {
-  const covered = coverText(text, family, style, metrics, false);
+  const covered = coverText(text.replace(/\r\n?/g, "\n"), family, style, metrics, false);
   const lacks = (cp: number) =>
     (cp === 0x20 || cp === 0xad) && !metrics.hasGlyph(cp, family, style);
   if (![...covered.text].some((c) => lacks(c.codePointAt(0)!))) return covered;

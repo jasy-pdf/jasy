@@ -23,3 +23,23 @@ describe("readToUnicode", () => {
     expect(map.get(0x21)).toEqual([0x41]);
   });
 });
+
+describe("readToUnicode - what a hostile or unusual file may hold", () => {
+  it("allows whitespace inside a hex string", () => {
+    expect(readToUnicode("1 beginbfchar\n<00 03> <00 41>\nendbfchar").get(3)).toEqual([0x41]);
+    expect(readToUnicode("1 beginbfrange\n<00 10> <00 11> <00 41>\nendbfrange").get(0x11)).toEqual([
+      0x42,
+    ]);
+  });
+
+  it("refuses a range past two-byte codes instead of expanding it", () => {
+    const started = performance.now();
+    const map = readToUnicode("1 beginbfrange\n<00000000> <FFFFFFFF> <0041>\nendbfrange");
+    expect(map.size).toBe(0);
+    expect(performance.now() - started).toBeLessThan(100);
+  });
+
+  it("refuses a range that runs backwards", () => {
+    expect(readToUnicode("1 beginbfrange\n<0012> <0010> <0041>\nendbfrange").size).toBe(0);
+  });
+});

@@ -831,6 +831,24 @@ describe("fillForm - a form jasy made in an embedded font fills in that font", (
     expect(new TextDecoder("latin1").decode(bytes.subarray(original.length))).not.toMatch(/Type0/);
   });
 
+  it("a CR or CRLF in a value is a line break, not a missing character", async () => {
+    const original = await renderToBytes(
+      Document([
+        Page([TextField({ name: "m", width: 120, height: 60, multiline: true, value: "x" })]),
+      ]),
+    );
+    // In an embedded font, which has no glyph for a CR: Helvetica's WinAnsi happens to encode one.
+    const font = new Uint8Array(buildLigatureTtf());
+    const { bytes, warnings } = await fillForm(original, { m: "A\r\nB\rA" }, { font });
+    expect(warnings).toEqual([]);
+    const { doc, field } = readBack(bytes);
+    const ap = doc.resolve(
+      get(doc.resolve(get(doc.getObject(field("m")!.widgets[0].num!), "AP")), "N"),
+    );
+    const drawn = new TextDecoder("latin1").decode(doc.streamData(ap as never));
+    expect(drawn.match(/> Tj/g)).toHaveLength(3); // three lines
+  });
+
   it("a space its font lacks is not drawn as glyph 0: the viewer draws that field", async () => {
     const { warnings } = await fillForm(await made(), { t: "日 日" });
     expect(warnings.join("\n")).toMatch(/its font cannot draw U\+0020/);

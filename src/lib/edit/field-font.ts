@@ -158,18 +158,25 @@ export class OwnFieldFonts {
 
   /**
    * Extend a face's ToUnicode by the ligature glyphs the fill drew and it does not list yet - otherwise
-   * the new value copies out wrong. Everything it already maps stays as it was.
+   * the new value copies out wrong. Everything it already maps stays as it was. Grouped by the ToUnicode
+   * object, which two fonts may share: each is read and written once, with every addition.
    */
   async finish(): Promise<void> {
+    const byObject = new Map<number, Map<number, number[]>>();
     for (const [family, ref] of this.toUnicode) {
-      const shaped = this.metrics.shapedGlyphs(family);
-      const stream = this.doc.resolve(ref);
-      if (shaped.size === 0 || !isRef(ref) || !isStream(stream)) continue;
+      if (!isRef(ref)) continue;
+      const added = byObject.get(ref.num) ?? new Map<number, number[]>();
+      for (const [glyph, codes] of this.metrics.shapedGlyphs(family)) added.set(glyph, codes);
+      byObject.set(ref.num, added);
+    }
+    for (const [num, shaped] of byObject) {
+      const stream = this.doc.getObject(num);
+      if (shaped.size === 0 || !isStream(stream)) continue;
       const known = readToUnicode(latin1FromBytes(this.doc.streamData(stream)));
       const added = [...shaped].filter(([glyph]) => !known.has(glyph));
       if (added.length === 0) continue;
       for (const [glyph, codes] of added) known.set(glyph, codes);
-      this.writer.update(ref.num, await newStream(this.doc, "", toUnicodeStream(known)));
+      this.writer.update(num, await newStream(this.doc, "", toUnicodeStream(known)));
     }
   }
 
@@ -182,13 +189,14 @@ export class OwnFieldFonts {
 
   private read(res: string): FieldFont | undefined {
     const { doc, metrics } = this;
-    const family = `JasyOwnFont-${res}`;
     // `res` is the name as written (it goes back out that way); /DR holds it decoded - /F#31 is /F1.
     const key = res.replace(/#([0-9A-Fa-f]{2})/g, (_, h: string) =>
       String.fromCharCode(parseInt(h, 16)),
     );
     const entry = get(doc.resolve(this.drFonts), key);
     if (!isRef(entry)) return undefined;
+    // By the font OBJECT: two names for one font measure and shape as one face.
+    const family = `JasyOwnFont-${entry.num}`;
     const type0 = doc.resolve(entry);
     const base = nameOf(get(type0, "BaseFont"));
     if (
@@ -222,23 +230,29 @@ export class OwnFieldFonts {
 /** Glyph -> code points, out of a ToUnicode CMap's `bfchar` and `bfrange` sections. */
 export function readToUnicode(cmap: string): Map<number, number[]> {
   const out = new Map<number, number[]>();
-  const units = (hex: string) => {
+  const units = (written: string) => {
+    const hex = written.replace(/\s+/g, ""); // a hex string may hold whitespace anywhere
     const u: number[] = [];
     for (let i = 0; i + 4 <= hex.length; i += 4) u.push(parseInt(hex.slice(i, i + 4), 16));
     return [...String.fromCharCode(...u)].map((c) => c.codePointAt(0)!);
   };
   for (const [, body] of cmap.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
-    for (const [, src, dst] of body!.matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]*)>/g))
-      out.set(parseInt(src!, 16), units(dst!));
+    for (const [, src, dst] of body!.matchAll(/<([0-9A-Fa-f\s]+)>\s*<([0-9A-Fa-f\s]*)>/g))
+      out.set(parseInt(src!.replace(/\s+/g, ""), 16), units(dst!));
   }
   for (const [, body] of cmap.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
     for (const [, lo, hi, dst] of body!.matchAll(
-      /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(<[0-9A-Fa-f]*>|\[[^\]]*\])/g,
+      /<([0-9A-Fa-f\s]+)>\s*<([0-9A-Fa-f\s]+)>\s*(<[0-9A-Fa-f\s]*>|\[[^\]]*\])/g,
     )) {
-      const from = parseInt(lo!, 16);
-      const to = parseInt(hi!, 16);
+      const from = parseInt(lo!.replace(/\s+/g, ""), 16);
+      const to = parseInt(hi!.replace(/\s+/g, ""), 16);
+      // Identity-H codes are two bytes: a range past them is not one this font can hold, and expanding
+      // it would be a hostile file's way to stall the fill.
+      if (!(from <= to && to <= 0xffff)) continue;
       if (dst!.startsWith("[")) {
-        [...dst!.matchAll(/<([0-9A-Fa-f]*)>/g)].forEach(([, d], i) => out.set(from + i, units(d!)));
+        [...dst!.matchAll(/<([0-9A-Fa-f\s]*)>/g)]
+          .slice(0, to - from + 1)
+          .forEach(([, d], i) => out.set(from + i, units(d!)));
       } else {
         const base = units(dst!.slice(1, -1));
         for (let g = from; g <= to; g++)
