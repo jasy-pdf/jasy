@@ -849,6 +849,11 @@ describe("fillForm - a form jasy made in an embedded font fills in that font", (
     expect(drawn.match(/> Tj/g)).toHaveLength(3); // three lines
   });
 
+  it("a single-line field draws a line break as a space - and checks it as one", async () => {
+    const { warnings } = await fillForm(await made(), { t: "日\n日" });
+    expect(warnings.join("\n")).toMatch(/its font cannot draw U\+0020/);
+  });
+
   it("a space its font lacks is not drawn as glyph 0: the viewer draws that field", async () => {
     const { warnings } = await fillForm(await made(), { t: "日 日" });
     expect(warnings.join("\n")).toMatch(/its font cannot draw U\+0020/);
@@ -947,11 +952,13 @@ describe("fillForm - a ligature the fill draws copies out right", () => {
       ]),
       { fonts: { Lig: lig }, fieldFont: true },
     );
-    expect(toUnicodeOf(made, "t")).not.toMatch(/<0004>/);
+    const before = toUnicodeOf(made, "t");
+    expect(before).not.toMatch(/<0004>/);
     const { bytes, warnings } = await fillForm(made, { t: "AB" });
     expect(warnings).toEqual([]);
     const map = toUnicodeOf(bytes, "t");
     expect(map).toMatch(/<0004> <00410042>/);
-    expect(map).toMatch(/<0001> <0041>/);
+    // Appended: the stream it had stays byte for byte, the new section goes before `endcmap`.
+    expect(map.startsWith(before.slice(0, before.lastIndexOf("endcmap")))).toBe(true);
   });
 });

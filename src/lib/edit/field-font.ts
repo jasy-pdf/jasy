@@ -2,10 +2,10 @@ import { zlibSync } from "fflate";
 import { FontStyle } from "../common/font-style.ts";
 import { HELV, type FaceFont } from "../forms/appearance.ts";
 import {
+  bfcharBlocks,
   cidFont,
   fontDescriptor,
   toUnicodeCMap,
-  toUnicodeStream,
   type0Font,
 } from "../utils/font-objects.ts";
 import type { PDFObjectManager } from "../utils/pdf-object-manager.ts";
@@ -14,7 +14,7 @@ import { isWoff, woffToSfnt } from "../utils/woff.ts";
 import { isWoff2, woff2ToSfnt } from "../utils/woff2.ts";
 import type { PdfDocument } from "./document.ts";
 import { get, isDict, isRef, isStream, nameOf, type PdfObject } from "./objects.ts";
-import { latin1FromBytes } from "../utils/bytes.ts";
+import { bytesFromLatin1, latin1FromBytes } from "../utils/bytes.ts";
 import type { IncrementalWriter } from "./writer.ts";
 
 /** The font a filled field's value is measured and drawn in. */
@@ -158,8 +158,9 @@ export class OwnFieldFonts {
 
   /**
    * Extend a face's ToUnicode by the ligature glyphs the fill drew and it does not list yet - otherwise
-   * the new value copies out wrong. Everything it already maps stays as it was. Grouped by the ToUnicode
-   * object, which two fonts may share: each is read and written once, with every addition.
+   * the new value copies out wrong. The additions are APPENDED before `endcmap`, so everything the stream
+   * held stays byte for byte, whatever the reader below makes of it. Grouped by the ToUnicode object,
+   * which two fonts may share: each is read and written once, with every addition.
    */
   async finish(): Promise<void> {
     const byObject = new Map<number, Map<number, number[]>>();
@@ -172,11 +173,13 @@ export class OwnFieldFonts {
     for (const [num, shaped] of byObject) {
       const stream = this.doc.getObject(num);
       if (shaped.size === 0 || !isStream(stream)) continue;
-      const known = readToUnicode(latin1FromBytes(this.doc.streamData(stream)));
-      const added = [...shaped].filter(([glyph]) => !known.has(glyph));
-      if (added.length === 0) continue;
-      for (const [glyph, codes] of added) known.set(glyph, codes);
-      this.writer.update(num, await newStream(this.doc, "", toUnicodeStream(known)));
+      const cmap = latin1FromBytes(this.doc.streamData(stream));
+      const end = cmap.lastIndexOf("endcmap");
+      const known = readToUnicode(cmap);
+      const added = new Map([...shaped].filter(([glyph]) => !known.has(glyph)));
+      if (added.size === 0 || end < 0) continue;
+      const extended = `${cmap.slice(0, end)}${bfcharBlocks(added)}\n${cmap.slice(end)}`;
+      this.writer.update(num, await newStream(this.doc, "", bytesFromLatin1(extended)));
     }
   }
 
@@ -228,24 +231,31 @@ export class OwnFieldFonts {
 }
 
 /** Glyph -> code points, out of a ToUnicode CMap's `bfchar` and `bfrange` sections. */
-export function readToUnicode(cmap: string): Map<number, number[]> {
+export function readToUnicode(written: string): Map<number, number[]> {
   const out = new Map<number, number[]>();
+  const cmap = written.replace(/%[^\r\n]*/g, ""); // a comment, anywhere between operands
+  // A hex string may hold whitespace anywhere, and an odd last digit stands for digit + 0.
+  const digits = (h: string) => {
+    const d = h.replace(/\s+/g, "");
+    return d.length % 2 ? d + "0" : d;
+  };
   const units = (written: string) => {
-    const hex = written.replace(/\s+/g, ""); // a hex string may hold whitespace anywhere
+    const hex = digits(written);
     const u: number[] = [];
-    for (let i = 0; i + 4 <= hex.length; i += 4) u.push(parseInt(hex.slice(i, i + 4), 16));
+    // UTF-16BE; a lone last byte (a one-byte destination) is a code unit of its own.
+    for (let i = 0; i < hex.length; i += 4) u.push(parseInt(hex.slice(i, i + 4), 16));
     return [...String.fromCharCode(...u)].map((c) => c.codePointAt(0)!);
   };
   for (const [, body] of cmap.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
     for (const [, src, dst] of body!.matchAll(/<([0-9A-Fa-f\s]+)>\s*<([0-9A-Fa-f\s]*)>/g))
-      out.set(parseInt(src!.replace(/\s+/g, ""), 16), units(dst!));
+      out.set(parseInt(digits(src!), 16), units(dst!));
   }
   for (const [, body] of cmap.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
     for (const [, lo, hi, dst] of body!.matchAll(
       /<([0-9A-Fa-f\s]+)>\s*<([0-9A-Fa-f\s]+)>\s*(<[0-9A-Fa-f\s]*>|\[[^\]]*\])/g,
     )) {
-      const from = parseInt(lo!.replace(/\s+/g, ""), 16);
-      const to = parseInt(hi!.replace(/\s+/g, ""), 16);
+      const from = parseInt(digits(lo!), 16);
+      const to = parseInt(digits(hi!), 16);
       // Identity-H codes are two bytes: a range past them is not one this font can hold, and expanding
       // it would be a hostile file's way to stall the fill.
       if (!(from <= to && to <= 0xffff)) continue;

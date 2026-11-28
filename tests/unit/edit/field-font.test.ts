@@ -43,3 +43,19 @@ describe("readToUnicode - what a hostile or unusual file may hold", () => {
     expect(readToUnicode("1 beginbfrange\n<0012> <0010> <0041>\nendbfrange").size).toBe(0);
   });
 });
+
+describe("readToUnicode - comments and short hex", () => {
+  it("skips a comment between operands, hex in it included", () => {
+    const map = readToUnicode(
+      "2 beginbfchar\n<0001> % was <00FF>\n<0041>\n% a whole line <0009> <0058>\n<0002> <0042>\nendbfchar",
+    );
+    expect([...map]).toEqual([
+      [1, [0x41]],
+      [2, [0x42]],
+    ]);
+  });
+
+  it("reads an odd digit count as if a 0 followed: <041> is U+0410", () => {
+    expect(readToUnicode("1 beginbfchar\n<0001> <041>\nendbfchar").get(1)).toEqual([0x410]);
+  });
+});

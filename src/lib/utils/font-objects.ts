@@ -99,6 +99,17 @@ export function toUnicodeCMap(
 
 /** A ToUnicode CMap for these glyph -> code points entries, in glyph order. */
 export function toUnicodeStream(byGlyph: ReadonlyMap<number, number[]>): Uint8Array {
+  const body =
+    `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n` +
+    `/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n` +
+    `/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n` +
+    `1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${bfcharBlocks(byGlyph)}\n` +
+    `endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`;
+  return bytesFromLatin1(body);
+}
+
+/** The `bfchar` sections for these entries, in glyph order, at most 100 per section. */
+export function bfcharBlocks(byGlyph: ReadonlyMap<number, number[]>): string {
   const hex4 = (n: number) => n.toString(16).padStart(4, "0").toUpperCase();
   // A code point above the BMP needs its surrogate PAIR here - a `bfchar` destination is UTF-16BE.
   const utf16 = (code: number) =>
@@ -112,13 +123,7 @@ export function toUnicodeStream(byGlyph: ReadonlyMap<number, number[]>): Uint8Ar
     const lines = block.map(([gid, codes]) => `<${hex4(gid)}> <${codes.map(utf16).join("")}>`);
     blocks.push(`${block.length} beginbfchar\n${lines.join("\n")}\nendbfchar`);
   }
-  const body =
-    `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n` +
-    `/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n` +
-    `/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n` +
-    `1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${blocks.join("\n")}\n` +
-    `endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`;
-  return bytesFromLatin1(body);
+  return blocks.join("\n");
 }
 
 export function type0Font(name: string, cidFont: number, toUnicode: number): string {

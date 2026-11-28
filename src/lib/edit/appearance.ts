@@ -163,8 +163,8 @@ export function bakeAppearance(
   if (field.type !== "Tx" && field.type !== "Ch") return undefined;
   const om = metrics;
   const dropped: number[] = [];
-  const cover = (text: string) => {
-    const covered = coverFieldText(text, font.family, font.style, om);
+  const cover = (text: string, multiline = false) => {
+    const covered = coverFieldText(text, font.family, font.style, om, multiline);
     dropped.push(...covered.dropped);
     return covered.text;
   };
@@ -190,7 +190,10 @@ export function bakeAppearance(
     // A choice stores an EXPORT value but shows its label - "DE" in /V, "Germany" on screen.
     const display =
       field.type === "Ch" ? (field.options?.find((o) => o.value === value)?.label ?? value) : value;
-    const shown = cover(look.password ? "•".repeat([...(display ?? "")].length) : (display ?? ""));
+    const shown = cover(
+      look.password ? "•".repeat([...(display ?? "")].length) : (display ?? ""),
+      look.multiline,
+    );
     const lines = shown
       ? wrapFieldValue(shown, font.family, size, font.style, innerWidth, om, look.multiline).map(
           measure,

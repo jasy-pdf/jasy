@@ -56,8 +56,9 @@ interface AppearanceFont {
   style: FontStyle;
   face: FaceFont;
   resources: string;
-  /** The text as this font can draw it: what it lacks is replaced or removed and reported, as in `Text`. */
-  cover(text: string): string;
+  /** The text as this font can draw it: what it lacks is replaced or removed and reported, as in `Text`.
+   *  Its line breaks stay only in a multiline field. */
+  cover(text: string, multiline?: boolean): string;
 }
 
 /** A widget in the structure tree (accessible tagging) names its slot in the ParentTree. */
@@ -269,8 +270,8 @@ export class AcroFormCollector {
     // Helvetica cannot draw a text it has to leave out OR replace (U+2011 drawn as "-"): redrawn from /DA
     // the original would be lost.
     const lost = (t: string) => {
-      const covered = coverFieldText(t, "Helvetica", NORMAL_STYLE, om);
-      return covered.dropped.length > 0 || covered.text !== t;
+      const covered = coverFieldText(t, "Helvetica", NORMAL_STYLE, om, true);
+      return covered.dropped.length > 0 || covered.text !== t.replace(/\r\n?/g, "\n");
     };
     const needed = this.fieldFont || texts.some(lost);
     if (inherited && needed && om.isCustomFont(inherited.family, inherited.style)) {
@@ -297,8 +298,8 @@ export class AcroFormCollector {
    */
   private faceFont(node: FormFieldNode, om: PDFObjectManager): AppearanceFont {
     // A glyph the font lacks would draw as .notdef (PDF/A forbids it) or, in Helvetica, as "?".
-    const cover = (family: string, style: FontStyle) => (text: string) => {
-      const { text: drawable, dropped } = coverFieldText(text, family, style, om);
+    const cover = (family: string, style: FontStyle) => (text: string, multiline?: boolean) => {
+      const { text: drawable, dropped } = coverFieldText(text, family, style, om, multiline);
       if (dropped.length > 0) om.reportMissingGlyph?.(dropped);
       return drawable;
     };
@@ -342,6 +343,7 @@ export class AcroFormCollector {
     // A password field shows the mask, never the characters - the value still lives in /V.
     const value = font.cover(
       f.password ? "•".repeat([...(f.value ?? "")].length) : (f.value ?? ""),
+      f.multiline,
     );
     const innerWidth = Math.max(1, node.width - 2 * (2 + node.style.borderWidth));
 
