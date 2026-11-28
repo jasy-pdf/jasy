@@ -133,7 +133,7 @@ Two consequences worth knowing, both pinned by tests:
 `[tl, tr, br, bl]`. Two radii sharing an edge are scaled down TOGETHER when they would overlap, so the
 outline can never fold back on itself; `overflow: "hidden"` clips to the same four corners.
 
-`bg` takes a colour **or a gradient** - `linearGradient(...)` / `radialGradient(...)` from
+`bg` takes a color **or a gradient** - `linearGradient(...)` / `radialGradient(...)` from
 `api/gradient.ts`. Gradients are written box-relative (an angle and stops, CSS convention: 0 points up,
 clockwise) and resolved against the box by the renderer.
 
@@ -348,7 +348,7 @@ document that uses one still reflow-able and still accessible.
 
 `Canvas` and `Svg` are the two producers of the same vector layer, so anything one can draw the other
 can. What is beyond both but still expressible in PDF - text render modes, blend modes, tiling
-patterns, CMYK and spot colours, soft masks, optional-content layers - is listed in `todo.md` under
+patterns, CMYK and spot colors, masks (SVG `<mask>`), optional-content layers - is listed in `todo.md` under
 Roadmap to 1.1, each one independently shippable.
 
 ---
