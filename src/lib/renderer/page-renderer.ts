@@ -4,8 +4,53 @@ import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import { RendererRegistry, type RenderScope } from "../utils/renderer-registry.ts";
 import { Orientation } from "../common/pdf-config.ts";
 import { IRNode } from "../ir/display-list.ts";
+import { IDENTITY, applyAffine, isIdentity, multiply, type Affine } from "../common/affine.ts";
 import { PdfBackend } from "./pdf-backend.ts";
 import { PositionedRenderer } from "./positioned-renderer.ts";
+
+type SideChannel = Extract<IRNode, { type: "link" | "formfield" | "anchor" | "outline" }>;
+
+/** The page's side-channel nodes, each with the matrix its content is drawn through: annotations and
+ *  jump targets live in page space, so the `cm` the content stream applies is applied to them here. */
+function sideChannels(nodes: IRNode[]): { node: SideChannel; matrix: Affine }[] {
+  const stack: Affine[] = [IDENTITY];
+  const out: { node: SideChannel; matrix: Affine }[] = [];
+  for (const node of nodes) {
+    const matrix = stack[stack.length - 1]!;
+    if (node.type === "transform-push") stack.push(multiply(matrix, node.matrix));
+    else if (node.type === "transform-pop") stack.pop();
+    else if (
+      node.type === "link" ||
+      node.type === "formfield" ||
+      node.type === "anchor" ||
+      node.type === "outline"
+    ) {
+      out.push({ node, matrix });
+    }
+  }
+  return out;
+}
+
+/** A box's corners through `m`, counterclockwise from its bottom-left - the order /QuadPoints wants. */
+function corners(m: Affine, x: number, y: number, width: number, height: number) {
+  return [
+    applyAffine(m, x, y),
+    applyAffine(m, x + width, y),
+    applyAffine(m, x + width, y + height),
+    applyAffine(m, x, y + height),
+  ];
+}
+
+/** The top of a jump target as drawn; `y` is its unturned top in page space. */
+function targetTop(
+  node: { x: number; y: number; width: number; height: number },
+  matrix: Affine,
+): number {
+  if (isIdentity(matrix)) return node.y;
+  return Math.max(
+    ...corners(matrix, node.x, node.y - node.height, node.width, node.height).map(([, y]) => y),
+  );
+}
 
 export class PageRenderer {
   static async render(page: PageElement, objectManager: PDFObjectManager): Promise<number> {
@@ -96,8 +141,9 @@ export class PageRenderer {
     // rect + href become a /Link annotation object. `/Border [0 0 0]` hides the default visible frame;
     // the URL is escaped like any PDF literal string. Refs are collected into the page's /Annots below.
     const num = (n: number) => Number(n.toFixed(2));
+    const placed = sideChannels(flipped);
     const annotRefs: string[] = [];
-    for (const node of flipped) {
+    for (const { node, matrix } of placed) {
       if (node.type !== "link" && node.type !== "formfield") continue;
       // Tagged, every annotation names its structure element (PDF/UA 7.18).
       const structKey = structCtx ? node.structKey : undefined;
@@ -116,7 +162,16 @@ export class PageRenderer {
         annotRefs.push(`${widget} 0 R`);
         continue;
       }
-      const rect = `[${num(node.x)} ${num(node.y)} ${num(node.x + node.width)} ${num(node.y + node.height)}]`;
+      // Turned, the link is the quadrilateral its content is drawn in, inside its bounds as /Rect.
+      let rect = `[${num(node.x)} ${num(node.y)} ${num(node.x + node.width)} ${num(node.y + node.height)}]`;
+      let quad = "";
+      if (!isIdentity(matrix)) {
+        const points = corners(matrix, node.x, node.y, node.width, node.height);
+        const xs = points.map(([x]) => x);
+        const ys = points.map(([, y]) => y);
+        rect = `[${[Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(num).join(" ")}]`;
+        quad = ` /QuadPoints [${points.flat().map(num).join(" ")}]`;
+      }
       // Either an external URL (/URI) or an internal named destination (/GoTo, resolved via /Names /Dests).
       // The Link IR guarantees exactly one is set; prefer `dest` when present.
       const action =
@@ -128,7 +183,7 @@ export class PageRenderer {
           ? ""
           : ` /StructParent ${structParent} /Contents ${objectManager.pdfString(node.alt ?? "")}`;
       const annot = objectManager.addObject(
-        `<< /Type /Annot /Subtype /Link /Rect ${rect} /Border [0 0 0] ${action}${tagged} >>`,
+        `<< /Type /Annot /Subtype /Link /Rect ${rect}${quad} /Border [0 0 0] ${action}${tagged} >>`,
       );
       tag(annot);
       annotRefs.push(`${annot} 0 R`);
@@ -147,18 +202,18 @@ export class PageRenderer {
     if (structCtx) objectManager.struct.setPageObject(structCtx.structParents, pageObjNum);
 
     // Bookmarks + named destinations: an `Outline`/`Anchor` IR node drew nothing; record it now that the
-    // page's object number is known. `node.y` is already Y-flipped to the page-space scroll target.
+    // page's object number is known, at the top of what is drawn.
     // PDFRenderer builds /Outlines and /Names /Dests at the end.
-    for (const node of flipped) {
+    for (const { node, matrix } of placed) {
       if (node.type === "outline") {
         objectManager.outline.add({
           title: node.title,
           level: node.level,
           pageObjNum,
-          top: node.y,
+          top: targetTop(node, matrix),
         });
       } else if (node.type === "anchor") {
-        objectManager.dests.add(node.name, { pageObjNum, top: node.y });
+        objectManager.dests.add(node.name, { pageObjNum, top: targetTop(node, matrix) });
       }
     }
     return pageObjNum;

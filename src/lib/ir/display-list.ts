@@ -173,9 +173,7 @@ export interface ClipPop {
  * one target is set: `href` is an external URL (a `/URI` action); `dest` is a named destination inside
  * this document (a `/GoTo` action, resolved via the catalog `/Names /Dests` tree - see `Anchor`). The
  * rect is the clickable region in top-left engine coords; the Y-flip converts it to PDF page space.
- *
- * NOTE: a Link inside a `TransformPush` is NOT yet rotated with it - the annotation rect lives in page
- * space and ignores the content-stream matrix. Completing that is a planned follow-up (see todo.md).
+ * Inside a `TransformPush` the page maps it through the same matrix its content is drawn with.
  */
 export interface Link {
   type: "link";
@@ -192,24 +190,31 @@ export interface Link {
 
 /**
  * A named destination anchor - a jump TARGET for an internal `Link({ to })`. Like `Link` it draws
- * NOTHING; it registers `name` -> (this page, `y`) in the catalog `/Names /Dests` name tree. `y` is the
- * top of the target in top-left engine coords (the Y-flip turns it into the page-space scroll target).
+ * NOTHING; it registers `name` -> (this page, its top) in the catalog `/Names /Dests` name tree. The box
+ * is the target's, `y` its top in top-left engine coords (the Y-flip turns it into the page-space scroll
+ * target); the box is there so a rotated target scrolls to the top of what is drawn.
  */
 export interface Anchor {
   type: "anchor";
+  x: number;
   y: number;
+  width: number;
+  height: number;
   name: string;
 }
 
 /**
  * A document-outline (bookmark) anchor. Like `Link` it draws NOTHING - it becomes an entry in the PDF
- * outline tree (`/Outlines`), a side channel the viewer shows in its bookmark panel. `y` is the top of
- * the target in top-left engine coords (the Y-flip turns it into the page-space scroll target); `level`
- * (1-based) nests the entry under the nearest preceding entry of a smaller level.
+ * outline tree (`/Outlines`), a side channel the viewer shows in its bookmark panel. The box is the
+ * target's, as on an `Anchor`; `level` (1-based) nests the entry under the nearest preceding entry of a
+ * smaller level.
  */
 export interface Outline {
   type: "outline";
+  x: number;
   y: number;
+  width: number;
+  height: number;
   title: string;
   level: number;
 }

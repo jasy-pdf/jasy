@@ -20,6 +20,13 @@ export class AnchorElement extends ProxyElement {
   }
 
   override getProps() {
-    return { name: this.name, child: this.child, y: this.y };
+    return {
+      name: this.name,
+      child: this.child,
+      x: this.x,
+      y: this.y,
+      width: this.width,
+      height: this.height,
+    };
   }
 }

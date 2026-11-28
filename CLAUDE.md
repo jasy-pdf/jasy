@@ -541,10 +541,9 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
    `.ttc` is refused by name in `TTFParser` (`FontFormatError`), on every path. Color-emoji
    deferrals: COLR v1 rotate/skew, variable paints, sweep gradients, CFF/sbix/CBDT bitmap fonts (so no
    Apple Color Emoji).
-3. **A transform does not carry its side channels** - `Link`/`Anchor`/`Outline` are page `/Annots` and
-   never see the `cm` matrix, so a rotated link keeps an un-rotated hit area. react-pdf gets it WRONG
-   rather than missing (measured); a matrix stack at the `flipY` seam → `/QuadPoints` would make us
-   the only one right. LOW.
+3. **A form field inside a transform keeps an unturned widget.** Links and jump targets follow the `cm`
+   (`sideChannels` in `page-renderer.ts`: the same matrices the content is drawn with, a link as
+   `/QuadPoints`); a widget would need its appearance drawn turned. LOW.
 4. **XMP stays unencrypted** (`/EncryptMetadata false`, the industry norm), so the title is readable
    without the password in accessible mode.
 5. **The test tree is not type-checked** (ISSUE-6): `tsc` covers `src/**` only; tests that import

@@ -23,6 +23,14 @@ export class BookmarkElement extends ProxyElement {
   }
 
   override getProps() {
-    return { title: this.title, level: this.level, child: this.child, y: this.y };
+    return {
+      title: this.title,
+      level: this.level,
+      child: this.child,
+      x: this.x,
+      y: this.y,
+      width: this.width,
+      height: this.height,
+    };
   }
 }
