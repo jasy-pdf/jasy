@@ -31,6 +31,7 @@ export interface StrokeOptions {
   width?: number;
   cap?: StrokeStyle["cap"];
   join?: StrokeStyle["join"];
+  /** Default 10, as in Canvas2D (SVG's is 4), so code ported from a browser canvas draws the same corners. */
   miterLimit?: number;
   /** Dash lengths in points, plus the phase to start at. */
   dash?: number[];
@@ -252,7 +253,7 @@ export class CanvasPainter {
       width: options.width ?? 1,
       cap: options.cap,
       join: options.join,
-      miterLimit: options.miterLimit,
+      miterLimit: options.miterLimit ?? 10,
       dash: options.dash,
       dashOffset: options.dashOffset,
     };
