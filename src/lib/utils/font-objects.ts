@@ -84,21 +84,28 @@ export function cidFont(
 export function toUnicodeCMap(
   ttf: TTFParser,
   glyphs: EmbeddedGlyphs,
-  shapedOrigins: Map<number, number[]> = new Map(),
+  shapedOrigins: ReadonlyMap<number, number[]> = new Map(),
 ): Uint8Array {
+  const rev = ttf.reverseCmap();
+  // A whole font: every glyph the cmap names, and the shaped ones it does not (a ligature).
+  const ids = glyphs === "all" ? new Set([...rev.keys(), ...shapedOrigins.keys()]) : glyphs;
+  const entries = new Map<number, number[]>();
+  for (const g of ids) {
+    const codes = shapedOrigins.get(g) ?? (rev.has(g) ? [rev.get(g)!] : undefined);
+    if (codes) entries.set(g, codes);
+  }
+  return toUnicodeStream(entries);
+}
+
+/** A ToUnicode CMap for these glyph -> code points entries, in glyph order. */
+export function toUnicodeStream(byGlyph: ReadonlyMap<number, number[]>): Uint8Array {
   const hex4 = (n: number) => n.toString(16).padStart(4, "0").toUpperCase();
   // A code point above the BMP needs its surrogate PAIR here - a `bfchar` destination is UTF-16BE.
   const utf16 = (code: number) =>
     code > 0xffff
       ? hex4(0xd800 + ((code - 0x10000) >> 10)) + hex4(0xdc00 + ((code - 0x10000) & 0x3ff))
       : hex4(code);
-  const rev = ttf.reverseCmap();
-  // A whole font: every glyph the cmap names, and the shaped ones it does not (a ligature).
-  const ids = glyphs === "all" ? new Set([...rev.keys(), ...shapedOrigins.keys()]) : glyphs;
-  const entries = [...ids]
-    .sort((a, b) => a - b)
-    .filter((g) => shapedOrigins.has(g) || rev.has(g))
-    .map((g) => [g, shapedOrigins.get(g) ?? [rev.get(g)!]] as [number, number[]]);
+  const entries = [...byGlyph].sort(([a], [b]) => a - b);
   const blocks: string[] = [];
   for (let i = 0; i < entries.length; i += 100) {
     const block = entries.slice(i, i + 100);

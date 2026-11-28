@@ -455,7 +455,7 @@ export async function fillForm(
       : undefined;
   // The font handed in, else the one a field names when the file holds it whole, else Helvetica.
   const helv = helvFieldFont(writer);
-  const own = metrics ? new OwnFieldFonts(doc, metrics, drFonts) : undefined;
+  const own = metrics ? new OwnFieldFonts(doc, writer, metrics, drFonts) : undefined;
   const fontFor = (da: string | undefined): FieldFont => embedded ?? own?.for(da) ?? helv;
   // Only collected when a flatten follows in this same pass; see `FreshAppearances` for why it exists.
   const fresh = options.flatten ? new Map<number, PdfRef>() : undefined;
@@ -575,6 +575,9 @@ export async function fillForm(
   // ZapfDingbats they do not ship.
   // With a flatten following there is nothing left to answer it for, and that pass rewrites the same
   // /AcroForm dictionary anyway.
+  // Every field is drawn: the fonts drawn in can list the ligature glyphs that took.
+  await embedded?.finish();
+  await own?.finish();
   const needAppearances = bake && !someBakeFailed ? "false" : "true";
   const formChanges: Record<string, string | undefined> = { NeedAppearances: needAppearances };
   if (embedded?.used) {

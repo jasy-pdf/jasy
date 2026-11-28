@@ -1,7 +1,7 @@
 import type { FontStyle } from "../common/font-style.ts";
 import type { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import type { FormFieldNode } from "../ir/display-list.ts";
-import { coverText } from "../text/glyph-coverage.ts";
+
 import { NORMAL_STYLE, escName, num2, pdfColor } from "./pdf.ts";
 import {
   type FieldLine,
@@ -9,6 +9,7 @@ import {
   HELV,
   checkboxOff,
   checkboxOn,
+  coverFieldText,
   listBoxFace,
   pushButtonFace,
   radioOff,
@@ -265,9 +266,13 @@ export class AcroFormCollector {
    */
   private daFont(node: FormFieldNode, texts: string[], om: PDFObjectManager): string {
     const inherited = node.font;
-    const needed =
-      this.fieldFont ||
-      texts.some((t) => coverText(t, "Helvetica", NORMAL_STYLE, om, false).dropped.length > 0);
+    // Helvetica cannot draw a text it has to leave out OR replace (U+2011 drawn as "-"): redrawn from /DA
+    // the original would be lost.
+    const lost = (t: string) => {
+      const covered = coverFieldText(t, "Helvetica", NORMAL_STYLE, om);
+      return covered.dropped.length > 0 || covered.text !== t;
+    };
+    const needed = this.fieldFont || texts.some(lost);
     if (inherited && needed && om.isCustomFont(inherited.family, inherited.style)) {
       const { fontIndex, resourceIndex } = om.embedWhole(inherited.family, inherited.style)!;
       this.daFonts.set(`F${fontIndex}`, resourceIndex);
@@ -293,7 +298,7 @@ export class AcroFormCollector {
   private faceFont(node: FormFieldNode, om: PDFObjectManager): AppearanceFont {
     // A glyph the font lacks would draw as .notdef (PDF/A forbids it) or, in Helvetica, as "?".
     const cover = (family: string, style: FontStyle) => (text: string) => {
-      const { text: drawable, dropped } = coverText(text, family, style, om, false);
+      const { text: drawable, dropped } = coverFieldText(text, family, style, om);
       if (dropped.length > 0) om.reportMissingGlyph?.(dropped);
       return drawable;
     };

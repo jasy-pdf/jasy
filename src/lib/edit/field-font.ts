@@ -1,13 +1,20 @@
 import { zlibSync } from "fflate";
 import { FontStyle } from "../common/font-style.ts";
 import { HELV, type FaceFont } from "../forms/appearance.ts";
-import { cidFont, fontDescriptor, toUnicodeCMap, type0Font } from "../utils/font-objects.ts";
+import {
+  cidFont,
+  fontDescriptor,
+  toUnicodeCMap,
+  toUnicodeStream,
+  type0Font,
+} from "../utils/font-objects.ts";
 import type { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import { TTFParser } from "../utils/ttf-parser.ts";
 import { isWoff, woffToSfnt } from "../utils/woff.ts";
 import { isWoff2, woff2ToSfnt } from "../utils/woff2.ts";
 import type { PdfDocument } from "./document.ts";
 import { get, isDict, isRef, isStream, nameOf, type PdfObject } from "./objects.ts";
+import { latin1FromBytes } from "../utils/bytes.ts";
 import type { IncrementalWriter } from "./writer.ts";
 
 /** The font a filled field's value is measured and drawn in. */
@@ -22,6 +29,12 @@ export interface FieldFont {
   resource(): Promise<string>;
   /** The field's new `/DA`, as written, when the font replaces the one it named; absent: unchanged. */
   da?(original: string | undefined): Promise<string>;
+}
+
+/** A stream we write, compressed and - in an encrypted document - enciphered. */
+async function newStream(doc: PdfDocument, extra: string, data: Uint8Array) {
+  const z = zlibSync(data);
+  return { dict: `${extra}/Filter /FlateDecode`, data: (await doc.encryptForWrite(z)) ?? z };
 }
 
 /** The standard Helvetica: what a field is drawn in when `fillForm` is given no font. */
@@ -48,6 +61,7 @@ export class EmbeddedFieldFont implements FieldFont {
   readonly style = FontStyle.Normal;
   readonly face: FaceFont;
   private type0?: Promise<number>;
+  private toUnicode?: number;
 
   /** The font file as handed in: TrueType, WOFF or WOFF2. */
   static async load(
@@ -70,7 +84,7 @@ export class EmbeddedFieldFont implements FieldFont {
     private readonly doc: PdfDocument,
     private readonly writer: IncrementalWriter,
     private readonly ttf: TTFParser,
-    metrics: PDFObjectManager,
+    private readonly metrics: PDFObjectManager,
     /** Its name in `/DR` and in the appearances, one the form does not use yet. */
     readonly res: string,
     /** A string as this file writes it, enciphered when the document is. */
@@ -98,17 +112,19 @@ export class EmbeddedFieldFont implements FieldFont {
     return this.str(daWithFont(original, this.res));
   }
 
+  /** Write its ToUnicode, once every field is drawn: a ligature glyph the fill drew is in it then. */
+  async finish(): Promise<void> {
+    if (this.toUnicode === undefined) return;
+    const map = toUnicodeCMap(this.ttf, "all", this.metrics.shapedGlyphs(FAMILY));
+    this.writer.update(this.toUnicode, await newStream(this.doc, "", map));
+  }
+
   private async write(): Promise<number> {
-    const stream = async (extra: string, data: Uint8Array) => {
-      const z = zlibSync(data);
-      return {
-        dict: `${extra}/Filter /FlateDecode`,
-        data: (await this.doc.encryptForWrite(z)) ?? z,
-      };
-    };
     const program = this.ttf.getData();
     // /Length1 is the UNCOMPRESSED font-program length.
-    const fontFile = this.writer.add(await stream(`/Length1 ${program.length} `, program));
+    const fontFile = this.writer.add(
+      await newStream(this.doc, `/Length1 ${program.length} `, program),
+    );
     const descriptor = this.writer.add(fontDescriptor(FAMILY, this.ttf, fontFile));
     const strings = new Map([
       ["Adobe", await this.str("Adobe")],
@@ -117,8 +133,8 @@ export class EmbeddedFieldFont implements FieldFont {
     const cid = this.writer.add(
       cidFont(FAMILY, this.ttf, descriptor, "all", (s) => strings.get(s)!),
     );
-    const toUnicode = this.writer.add(await stream("", toUnicodeCMap(this.ttf, "all")));
-    return this.writer.add(type0Font(FAMILY, cid, toUnicode));
+    this.toUnicode = this.writer.add("<< >>"); // filled by finish()
+    return this.writer.add(type0Font(FAMILY, cid, this.toUnicode));
   }
 }
 
@@ -130,12 +146,32 @@ export class EmbeddedFieldFont implements FieldFont {
 export class OwnFieldFonts {
   // By resource name: one face is read once, however many fields name it.
   private readonly known = new Map<string, FieldFont | undefined>();
+  // The ToUnicode of each face read, by the family it is measured under.
+  private readonly toUnicode = new Map<string, PdfObject | undefined>();
 
   constructor(
     private readonly doc: PdfDocument,
+    private readonly writer: IncrementalWriter,
     private readonly metrics: PDFObjectManager,
     private readonly drFonts: PdfObject | undefined,
   ) {}
+
+  /**
+   * Extend a face's ToUnicode by the ligature glyphs the fill drew and it does not list yet - otherwise
+   * the new value copies out wrong. Everything it already maps stays as it was.
+   */
+  async finish(): Promise<void> {
+    for (const [family, ref] of this.toUnicode) {
+      const shaped = this.metrics.shapedGlyphs(family);
+      const stream = this.doc.resolve(ref);
+      if (shaped.size === 0 || !isRef(ref) || !isStream(stream)) continue;
+      const known = readToUnicode(latin1FromBytes(this.doc.streamData(stream)));
+      const added = [...shaped].filter(([glyph]) => !known.has(glyph));
+      if (added.length === 0) continue;
+      for (const [glyph, codes] of added) known.set(glyph, codes);
+      this.writer.update(ref.num, await newStream(this.doc, "", toUnicodeStream(known)));
+    }
+  }
 
   for(da: string | undefined): FieldFont | undefined {
     const res = da ? /\/([^\s/()<>[\]{}%]+)\s+-?[\d.]+\s+Tf/.exec(da)?.[1] : undefined;
@@ -147,7 +183,11 @@ export class OwnFieldFonts {
   private read(res: string): FieldFont | undefined {
     const { doc, metrics } = this;
     const family = `JasyOwnFont-${res}`;
-    const entry = get(doc.resolve(this.drFonts), res);
+    // `res` is the name as written (it goes back out that way); /DR holds it decoded - /F#31 is /F1.
+    const key = res.replace(/#([0-9A-Fa-f]{2})/g, (_, h: string) =>
+      String.fromCharCode(parseInt(h, 16)),
+    );
+    const entry = get(doc.resolve(this.drFonts), key);
     if (!isRef(entry)) return undefined;
     const type0 = doc.resolve(entry);
     const base = nameOf(get(type0, "BaseFont"));
@@ -167,6 +207,7 @@ export class OwnFieldFonts {
     } catch {
       return undefined; // not a font we can read: Helvetica, as before
     }
+    this.toUnicode.set(family, get(type0, "ToUnicode"));
     return {
       name: "its font",
       hint: "pass `font` to fillForm for a font that can",
@@ -176,6 +217,36 @@ export class OwnFieldFonts {
       resource: async () => `/${res} ${entry.num} ${entry.gen} R`,
     };
   }
+}
+
+/** Glyph -> code points, out of a ToUnicode CMap's `bfchar` and `bfrange` sections. */
+export function readToUnicode(cmap: string): Map<number, number[]> {
+  const out = new Map<number, number[]>();
+  const units = (hex: string) => {
+    const u: number[] = [];
+    for (let i = 0; i + 4 <= hex.length; i += 4) u.push(parseInt(hex.slice(i, i + 4), 16));
+    return [...String.fromCharCode(...u)].map((c) => c.codePointAt(0)!);
+  };
+  for (const [, body] of cmap.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+    for (const [, src, dst] of body!.matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]*)>/g))
+      out.set(parseInt(src!, 16), units(dst!));
+  }
+  for (const [, body] of cmap.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+    for (const [, lo, hi, dst] of body!.matchAll(
+      /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(<[0-9A-Fa-f]*>|\[[^\]]*\])/g,
+    )) {
+      const from = parseInt(lo!, 16);
+      const to = parseInt(hi!, 16);
+      if (dst!.startsWith("[")) {
+        [...dst!.matchAll(/<([0-9A-Fa-f]*)>/g)].forEach(([, d], i) => out.set(from + i, units(d!)));
+      } else {
+        const base = units(dst!.slice(1, -1));
+        for (let g = from; g <= to; g++)
+          out.set(g, [...base.slice(0, -1), base[base.length - 1]! + (g - from)]);
+      }
+    }
+  }
+  return out;
 }
 
 /** A resource name the form's `/DR /Font` does not hold yet. */

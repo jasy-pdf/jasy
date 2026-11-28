@@ -907,6 +907,13 @@ endstream`;
     });
   }
 
+  /** The glyphs shaping produced for this face, glyph -> the code points it stands for (a ligature's
+   *  are absent from the cmap, so a ToUnicode needs them from here). */
+  shapedGlyphs(name: string, style: FontStyle = FontStyle.Normal): ReadonlyMap<number, number[]> {
+    const resolved = this.resolveCustomStyle(name, style);
+    return (resolved && this.shapedOrigins.get(this.customKey(name, resolved))) || new Map();
+  }
+
   /** Embed this face WHOLE instead of as a subset, and return its resource (see `whole` above). */
   embedWhole(name: string, style: FontStyle): FontIndexes | undefined {
     const resource = this.getCustomFontResource(name, style);

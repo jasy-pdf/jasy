@@ -664,6 +664,25 @@ describe("a field names the embedded font it draws in, when it must or is asked 
     expect(baseFont(s)).not.toContain("+");
   });
 
+  it("must too when Helvetica would only REPLACE a character (U+2011 drawn as -)", async () => {
+    const s = await pdf(TextField({ name: "t", width: 100, height: 20, value: "\u2011" }), {
+      Dash: new Uint8Array(buildAstralTtf(0x2011)),
+    });
+    expect(daFont(s)).toMatch(/^F\d+$/);
+  });
+
+  it("never draws a .notdef for a space the font lacks - leaves it out and reports it", async () => {
+    const missing: string[] = [];
+    const bytes = await renderToBytes(
+      Document({ font: "Cjk" }, [
+        Page([TextField({ name: "t", width: 100, height: 20, value: "日 日" })]),
+      ]),
+      { compress: false, fonts: { Cjk: cjk }, onMissingGlyphs: (c) => missing.push(...c) },
+    );
+    expect(missing).toEqual([" "]);
+    expect(new TextDecoder("latin1").decode(bytes)).toMatch(/<00010001> Tj/);
+  });
+
   it("a choice field by its labels, a push button by its caption", async () => {
     const choice = await pdf(
       Dropdown({ name: "c", width: 100, height: 20 }, [{ value: "a", label: "日" }]),

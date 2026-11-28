@@ -8,6 +8,7 @@ import {
   buildColorV1Ttf,
   buildColorV1TransformTtf,
   buildDualCmapTtf,
+  buildAstralTtf,
 } from "./ttf-fixture";
 
 describe("TTFParser", () => {
@@ -152,5 +153,17 @@ describe("TTFParser - COLR/CPAL color glyphs", () => {
         transform: [1.5, 0, 0, 1.5, 0, 0],
       },
     ]);
+  });
+});
+
+describe("TTFParser - reverse cmap reads both subtables", () => {
+  it("maps a glyph back from the format-12 subtable too", () => {
+    // What ToUnicode is built from: a glyph only format 12 maps would copy out as nothing.
+    expect(new TTFParser(buildAstralTtf(0x1f600)).reverseCmap().get(1)).toBe(0x1f600);
+  });
+
+  it("prefers the format-4 code point, the one getGlyphIndex answers from", () => {
+    const ttf = new TTFParser(buildDualCmapTtf(0x1f600));
+    for (const [gid, code] of ttf.reverseCmap()) expect(ttf.getGlyphIndex(code)).toBe(gid);
   });
 });

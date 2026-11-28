@@ -2,6 +2,7 @@ import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import { FontStyle } from "../common/font-style.ts";
 import {
   checkboxOff,
+  coverFieldText,
   checkboxOn,
   fieldDrawSize,
   listBoxFace,
@@ -17,7 +18,7 @@ import type { PdfDocument } from "./document.ts";
 import type { ReadField } from "./acroform-reader.ts";
 import { get, isDict, isString, numberOf, type PdfObject } from "./objects.ts";
 import { latin1FromBytes } from "../utils/bytes.ts";
-import { coverText } from "../text/glyph-coverage.ts";
+
 import type { FieldFont } from "./field-font.ts";
 
 /**
@@ -163,7 +164,7 @@ export function bakeAppearance(
   const om = metrics;
   const dropped: number[] = [];
   const cover = (text: string) => {
-    const covered = coverText(text, font.family, font.style, om, false);
+    const covered = coverFieldText(text, font.family, font.style, om);
     dropped.push(...covered.dropped);
     return covered.text;
   };

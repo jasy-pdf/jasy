@@ -4,7 +4,7 @@ import { fillForm, FillError } from "../../../src/lib/edit/fill.ts";
 import { PdfDocument } from "../../../src/lib/edit/document.ts";
 import { readAcroForm } from "../../../src/lib/edit/acroform-reader.ts";
 import { get, textStringOf, type PdfObject } from "../../../src/lib/edit/objects.ts";
-import { buildAstralTtf } from "../utils/ttf-fixture.ts";
+import { buildAstralTtf, buildLigatureTtf } from "../utils/ttf-fixture.ts";
 import {
   Column,
   Document,
@@ -831,6 +831,33 @@ describe("fillForm - a form jasy made in an embedded font fills in that font", (
     expect(new TextDecoder("latin1").decode(bytes.subarray(original.length))).not.toMatch(/Type0/);
   });
 
+  it("a space its font lacks is not drawn as glyph 0: the viewer draws that field", async () => {
+    const { warnings } = await fillForm(await made(), { t: "日 日" });
+    expect(warnings.join("\n")).toMatch(/its font cannot draw U\+0020/);
+  });
+
+  it("finds the font under an escaped name: /F#31 is /F1, /F#315 is /F15", async () => {
+    const plain = new TextDecoder("latin1").decode(
+      await renderToBytes(
+        Document({ font: "Cjk" }, [
+          Page([TextField({ name: "t", width: 120, height: 20, value: "日" })]),
+        ]),
+        { fonts: { Cjk: cjk }, compress: false },
+      ),
+    );
+    // Same length, so every offset holds: "#3" more in the name, two digits less in the colour.
+    const escaped = plain.replace(
+      /\/DA \(\/F(\d)(\d*) (\S+) Tf 0\.000 0\.000 /,
+      (_, d: string, rest: string, size: string) => `/DA (/F#3${d}${rest} ${size} Tf 0.00 0.00 `,
+    );
+    expect(escaped).not.toBe(plain);
+    const { warnings } = await fillForm(
+      Uint8Array.from(escaped, (c) => c.charCodeAt(0)),
+      { t: "日" },
+    );
+    expect(warnings).toEqual([]);
+  });
+
   it("a subset is not used - it holds only the old value's glyphs", async () => {
     // The same form with the font marked a subset (a "TAG+" name of equal length, so offsets hold).
     const made10 = await renderToBytes(
@@ -873,5 +900,40 @@ describe("fillForm - a dropdown stays a dropdown", () => {
     const drawn = new TextDecoder("latin1").decode(doc.streamData(ap as never));
     expect(drawn).toContain("(Beta)");
     expect(drawn).not.toContain("(Alpha)");
+  });
+});
+
+describe("fillForm - a ligature the fill draws copies out right", () => {
+  // GSUB merges A+B into glyph 4, which no cmap entry names: only ToUnicode can say it was "AB".
+  const lig = new Uint8Array(buildLigatureTtf());
+  const toUnicodeOf = (bytes: Uint8Array, field: string) => {
+    const { doc, field: f } = readBack(bytes);
+    const da = textStringOf(doc.resolve(get(doc.getObject(f(field)!.widgets[0].num!), "DA")))!;
+    const res = /\/(\S+) [\d.]+ Tf/.exec(da)![1]!;
+    const dr = doc.resolve(get(doc.resolve(get(doc.catalog, "AcroForm")), "DR"));
+    const type0 = doc.resolve(get(doc.resolve(get(dr, "Font")), res));
+    return new TextDecoder("latin1").decode(
+      doc.streamData(doc.resolve(get(type0, "ToUnicode")) as never),
+    );
+  };
+
+  it("in the font handed to fillForm", async () => {
+    const { bytes } = await fillForm(fixture("jasy-form"), { full_name: "AB" }, { font: lig });
+    expect(toUnicodeOf(bytes, "full_name")).toMatch(/<0004> <00410042>/);
+  });
+
+  it("in the form's own font, keeping what it already listed", async () => {
+    const made = await renderToBytes(
+      Document({ font: "Lig" }, [
+        Page([TextField({ name: "t", width: 120, height: 20, value: "A" })]),
+      ]),
+      { fonts: { Lig: lig }, fieldFont: true },
+    );
+    expect(toUnicodeOf(made, "t")).not.toMatch(/<0004>/);
+    const { bytes, warnings } = await fillForm(made, { t: "AB" });
+    expect(warnings).toEqual([]);
+    const map = toUnicodeOf(bytes, "t");
+    expect(map).toMatch(/<0004> <00410042>/);
+    expect(map).toMatch(/<0001> <0041>/);
   });
 });

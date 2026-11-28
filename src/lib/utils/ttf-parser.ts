@@ -226,6 +226,16 @@ export class TTFParser {
     this.cmap.forEach((gid, code) => {
       if (!out.has(gid)) out.set(gid, code);
     });
+    // Format 12 too - `getGlyphIndex` answers from both, so a glyph only it maps is still drawn. Where
+    // format 4 maps the code point, its glyph is the one drawn; a group past the font's glyphs maps none.
+    for (const g of this.cmapGroups) {
+      const last = Math.min(g.end, g.start + (this.numGlyphs - 1 - g.startGlyph));
+      for (let code = g.start; code <= last; code++) {
+        if (this.cmap.has(code)) continue;
+        const gid = g.startGlyph + (code - g.start);
+        if (!out.has(gid)) out.set(gid, code);
+      }
+    }
     return out;
   }
 
