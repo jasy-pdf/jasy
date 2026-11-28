@@ -179,7 +179,7 @@ That is a **rounded `FontBBox`**, not a guess. For embedded fonts it reads real 
 `sCapHeight`, version ≥ 2, else measured off the `x`/`H` outline). Surfaced by
 `FontMetrics.getFontDecoration` and consumed by `text/text-decoration.ts` — kept in a SEPARATE module from
 `line-metrics.ts` precisely so a glyph metric can never again be used as a line metric. **Do not invent a
-constant** — that is exactly how `BASELINE_RATIO = 683/1000` happened. `letterSpacing` is still to come.
+constant** — that is exactly how `BASELINE_RATIO = 683/1000` happened.
 
 ### The one identity-sensitive place in the engine — read before shipping a wrapper
 
