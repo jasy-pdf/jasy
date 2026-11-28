@@ -430,7 +430,12 @@ BEFORE the fill unless the fresh appearance is handed over explicitly.
 REPORTED (`onMissingGlyphs`, `droppedCharacters`), with a plain equivalent substituted where one means
 the same (U+2011 → `-`, or `E-Rechnung` becomes `ERechnung`). `\n` is a HARD line break, normalised
 once in the `TextElement` constructor. This reversed an earlier "show `.notdef` like a browser"
-decision: completeness outranks browser parity.
+decision: completeness outranks browser parity. A form field follows it too - in Helvetica the miss was
+a `?` (Windows-1252's substitute), drawn silently. **Filling never fails on it** (pdf-lib and PDFBox
+throw, pdf.js does not): that field gets no picture, the viewer draws it, and `warnings` says so;
+flattening draws what it can and warns. A field's `/DA` font is what the viewer redraws and types with:
+it names the embedded face, embedded WHOLE, where Helvetica would lose characters (`fieldFont`), and
+`fillForm` draws in that face, or in `font` when one is handed in.
 
 **`svg-parser` coerces any numeric-looking attribute** - `id="1e999"` came back as `Infinity` and broke
 `url(#id)`. We wrote our own XML reader. Two more from the 10,819-file corpus: the root `<svg>` is a
@@ -553,6 +558,9 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
    extracted text has swapped brackets. **GPOS mark positioning** and GSUB type 6 are not built;
    react-pdf does neither either (measured).
 7. `manual-test` has machine-specific paths.
+8. **`fillForm` uses a field's own font only when it is a whole embedded TrueType** (Type0,
+   Identity-H, untagged) - what jasy writes. A subset, a Type1 or a simple TrueType falls back to
+   Helvetica (or `font`). Field faces draw ONE font: no fallback chain, no colour emoji.
 
 ## Roadmap, packages, repo
 

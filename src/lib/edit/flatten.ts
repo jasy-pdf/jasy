@@ -1,7 +1,9 @@
 import { preloadStandardFonts } from "../utils/afm-parser.ts";
 import { PdfDocument } from "./document.ts";
 import { readAcroForm, type ReadField } from "./acroform-reader.ts";
-import { bakeAppearance, bakeButtonStates, readLook } from "./appearance.ts";
+import { bakeAppearance, bakeButtonStates, fontMetrics, readLook } from "./appearance.ts";
+import { helvFieldFont } from "./field-font.ts";
+import { formatCodePoint } from "../text/glyph-coverage.ts";
 import { getArrayBuffer } from "../utils/utf8-to-windows1252-encoder.ts";
 import { latin1FromBytes } from "../utils/bytes.ts";
 import { carryStrings, IncrementalWriter, serialize, type StringCipher } from "./writer.ts";
@@ -166,6 +168,7 @@ async function planStamps(
   doc: PdfDocument,
   writer: IncrementalWriter,
   fields: ReadField[],
+  warnings: string[],
   fresh?: FreshAppearances,
 ): Promise<{ stamps: Stamp[]; removeOnly: Map<number, number> }> {
   const pages = widgetPages(doc);
@@ -185,7 +188,7 @@ async function planStamps(
       // document would freeze the value the field had BEFORE the fill.
       let appearance = fresh?.get(w.num) ?? appearanceOf(doc, widget);
       if (appearance === undefined) {
-        const drawnNum = await drawMissing(doc, writer, field, w.num);
+        const drawnNum = await drawMissing(doc, writer, field, w.num, warnings);
         if (drawnNum === undefined) {
           const page = pages.get(w.num);
           if ((field.flags & FF_PUSHBUTTON) !== 0 && page !== undefined) {
@@ -259,6 +262,7 @@ async function drawMissing(
   writer: IncrementalWriter,
   field: ReadField,
   widgetNum: number,
+  warnings: string[],
 ): Promise<number | undefined> {
   const widget = doc.getObject(widgetNum);
   const look = readLook(doc, widget, field);
@@ -277,8 +281,23 @@ async function drawMissing(
     content = as === "Off" ? faces.off : faces.on;
     bbox = faces.bbox;
   } else {
-    const face = bakeAppearance(look, field, field.value, field.values);
+    const face = bakeAppearance(
+      look,
+      field,
+      field.value,
+      field.values,
+      fontMetrics(),
+      helvFieldFont(writer),
+    );
     if (face === undefined) return undefined;
+    if (face.dropped.length > 0) {
+      // Flattening needs a picture, so it draws what it can - and says what the page is missing.
+      warnings.push(
+        `field "${field.name}": Helvetica cannot draw ` +
+          `${[...new Set(face.dropped)].map(formatCodePoint).join(" ")}, so the flattened page ` +
+          "lacks them; fill and flatten in one call with `font` to draw them",
+      );
+    }
     content = face.content;
     bbox = face.bbox;
   }
@@ -361,11 +380,12 @@ export async function flattenInto(
   doc: PdfDocument,
   writer: IncrementalWriter,
   fields: ReadField[],
+  warnings: string[],
   carriedIn?: StringCipher,
   fresh?: FreshAppearances,
 ): Promise<string[]> {
   if (fields.length === 0) return [];
-  const { stamps, removeOnly } = await planStamps(doc, writer, fields, fresh);
+  const { stamps, removeOnly } = await planStamps(doc, writer, fields, warnings, fresh);
 
   // Group by page: one appended content stream per page, not one per widget.
   const byPage = new Map<number, Stamp[]>();
@@ -585,6 +605,6 @@ export async function flattenForm(
   const fields = wanted ? wanted.map((n) => byName.get(n)!) : form.fields;
 
   const writer = new IncrementalWriter(doc);
-  const flattened = await flattenInto(doc, writer, fields);
-  return { bytes: writer.save(), flattened, warnings };
+  const flattened = await flattenInto(doc, writer, fields, warnings);
+  return { bytes: writer.save(), flattened, warnings: [...new Set(warnings)] };
 }

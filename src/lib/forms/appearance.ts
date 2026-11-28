@@ -3,6 +3,7 @@ import { escPdf, num2, pdfColor } from "./pdf.ts";
 import { wrapStringIntoLines } from "../text/line-breaker.ts";
 import type { FontMetrics } from "../utils/font-metrics.ts";
 import type { FontStyle } from "../common/font-style.ts";
+import { coverText, type CoverageResult } from "../text/glyph-coverage.ts";
 
 /**
  * The font an appearance draws its text in: its resource name inside the appearance stream's own
@@ -12,6 +13,41 @@ import type { FontStyle } from "../common/font-style.ts";
 export interface FaceFont {
   res: string;
   encode(text: string): string;
+}
+
+/**
+ * The part of a field's text its font can draw, and the code points it cannot. A field face draws every
+ * character as a glyph - a space too, which `coverText` leaves to the line breaker - so a font without
+ * one would draw a .notdef there. A line break (CR, CRLF or LF) stays one in a multiline field and is a
+ * SPACE in any other, as `wrapFieldValue` draws it - checked as a space. A soft hyphen is never drawn as
+ * itself: invisible on one line, as in a browser's input, and on several a break that draws "-" - so
+ * only where the font has a "-" (losing it loses a break opportunity, nothing visible).
+ */
+export function coverFieldText(
+  text: string,
+  family: string,
+  style: FontStyle,
+  metrics: FontMetrics,
+  multiline = false,
+): CoverageResult {
+  const lines = multiline ? text.replace(/\r\n?/g, "\n") : text.replace(/\r\n?|\n/g, " ");
+  const softHyphens = multiline && metrics.hasGlyph(0x2d, family, style);
+  const covered = coverText(
+    softHyphens ? lines : lines.replace(/\u00AD/g, ""),
+    family,
+    style,
+    metrics,
+    false,
+  );
+  const lacks = (cp: number) => cp === 0x20 && !metrics.hasGlyph(cp, family, style);
+  if (![...covered.text].some((c) => lacks(c.codePointAt(0)!))) return covered;
+  const dropped = [...covered.dropped];
+  let drawable = "";
+  for (const c of covered.text) {
+    if (lacks(c.codePointAt(0)!)) dropped.push(c.codePointAt(0)!);
+    else drawable += c;
+  }
+  return { text: drawable, dropped };
 }
 
 /** The standard Helvetica (`/Helv`) a field's /DA names: WinAnsi literal strings. */
