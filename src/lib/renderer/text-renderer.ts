@@ -4,13 +4,8 @@ import { HorizontalAlignment } from "../elements/pdf-element.ts";
 import { VERTICAL_TEXT_SHIFT, TextElement, TextSegment } from "../elements/text-element.ts";
 import { FontStyle } from "../common/font-style.ts";
 import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
-import type {
-  GlyphPathCommand,
-  Paint,
-  Affine,
-  TTFParser,
-  ColorGlyphLayer,
-} from "../utils/ttf-parser.ts";
+import type { GlyphPathCommand, Paint, TTFParser, ColorGlyphLayer } from "../utils/ttf-parser.ts";
+import type { Affine } from "../common/affine.ts";
 import { IRNode, TextRun, PathCommand, Gradient, Line, Link } from "../ir/display-list.ts";
 import { isEmojiCodePoint } from "../text/emoji-codepoints.ts";
 import { emojiImageNode } from "./emoji-image.ts";

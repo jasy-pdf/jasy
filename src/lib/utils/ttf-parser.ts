@@ -5,6 +5,7 @@
 import { i16, latin1FromBytes, u8, u16, u32 } from "./bytes.ts";
 import type { FontDecoration } from "../text/text-decoration.ts";
 import { GsubTable } from "./gsub.ts";
+import { IDENTITY, applyAffine, isIdentity, multiply, type Affine } from "../common/affine.ts";
 
 interface TableRecord {
   offset: number;
@@ -68,10 +69,6 @@ export type Paint =
       extend: "pad" | "repeat" | "reflect";
     };
 
-// A 2x3 affine transform [a, b, c, d, e, f] in font units: (x, y) -> (a*x + c*y + e, b*x + d*y + f).
-// Matches the PDF/SVG matrix convention.
-export type Affine = [number, number, number, number, number, number];
-
 // One layer of a color glyph: an outline glyph filled with a `Paint`, optionally under an affine
 // `transform` (COLR v1 PaintTransform & co.; absent = identity). Back-to-front order (first drawn
 // underneath). Unifies COLR v0 (all solid) and v1 (a paint graph), so the renderer has one shape to
@@ -81,8 +78,6 @@ export interface ColorGlyphLayer {
   paint: Paint;
   transform?: Affine;
 }
-
-const IDENTITY: Affine = [1, 0, 0, 1, 0, 0];
 
 /** Sorts x-intervals and unions the overlapping ones. */
 export function mergeSpans(spans: Array<[number, number]>): Array<[number, number]> {
@@ -97,30 +92,9 @@ export function mergeSpans(spans: Array<[number, number]>): Array<[number, numbe
   return out;
 }
 
-function isIdentity(m: Affine): boolean {
-  return m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1 && m[4] === 0 && m[5] === 0;
-}
-
-// compose(m, n): the transform that applies n first, then m (the matrix product m . n).
-function compose(m: Affine, n: Affine): Affine {
-  return [
-    m[0] * n[0] + m[2] * n[1],
-    m[1] * n[0] + m[3] * n[1],
-    m[0] * n[2] + m[2] * n[3],
-    m[1] * n[2] + m[3] * n[3],
-    m[0] * n[4] + m[2] * n[5] + m[4],
-    m[1] * n[4] + m[3] * n[5] + m[5],
-  ];
-}
-
 // A transform applied about a center point: translate(c) . t . translate(-c).
 function aroundCenter(t: Affine, cx: number, cy: number): Affine {
-  return compose([1, 0, 0, 1, cx, cy], compose(t, [1, 0, 0, 1, -cx, -cy]));
-}
-
-// Applies an affine to a point (font units).
-function applyAffine(m: Affine, x: number, y: number): [number, number] {
-  return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  return multiply([1, 0, 0, 1, cx, cy], multiply(t, [1, 0, 0, 1, -cx, -cy]));
 }
 
 // The affine's mean scale factor sqrt(|det|), used to scale a gradient radius (a circle can only
@@ -918,7 +892,7 @@ export class TTFParser {
     const format = u8(this.data, paintOffset);
     const child = (): number => paintOffset + this.u24(paintOffset + 1);
     const descend = (t: Affine): ColorGlyphLayer[] =>
-      this.walkColrLayers(child(), compose(m, t), seen);
+      this.walkColrLayers(child(), multiply(m, t), seen);
 
     switch (format) {
       case 1: {
@@ -1044,12 +1018,12 @@ export class TTFParser {
       case 12:
         return this.resolveFill(
           child(),
-          compose(t, this.readAffine(paintOffset + this.u24(paintOffset + 4))),
+          multiply(t, this.readAffine(paintOffset + this.u24(paintOffset + 4))),
         );
       case 14:
         return this.resolveFill(
           child(),
-          compose(t, [
+          multiply(t, [
             1,
             0,
             0,
@@ -1061,12 +1035,12 @@ export class TTFParser {
       case 16:
         return this.resolveFill(
           child(),
-          compose(t, [this.f2dot14(paintOffset + 4), 0, 0, this.f2dot14(paintOffset + 6), 0, 0]),
+          multiply(t, [this.f2dot14(paintOffset + 4), 0, 0, this.f2dot14(paintOffset + 6), 0, 0]),
         );
       case 18:
         return this.resolveFill(
           child(),
-          compose(
+          multiply(
             t,
             aroundCenter(
               [this.f2dot14(paintOffset + 4), 0, 0, this.f2dot14(paintOffset + 6), 0, 0],
@@ -1077,13 +1051,13 @@ export class TTFParser {
         );
       case 20: {
         const s = this.f2dot14(paintOffset + 4);
-        return this.resolveFill(child(), compose(t, [s, 0, 0, s, 0, 0]));
+        return this.resolveFill(child(), multiply(t, [s, 0, 0, s, 0, 0]));
       }
       case 22: {
         const s = this.f2dot14(paintOffset + 4);
         return this.resolveFill(
           child(),
-          compose(
+          multiply(
             t,
             aroundCenter(
               [s, 0, 0, s, 0, 0],

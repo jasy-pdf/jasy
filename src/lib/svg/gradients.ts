@@ -1,9 +1,9 @@
 import { Color } from "../common/color.ts";
 
 import type { Gradient, GradientStop, PathCommand } from "../ir/display-list.ts";
-import type { Affine } from "../utils/ttf-parser.ts";
+import { IDENTITY, applyAffine, isIdentity, type Affine } from "../common/affine.ts";
 import { SvgUnsupportedError } from "./errors.ts";
-import { IDENTITY, isIdentity, parseTransform } from "./transform.ts";
+import { parseTransform } from "./transform.ts";
 import { svgColor, type Attributes } from "./style.ts";
 import { boundsOf } from "../vector/path.ts";
 import { ratio } from "./units.ts";
@@ -180,10 +180,7 @@ export function resolveSvgGradient(
     : IDENTITY;
   const skewed =
     !isIdentity(matrix) && (matrix[1] !== 0 || matrix[2] !== 0 || matrix[0] !== matrix[3]);
-  const point = (x: number, y: number): [number, number] => [
-    matrix[0] * x + matrix[2] * y + matrix[4],
-    matrix[1] * x + matrix[3] * y + matrix[5],
-  ];
+  const point = (x: number, y: number) => applyAffine(matrix, x, y);
   const scale = Math.abs(matrix[0]);
 
   const extend = SPREAD[attributes["spreadMethod"] ?? "pad"] ?? "pad";

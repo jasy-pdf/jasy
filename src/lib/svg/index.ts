@@ -1,8 +1,8 @@
 import { parseXml, type XmlElement, type XmlNode } from "./xml.ts";
 import type { Gradient, IRNode } from "../ir/display-list.ts";
-import type { Affine } from "../utils/ttf-parser.ts";
+import { IDENTITY, isIdentity, multiply, type Affine } from "../common/affine.ts";
 import { SvgParseError, SvgUnsupportedError } from "./errors.ts";
-import { IDENTITY, isIdentity, multiply, parseTransform } from "./transform.ts";
+import { parseTransform } from "./transform.ts";
 import { shapeOf } from "./shapes.ts";
 import { length } from "./units.ts";
 import { transformCommands } from "../vector/path.ts";
