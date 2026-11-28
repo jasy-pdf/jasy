@@ -1,6 +1,6 @@
 import { pageFormats, PageSize } from "../constants/page-sizes.ts";
 import type { OverflowPolicy } from "../layout/fragmentation.ts";
-import { md5, md5Hex } from "./md5.ts";
+import { md5Hex } from "./md5.ts";
 import { FontStyle } from "../common/font-style.ts";
 import { zlibSync } from "fflate";
 import { bytesFromLatin1, latin1FromBytes } from "./bytes.ts";
@@ -8,7 +8,15 @@ import { AFMParser, STANDARD_FONT_NAMES, standardParser } from "./afm-parser.ts"
 import { mergeSpans, TTFParser } from "./ttf-parser.ts";
 import { WoffError, isWoff, woffToSfnt } from "./woff.ts";
 import { isWoff2 } from "./woff2.ts";
-import { subsetTTF } from "./ttf-subsetter.ts";
+import {
+  cidFont,
+  fontDescriptor,
+  pdfName,
+  subsetProgram,
+  subsetTag,
+  toUnicodeCMap,
+  type0Font,
+} from "./font-objects.ts";
 import { shapeRun, type ShapedGlyph } from "../text/shape.ts";
 
 /** What Latin text is shaped with unless a run says otherwise: the ligatures a font's designer
@@ -64,14 +72,6 @@ interface FontIndexes {
   fontStyle: FontStyle;
   fullName: string;
 }
-
-// Escapes a string into a valid PDF /Name token. A raw space or delimiter in a /Name (e.g. a font
-// family like "Great Vibes" or "Times New Roman") breaks the dictionary, so such chars become #XX.
-const pdfName = (s: string): string =>
-  s.replace(
-    /[^\x21-\x7e]|[#()<>[\]{}/%]/g,
-    (c) => "#" + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0"),
-  );
 
 // Suffix appended to an embedded font's PDF /BaseFont so each style variant of a family keeps
 // a distinct name (the variants are otherwise selected by the font resource, not the name).
@@ -909,24 +909,21 @@ endstream`;
   finalizeCustomFonts(): void {
     for (const [key, e] of this.customFontEmit) {
       const ttf = e.ttf;
-      const base = `${this.subsetTag(e.pdfName, e.used)}+${e.pdfName}`;
-      this.replaceObject(e.fontFile, this.buildFontFile2(ttf, e.used));
-      this.replaceObject(e.descriptor, this.buildFontDescriptor(base, ttf, e.fontFile));
-      this.replaceObject(e.cidFont, this.buildCIDFont(base, ttf, e.descriptor, e.used));
+      const base = `${subsetTag(e.pdfName, e.used)}+${e.pdfName}`;
+      const program = subsetProgram(ttf, e.used);
+      // /Length1 is the UNCOMPRESSED font-program length (required even when FlateDecode'd).
+      this.replaceObject(e.fontFile, this.stream(`/Length1 ${program.length}`, program));
+      this.replaceObject(e.descriptor, fontDescriptor(base, ttf, e.fontFile));
+      this.replaceObject(
+        e.cidFont,
+        cidFont(base, ttf, e.descriptor, e.used, (t) => this.pdfString(t)),
+      );
       this.replaceObject(
         e.toUnicode,
-        this.buildToUnicode(ttf, e.used, this.shapedOrigins.get(key)),
+        this.stream("", toUnicodeCMap(ttf, e.used, this.shapedOrigins.get(key))),
       );
-      this.replaceObject(e.type0, this.buildType0(base, e.cidFont, e.toUnicode));
+      this.replaceObject(e.type0, type0Font(base, e.cidFont, e.toUnicode));
     }
-  }
-
-  // A deterministic 6-uppercase-letter subset tag (PDF/A wants the "TAG+FontName" form).
-  private subsetTag(pdfName: string, used: Set<number>): string {
-    const h = md5(new TextEncoder().encode(pdfName + [...used].sort((a, b) => a - b).join(",")));
-    let tag = "";
-    for (let i = 0; i < 6; i++) tag += String.fromCharCode(65 + (h[i] % 26));
-    return tag;
   }
 
   private customKey(name: string, style: FontStyle): string {
@@ -1146,90 +1143,6 @@ endstream`;
       hex += hex4(gid);
     }
     return hex;
-  }
-
-  // The SUBSET font program (only the used glyphs' outlines). Binary bytes survive as a latin1
-  // string - the final Windows-1252 encoder passes 0x00-0xFF through unchanged (see getArrayBuffer).
-  private buildFontFile2(ttf: TTFParser, used: Set<number>): string {
-    const bytes = subsetTTF(ttf.getData(), used);
-    // /Length1 is the UNCOMPRESSED font-program length (required even when FlateDecode'd).
-    return this.stream(`/Length1 ${bytes.length}`, bytes);
-  }
-
-  private buildFontDescriptor(name: string, ttf: TTFParser, fontFile: number): string {
-    const [x0, y0, x1, y1] = ttf.bbox;
-    return (
-      `<< /Type /FontDescriptor /FontName /${pdfName(name)} /Flags 4 ` +
-      `/FontBBox [${x0} ${y0} ${x1} ${y1}] /ItalicAngle 0 ` +
-      `/Ascent ${ttf.ascent} /Descent ${ttf.descent} /CapHeight ${ttf.ascent} /StemV 80 ` +
-      `/FontFile2 ${fontFile} 0 R >>`
-    );
-  }
-
-  // CIDToGIDMap /Identity means CID == GID. /W lists only the USED glyphs' widths (sparse, one
-  // `gid [w]` entry each); everything else falls back to /DW.
-  private buildCIDFont(
-    name: string,
-    ttf: TTFParser,
-    descriptor: number,
-    used: Set<number>,
-  ): string {
-    const all = ttf.glyphWidths();
-    const w = [...used]
-      .sort((a, b) => a - b)
-      // Four decimals: a 2048-unit font's widths are not whole thousandths, and rounding them drew every
-      // line a fraction wider or narrower than it was measured. A 1000-unit font stays byte-identical.
-      .map((g) => `${g} [${Number((all[g] ?? 1000).toFixed(4))}]`)
-      .join(" ");
-    return (
-      `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${pdfName(name)} ` +
-      `/CIDSystemInfo << /Registry ${this.pdfString("Adobe")} /Ordering ${this.pdfString("Identity")} /Supplement 0 >> ` +
-      `/FontDescriptor ${descriptor} 0 R /CIDToGIDMap /Identity ` +
-      `/DW 1000 /W [${w}] >>`
-    );
-  }
-
-  // Maps glyph id -> Unicode so the text stays copy-/searchable (rendering doesn't need it). Only
-  // the used glyphs are listed, to match the subset.
-  private buildToUnicode(
-    ttf: TTFParser,
-    used: Set<number>,
-    shapedOrigins: Map<number, number[]> = new Map(),
-  ): string {
-    const hex4 = (n: number) => n.toString(16).padStart(4, "0").toUpperCase();
-    // A code point above the BMP needs its surrogate PAIR here - a `bfchar` destination is UTF-16BE.
-    const utf16 = (code: number) =>
-      code > 0xffff
-        ? hex4(0xd800 + ((code - 0x10000) >> 10)) + hex4(0xdc00 + ((code - 0x10000) & 0x3ff))
-        : hex4(code);
-    const rev = ttf.reverseCmap();
-    // A SHAPED glyph wins: it is often absent from the cmap (a ligature) or maps back to a
-    // presentation form rather than the letter that was written (a joining form), so the reverse
-    // cmap alone would make copied text wrong.
-    const entries = [...used]
-      .sort((a, b) => a - b)
-      .filter((g) => shapedOrigins.has(g) || rev.has(g))
-      .map((g) => [g, shapedOrigins.get(g) ?? [rev.get(g)!]] as [number, number[]]);
-    const blocks: string[] = [];
-    for (let i = 0; i < entries.length; i += 100) {
-      const block = entries.slice(i, i + 100);
-      const lines = block.map(([gid, codes]) => `<${hex4(gid)}> <${codes.map(utf16).join("")}>`);
-      blocks.push(`${block.length} beginbfchar\n${lines.join("\n")}\nendbfchar`);
-    }
-    const body =
-      `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n` +
-      `/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n` +
-      `/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n` +
-      `1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${blocks.join("\n")}\n` +
-      `endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`;
-    return this.stream("", bytesFromLatin1(body));
-  }
-
-  private buildType0(name: string, cidFont: number, toUnicode: number): string {
-    return (
-      `<< /Type /Font /Subtype /Type0 /BaseFont /${pdfName(name)} /Encoding /Identity-H ` +
-      `/DescendantFonts [${cidFont} 0 R] /ToUnicode ${toUnicode} 0 R >>`
-    );
   }
 
   // The vertical metrics of a face, in em fractions - what seats the baseline and sizes the line
