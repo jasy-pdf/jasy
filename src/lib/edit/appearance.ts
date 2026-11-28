@@ -18,6 +18,7 @@ import type { PdfDocument } from "./document.ts";
 import type { ReadField } from "./acroform-reader.ts";
 import { get, isDict, isString, numberOf, type PdfObject } from "./objects.ts";
 import { latin1FromBytes } from "../utils/bytes.ts";
+import { coverText } from "../text/glyph-coverage.ts";
 
 /**
  * Re-drawing a field's appearance after its value changed.
@@ -142,8 +143,9 @@ function drawSize(look: WidgetLook, capHeight: number): number {
 }
 
 /**
- * The content stream for a text or choice field showing `value`, and the BBox it is drawn in.
- * Returns `undefined` for a kind we do not draw (a button keeps its own state pictures).
+ * The content stream for a text or choice field showing `value`, and the BBox it is drawn in, plus the
+ * code points the font could not draw (left out of the drawing). Returns `undefined` for a kind we do
+ * not draw (a button keeps its own state pictures).
  */
 export function bakeAppearance(
   look: WidgetLook,
@@ -151,9 +153,15 @@ export function bakeAppearance(
   value: string | undefined,
   values: string[] | undefined,
   metrics?: PDFObjectManager,
-): { content: string; bbox: [number, number, number, number] } | undefined {
+): { content: string; bbox: [number, number, number, number]; dropped: number[] } | undefined {
   if (field.type !== "Tx" && field.type !== "Ch") return undefined;
   const om = metrics ?? fontMetrics();
+  const dropped: number[] = [];
+  const cover = (text: string) => {
+    const covered = coverText(text, "Helvetica", FontStyle.Normal, om, false);
+    dropped.push(...covered.dropped);
+    return covered.text;
+  };
   const { capHeight } = om.getFontDecoration("Helvetica", FontStyle.Normal);
   const size = drawSize(look, capHeight);
   const innerWidth = Math.max(1, look.width - 2 * (2 + look.style.borderWidth));
@@ -167,7 +175,7 @@ export function bakeAppearance(
     // A list box draws every option, with the selected ones highlighted.
     const chosen = new Set(values ?? (value !== undefined ? [value] : []));
     const rows = field.options.map((o) => ({
-      ...measure(o.label),
+      ...measure(cover(o.label)),
       selected: chosen.has(o.value),
     }));
     content = listBoxFace(look.width, look.height, look.style, rows, capHeight, size, HELV);
@@ -175,7 +183,7 @@ export function bakeAppearance(
     // A choice stores an EXPORT value but shows its label - "DE" in /V, "Germany" on screen.
     const display =
       field.type === "Ch" ? (field.options?.find((o) => o.value === value)?.label ?? value) : value;
-    const shown = look.password ? "•".repeat([...(display ?? "")].length) : (display ?? "");
+    const shown = cover(look.password ? "•".repeat([...(display ?? "")].length) : (display ?? ""));
     const lines = shown
       ? wrapFieldValue(
           shown,
@@ -199,7 +207,7 @@ export function bakeAppearance(
       look.align,
     );
   }
-  return { content, bbox: [0, 0, look.width, look.height] };
+  return { content, bbox: [0, 0, look.width, look.height], dropped };
 }
 
 /** The `/DR` a regenerated appearance refers to: our own Helvetica, added when the form has none. */

@@ -262,6 +262,12 @@ export class AcroFormCollector {
    * Measuring and drawing both take the font from here.
    */
   private faceFont(node: FormFieldNode, om: PDFObjectManager): AppearanceFont {
+    // A glyph the font lacks would draw as .notdef (PDF/A forbids it) or, in Helvetica, as "?".
+    const cover = (family: string, style: FontStyle) => (text: string) => {
+      const { text: drawable, dropped } = coverText(text, family, style, om, false);
+      if (dropped.length > 0) om.reportMissingGlyph?.(dropped);
+      return drawable;
+    };
     const inherited = node.font;
     if (inherited && om.isCustomFont(inherited.family, inherited.style)) {
       const { family, style } = inherited;
@@ -275,12 +281,7 @@ export class AcroFormCollector {
           encode: (text) => `<${om.encodeCustomText(family, text, style)}>`,
         },
         resources: `/Font << /F${resource.fontIndex} ${resource.resourceIndex} 0 R >>`,
-        // A glyph the font lacks would draw as .notdef, which PDF/A forbids.
-        cover: (text) => {
-          const { text: drawable, dropped } = coverText(text, family, style, om, false);
-          if (dropped.length > 0) om.reportMissingGlyph?.(dropped);
-          return drawable;
-        },
+        cover: cover(family, style),
       };
     }
     return {
@@ -288,7 +289,7 @@ export class AcroFormCollector {
       style: NORMAL_STYLE,
       face: HELV,
       resources: `/Font << /Helv ${this.helv(om)} 0 R >>`,
-      cover: (text) => text,
+      cover: cover("Helvetica", NORMAL_STYLE),
     };
   }
 

@@ -7,6 +7,7 @@ import type { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import { getArrayBuffer } from "../utils/utf8-to-windows1252-encoder.ts";
 import { get, isDict, isRef, type PdfDict, type PdfObject, type PdfRef } from "./objects.ts";
 import { encodePdfText } from "../text/pdf-text-string.ts";
+import { formatCodePoint } from "../text/glyph-coverage.ts";
 import { preloadStandardFonts } from "../utils/afm-parser.ts";
 
 /**
@@ -139,6 +140,10 @@ async function bakeFor(
   if (look === undefined || look.width <= 0 || look.height <= 0) return undefined;
   const face = bakeAppearance(look, field, change.text, change.texts, metrics);
   if (face === undefined) return undefined;
+  if (face.dropped.length > 0) {
+    const chars = [...new Set(face.dropped)].map(formatCodePoint).join(" ");
+    throw new FillError(`field "${field.name}": its font, Helvetica, cannot draw ${chars}`);
+  }
   const bbox = face.bbox.map((n: number) => Number(n.toFixed(2))).join(" ");
   const encoded = new Uint8Array(getArrayBuffer(face.content));
   const plain = (await doc.encryptForWrite(encoded)) ?? encoded;

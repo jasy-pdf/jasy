@@ -93,16 +93,14 @@ describe("form fields - encoding and escaping", () => {
     expect(countObjects(pdf)).toBeGreaterThan(5);
   });
 
-  it("replaces characters the standard font cannot encode, rather than emitting broken bytes", async () => {
-    // KNOWN LIMIT: a baked appearance uses the built-in Helvetica (WinAnsi), so CJK / emoji cannot be
-    // drawn. They become "?" - the encoder's substitution. This test pins that behaviour so it cannot
-    // change silently; drawing such text needs an embedded font in the field's /DR (not built yet).
+  it("leaves out what the standard font cannot draw, reports it, and keeps the value", async () => {
+    const missing: string[] = [];
     const bytes = await renderToBytes(
       Document([Page({ margin: 56 }, [Column([TextField({ name: "cjk", value: "日本 😀" })])])]),
-      { compress: false },
+      { compress: false, onMissingGlyphs: (c) => missing.push(...c) },
     );
-    const runs = drawnRuns(decode(bytes));
-    expect(runs.some((r) => /^\?+ \?+$/.test(r) || r.includes("?"))).toBe(true);
+    expect(missing).toEqual(["日", "本", "😀"]);
+    expect(drawnRuns(decode(bytes)).some((r) => r.includes("?"))).toBe(false);
     // The stored value is untouched - only the DRAWN appearance is limited: UTF-16BE, "日本" = 65E5 672C.
     expect(decode(bytes)).toMatch(/\/V <feff65e5672c/i);
   });

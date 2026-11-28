@@ -114,7 +114,12 @@ describe("fillForm - across producers", () => {
     // mojibake. Anything outside ASCII therefore has to go out as a UTF-16BE hex string.
     const hard = "Jörg Müller — 1.234,56 € · 日本 😀 · a(b)c\\d";
     for (const name of PRODUCERS) {
-      const { bytes } = await fillForm(fixture(name), { full_name: hard });
+      // The stored value, not its picture: Helvetica cannot draw the CJK and the emoji.
+      const { bytes } = await fillForm(
+        fixture(name),
+        { full_name: hard },
+        { fieldAppearances: false },
+      );
       expect(readBack(bytes).field("full_name")?.value).toBe(hard);
     }
   });
@@ -441,7 +446,9 @@ describe("fillForm - /MaxLen", () => {
     const name = capped().name;
     expect([..."😀😀😀😀"].length).toBe(4);
     expect("😀😀😀😀".length).toBe(8);
-    await expect(fillForm(w9(), { [name]: "😀😀😀😀" })).resolves.toBeDefined();
+    await expect(
+      fillForm(w9(), { [name]: "😀😀😀😀" }, { fieldAppearances: false }),
+    ).resolves.toBeDefined();
   });
 
   it("inherits /MaxLen from a parent field, the way the type is inherited", async () => {
@@ -645,5 +652,33 @@ describe("options that describe a document nobody wants", () => {
     await expect(
       fillForm(fixture("jasy-form"), { full_name: "Grace" }, { needAppearances: false }),
     ).resolves.toBeDefined();
+  });
+});
+
+describe("fillForm - a character the field's font cannot draw", () => {
+  it("is a named error, never a drawn '?'", async () => {
+    const err = await fillForm(fixture("jasy-form"), { full_name: "日本 Grüße" }).catch((e) => e);
+    expect(err).toBeInstanceOf(FillError);
+    expect(String(err.message)).toMatch(/full_name/);
+    expect(String(err.message)).toMatch(/U\+65E5 U\+672C/);
+  });
+
+  it("checks only what it draws: with fieldAppearances off the viewer draws it", async () => {
+    await expect(
+      fillForm(fixture("jasy-form"), { full_name: "日本" }, { fieldAppearances: false }),
+    ).resolves.toBeDefined();
+  });
+
+  it("draws a character with a plain equivalent as that equivalent", async () => {
+    // U+2011 (a non-breaking hyphen) is not in Windows-1252; "-" means the same.
+    const { bytes } = await fillForm(fixture("jasy-form"), { full_name: "Jean‑Luc" });
+    const doc = PdfDocument.load(bytes);
+    const field = readAcroForm(doc)!.fields.find((f) => f.name === "full_name")!;
+    expect(field.value).toBe("Jean‑Luc"); // the value itself is untouched
+    const ap = get(doc.getObject(field.widgets[0].num!), "AP");
+    const drawn = new TextDecoder("latin1").decode(
+      doc.streamData(doc.resolve(get(ap, "N")) as Parameters<typeof doc.streamData>[0]),
+    );
+    expect(drawn).toContain("(Jean-Luc)");
   });
 });

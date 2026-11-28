@@ -541,6 +541,21 @@ describe("baked field appearances draw in the embedded font they inherit", () =>
 // The baked value is drawn with the shaping it is measured with: a ligature font draws "ffi" as ONE
 // glyph, so an unshaped draw would be wider than the width that placed it (measured != drawn). And a
 // character the font lacks is removed and reported, as in `Text` - never drawn as .notdef (PDF/A).
+describe("a standard-font field value: never a drawn '?'", () => {
+  it("removes and reports what Helvetica cannot draw, as text does", async () => {
+    const missing: string[] = [];
+    const pdf = new TextDecoder("latin1").decode(
+      await renderToBytes(
+        Document([Page([TextField({ name: "t", width: 200, height: 20, value: "日本 Grüße" })])]),
+        { compress: false, onMissingGlyphs: (c) => missing.push(...c) },
+      ),
+    );
+    expect(missing).toEqual(["日", "本"]);
+    expect(pdf).toMatch(/\( Gr.{1,2}e\) Tj/);
+    expect(pdf).not.toMatch(/\?\?/);
+  });
+});
+
 describe("an embedded-font field value: drawn as measured, never a .notdef", () => {
   // The committed fixture: its "ff" is a ligature, and it holds only the glyphs of "Waffel fjord VAV 0123".
   const fixture = new Uint8Array(readFileSync("tests/fixtures/fonts/dejavu-subset.ttf"));
