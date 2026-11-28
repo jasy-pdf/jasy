@@ -14,6 +14,8 @@ import {
   SignatureField,
   renderToBytes,
 } from "../../../src/lib/api";
+import { buildAstralTtf } from "../utils/ttf-fixture.ts";
+import type { PDFElement } from "../../../src/lib/elements/pdf-element.ts";
 
 // Interactive form fields (AcroForm). A field draws nothing in the content stream - it becomes a Widget
 // annotation on the page (/Annots) + a field in the catalog /AcroForm, both from the shared FormFieldSpec.
@@ -614,5 +616,63 @@ describe("an embedded-font field value: drawn as measured, never a .notdef", () 
     );
     expect(missing).toEqual(["\u{1F605}"]);
     expect(hexOf(pdf).match(/.{4}/g)!).not.toContain("0000");
+  });
+});
+
+describe("a field names the embedded font it draws in, when it must or is asked to", () => {
+  // One CJK glyph: what Helvetica cannot draw. The DejaVu subset: Latin only.
+  const cjk = new Uint8Array(buildAstralTtf(0x65e5));
+  const latin = new Uint8Array(readFileSync("tests/fixtures/fonts/dejavu-subset.ttf"));
+  const pdf = async (field: PDFElement, fonts: Record<string, Uint8Array>, fieldFont?: boolean) =>
+    new TextDecoder("latin1").decode(
+      await renderToBytes(Document({ font: Object.keys(fonts)[0] }, [Page([field])]), {
+        compress: false,
+        fonts,
+        fieldFont,
+      }),
+    );
+  const daFont = (s: string) => /\/DA \(\/(\S+) [\d.]+ Tf/.exec(s)?.[1];
+  const drFonts = (s: string) => /\/DR << \/Font << ([^>]*) >>/.exec(s)?.[1] ?? "";
+  const baseFont = (s: string) => /\/Subtype \/Type0 \/BaseFont \/(\S+)/.exec(s)?.[1];
+
+  it("must: a value Helvetica cannot draw - /DA and /DR name the font, embedded whole", async () => {
+    const s = await pdf(TextField({ name: "t", width: 100, height: 20, value: "日" }), {
+      Cjk: cjk,
+    });
+    const res = daFont(s)!;
+    expect(res).toMatch(/^F\d+$/);
+    expect(drFonts(s)).toMatch(new RegExp(`/${res} \\d+ 0 R`));
+    expect(baseFont(s)).not.toContain("+"); // no subset tag
+    expect(s).toMatch(new RegExp(`/Length1 ${cjk.length}\\b`));
+  });
+
+  it("need not: a Latin value keeps Helvetica in /DA and a subset", async () => {
+    const s = await pdf(TextField({ name: "t", width: 100, height: 20, value: "VAV" }), {
+      Latin: latin,
+    });
+    expect(daFont(s)).toBe("Helv");
+    expect(baseFont(s)).toMatch(/^[A-Z]{6}\+/);
+  });
+
+  it("asked to (fieldFont): the font even for a Latin value", async () => {
+    const s = await pdf(
+      TextField({ name: "t", width: 100, height: 20, value: "VAV" }),
+      { Latin: latin },
+      true,
+    );
+    expect(daFont(s)).toMatch(/^F\d+$/);
+    expect(baseFont(s)).not.toContain("+");
+  });
+
+  it("a choice field by its labels, a push button by its caption", async () => {
+    const choice = await pdf(
+      Dropdown({ name: "c", width: 100, height: 20 }, [{ value: "a", label: "日" }]),
+      { Cjk: cjk },
+    );
+    expect(daFont(choice)).toMatch(/^F\d+$/);
+    const button = await pdf(PushButton({ name: "b", label: "日", width: 60, height: 20 }), {
+      Cjk: cjk,
+    });
+    expect(daFont(button)).toMatch(/^F\d+$/);
   });
 });

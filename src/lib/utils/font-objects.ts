@@ -93,7 +93,9 @@ export function toUnicodeCMap(
       ? hex4(0xd800 + ((code - 0x10000) >> 10)) + hex4(0xdc00 + ((code - 0x10000) & 0x3ff))
       : hex4(code);
   const rev = ttf.reverseCmap();
-  const entries = [...(glyphs === "all" ? rev.keys() : glyphs)]
+  // A whole font: every glyph the cmap names, and the shaped ones it does not (a ligature).
+  const ids = glyphs === "all" ? new Set([...rev.keys(), ...shapedOrigins.keys()]) : glyphs;
+  const entries = [...ids]
     .sort((a, b) => a - b)
     .filter((g) => shapedOrigins.has(g) || rev.has(g))
     .map((g) => [g, shapedOrigins.get(g) ?? [rev.get(g)!]] as [number, number[]]);

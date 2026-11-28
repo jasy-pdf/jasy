@@ -242,10 +242,39 @@ export class AcroFormCollector {
   // Bake every field's appearance (default). Off = emit no /AP and set /NeedAppearances, i.e. let the
   // viewer draw everything - what react-pdf/pdfkit always does, and what we did before this step.
   private bake = true;
+  // `renderToBytes(doc, { fieldFont: true })`: every field drawn in an embedded font names it in /DA.
+  private fieldFont = false;
+  // Embedded faces a field's /DA names, resource name -> Type0 object, for /DR.
+  private daFonts = new Map<string, number>();
 
   /** Turn appearance baking off (`renderToBytes(doc, { fieldAppearances: false })`). */
   setBakeAppearances(on: boolean): void {
     this.bake = on;
+  }
+
+  /** Name the embedded font in every field's /DA, not only where Helvetica would lose characters. */
+  setFieldFont(on: boolean): void {
+    this.fieldFont = on;
+  }
+
+  /**
+   * The font a field's /DA names - what a viewer redraws the field with, and types into it with. Helvetica,
+   * unless the field draws in an embedded font and either the document asks for it (`fieldFont`) or the
+   * field's text holds what Helvetica cannot draw: redrawn from /DA, that text would be lost. Such a font
+   * goes in WHOLE, since a subset holds only the glyphs of today's value, not of what is typed later.
+   */
+  private daFont(node: FormFieldNode, texts: string[], om: PDFObjectManager): string {
+    const inherited = node.font;
+    const needed =
+      this.fieldFont ||
+      texts.some((t) => coverText(t, "Helvetica", NORMAL_STYLE, om, false).dropped.length > 0);
+    if (inherited && needed && om.isCustomFont(inherited.family, inherited.style)) {
+      const { fontIndex, resourceIndex } = om.embedWhole(inherited.family, inherited.style)!;
+      this.daFonts.set(`F${fontIndex}`, resourceIndex);
+      return `F${fontIndex}`;
+    }
+    this.helv(om);
+    return "Helv";
   }
 
   /** The size to draw a value at. A field may ask for `0` - the PDF convention for "auto-size"; we then
@@ -450,14 +479,17 @@ export class AcroFormCollector {
     } else if (node.field.kind === "signature") {
       dict = this.buildSignatureWidget(node, om);
     } else if (node.field.kind === "choice") {
-      this.helv(om);
-      dict = buildChoiceWidget(node, "Helv", om, this.bake ? this.bakeChoice(node, om) : undefined);
+      const f = node.field;
+      // What a viewer shows: the labels, and the value an editable combo box may hold beyond them.
+      const shown = [...f.options.map((o) => o.label ?? o.value), ...choiceSelection(f)];
+      const da = this.daFont(node, shown, om);
+      dict = buildChoiceWidget(node, da, om, this.bake ? this.bakeChoice(node, om) : undefined);
       // Only text and choice depend on the flag; the other kinds always carry a complete appearance,
       // so a document of checkboxes alone must not ask the viewer to redraw anything.
       if (!this.bake) this.needAppearances = true;
     } else {
-      this.helv(om);
-      dict = buildTextWidget(node, "Helv", om, this.bake ? this.bakeText(node, om) : undefined);
+      const da = this.daFont(node, [node.field.value ?? ""], om);
+      dict = buildTextWidget(node, da, om, this.bake ? this.bakeText(node, om) : undefined);
       if (!this.bake) this.needAppearances = true;
     }
     const objNum = om.addObject(withStructParent(dict, structParent));
@@ -477,7 +509,7 @@ export class AcroFormCollector {
     const size = this.drawSize(node.style, node.height, capHeight);
     const caption = font.cover(f.label);
     const width = om.getStringWidth(caption, font.family, size, font.style);
-    this.helv(om); // the /DA below names it
+    const da = this.daFont(node, [f.label], om);
     const face = pushButtonFace(
       node.width,
       node.height,
@@ -501,7 +533,7 @@ export class AcroFormCollector {
     // /DA as well as the baked /AP: a viewer that REGENERATES the face (poppler does this for push
     // buttons; others do it while the button is pressed) needs the font + size + colour, or it draws the
     // box with no caption. With /DA it reproduces what we baked.
-    parts.push(`/DA ${om.pdfString(`/Helv ${num2(size)} Tf ${pdfColor(node.style.color)} rg`)}`);
+    parts.push(`/DA ${om.pdfString(`/${da} ${num2(size)} Tf ${pdfColor(node.style.color)} rg`)}`);
     parts.push(`/AP << /N ${apRef} 0 R >>`);
     if (f.action) parts.push(actionDict(f.action, om));
     // /MK /CA is the caption the viewer falls back to when IT regenerates the face (e.g. while pressed).
@@ -586,11 +618,12 @@ export class AcroFormCollector {
     }
     if (this.fieldRefs.length === 0) return "";
     const fields = this.fieldRefs.map((r) => `${r} 0 R`).join(" ");
-    // /DR only lists the fonts a field's /DA actually references: /Helv for text, choice and button
-    // captions, /ZaDb for the check mark of a box or radio button.
+    // /DR only lists the fonts a field's /DA actually references: /Helv (or an embedded face) for text,
+    // choice and button captions, /ZaDb for the check mark of a box or radio button.
     const fonts = [
       this.helvNum ? `/Helv ${this.helvNum} 0 R` : "",
       this.zadbNum ? `/ZaDb ${this.zadbNum} 0 R` : "",
+      ...[...this.daFonts].map(([res, num]) => `/${res} ${num} 0 R`),
     ].filter(Boolean);
     const dr = fonts.length ? ` /DR << /Font << ${fonts.join(" ")} >> >>` : "";
     const na = this.needAppearances ? " /NeedAppearances true" : "";

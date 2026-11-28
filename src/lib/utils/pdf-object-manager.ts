@@ -237,6 +237,9 @@ export class PDFObjectManager implements FontMetrics {
       toUnicode: number;
       type0: number;
       used: Set<number>;
+      /** Embedded whole rather than as a subset: a form field's /DA names it, and a viewer draws what
+       *  is typed into the field later with it. */
+      whole?: boolean;
     }
   >();
 
@@ -904,23 +907,34 @@ endstream`;
     });
   }
 
+  /** Embed this face WHOLE instead of as a subset, and return its resource (see `whole` above). */
+  embedWhole(name: string, style: FontStyle): FontIndexes | undefined {
+    const resource = this.getCustomFontResource(name, style);
+    const resolved = this.resolveCustomStyle(name, style);
+    if (resolved !== undefined)
+      this.customFontEmit.get(this.customKey(name, resolved))!.whole = true;
+    return resource;
+  }
+
   // Fills the reserved font objects with a SUBSET of each font (only the glyphs the document used),
-  // tagged "ABCDEF+" as PDF/A requires for subsets. Call once, after the render pass, before output.
+  // tagged "ABCDEF+" as PDF/A requires for subsets - or with the whole font, untagged, when a form field
+  // needs it. Call once, after the render pass, before output.
   finalizeCustomFonts(): void {
     for (const [key, e] of this.customFontEmit) {
       const ttf = e.ttf;
-      const base = `${subsetTag(e.pdfName, e.used)}+${e.pdfName}`;
-      const program = subsetProgram(ttf, e.used);
+      const glyphs = e.whole ? "all" : e.used;
+      const base = e.whole ? e.pdfName : `${subsetTag(e.pdfName, e.used)}+${e.pdfName}`;
+      const program = e.whole ? ttf.getData() : subsetProgram(ttf, e.used);
       // /Length1 is the UNCOMPRESSED font-program length (required even when FlateDecode'd).
       this.replaceObject(e.fontFile, this.stream(`/Length1 ${program.length}`, program));
       this.replaceObject(e.descriptor, fontDescriptor(base, ttf, e.fontFile));
       this.replaceObject(
         e.cidFont,
-        cidFont(base, ttf, e.descriptor, e.used, (t) => this.pdfString(t)),
+        cidFont(base, ttf, e.descriptor, glyphs, (t) => this.pdfString(t)),
       );
       this.replaceObject(
         e.toUnicode,
-        this.stream("", toUnicodeCMap(ttf, e.used, this.shapedOrigins.get(key))),
+        this.stream("", toUnicodeCMap(ttf, glyphs, this.shapedOrigins.get(key))),
       );
       this.replaceObject(e.type0, type0Font(base, e.cidFont, e.toUnicode));
     }

@@ -305,6 +305,11 @@ export interface RenderOptions {
    *  react-pdf/pdfkit always do). Checkboxes, radios, buttons and signature boxes always carry their
    *  own appearance either way - there is no value to defer. Only meaningful with form fields present. */
   fieldAppearances?: boolean;
+  /** Name a field's embedded font in its `/DA` (and embed that font whole), so a viewer draws what is
+   *  typed into the field in it too - not only where it must. Without this a field names Helvetica,
+   *  unless its text holds what Helvetica cannot draw; then the embedded font is named anyway. A whole
+   *  font makes the file larger by its size. */
+  fieldFont?: boolean;
   /** What to do when content is taller than a page and cannot break: `"error"` throws (default),
    *  `"warn"` logs and clips, `"ignore"` clips silently. It is always clipped either way. */
   onOverflow?: OverflowPolicy;
@@ -377,6 +382,7 @@ export async function renderPdf(doc: PDFDocumentElement, options?: RenderOptions
       om.diagnostics.setHandler(options?.onDiagnostic);
       om.setKerning(options?.kerning !== false); // on by default (experimental); `kerning:false` opts out
       om.acroform.setBakeAppearances(options?.fieldAppearances !== false); // baked unless opted out
+      om.acroform.setFieldFont(options?.fieldFont === true);
 
       for (const [name, value] of Object.entries(fonts)) {
         if (isFontBytes(value)) {
