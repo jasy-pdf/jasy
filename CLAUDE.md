@@ -430,7 +430,10 @@ BEFORE the fill unless the fresh appearance is handed over explicitly.
 REPORTED (`onMissingGlyphs`, `droppedCharacters`), with a plain equivalent substituted where one means
 the same (U+2011 → `-`, or `E-Rechnung` becomes `ERechnung`). `\n` is a HARD line break, normalised
 once in the `TextElement` constructor. This reversed an earlier "show `.notdef` like a browser"
-decision: completeness outranks browser parity.
+decision: completeness outranks browser parity. A form field follows it too - in Helvetica the miss was
+a `?` (Windows-1252's substitute), drawn silently; filling REFUSES instead (`FillError`), the value is the
+caller's. And a field's `/DA` font is what the viewer redraws and types with: it names the embedded face,
+embedded WHOLE, where Helvetica would lose characters (`fieldFont`, `fillForm({ font })`).
 
 **`svg-parser` coerces any numeric-looking attribute** - `id="1e999"` came back as `Infinity` and broke
 `url(#id)`. We wrote our own XML reader. Two more from the 10,819-file corpus: the root `<svg>` is a
@@ -553,6 +556,8 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
    extracted text has swapped brackets. **GPOS mark positioning** and GSUB type 6 are not built;
    react-pdf does neither either (measured).
 7. `manual-test` has machine-specific paths.
+8. **`fillForm` draws in Helvetica or the `font` handed to it**, never in the font a foreign field's
+   `/DA` names - reading a foreign font program for that is not built.
 
 ## Roadmap, packages, repo
 
