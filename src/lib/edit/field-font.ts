@@ -13,7 +13,8 @@ import { TTFParser } from "../utils/ttf-parser.ts";
 import { isWoff, woffToSfnt } from "../utils/woff.ts";
 import { isWoff2, woff2ToSfnt } from "../utils/woff2.ts";
 import type { PdfDocument } from "./document.ts";
-import { get, isDict, isRef, isStream, nameOf, type PdfObject } from "./objects.ts";
+import { get, isDict, isRef, isStream, isString, nameOf, type PdfObject } from "./objects.ts";
+import { serialize } from "./writer.ts";
 import { bytesFromLatin1, latin1FromBytes } from "../utils/bytes.ts";
 import type { IncrementalWriter } from "./writer.ts";
 
@@ -177,9 +178,10 @@ export class OwnFieldFonts {
       const end = endcmapAt(cmap);
       const known = readToUnicode(cmap);
       const added = new Map([...shaped].filter(([glyph]) => !known.has(glyph)));
-      if (added.size === 0 || end < 0) continue;
+      const kept = keptEntries(stream.dict.map);
+      if (added.size === 0 || end < 0 || kept === undefined) continue;
       const extended = `${cmap.slice(0, end)}${bfcharBlocks(added)}\n${cmap.slice(end)}`;
-      this.writer.update(num, await newStream(this.doc, "", bytesFromLatin1(extended)));
+      this.writer.update(num, await newStream(this.doc, kept, bytesFromLatin1(extended)));
     }
   }
 
@@ -230,54 +232,134 @@ export class OwnFieldFonts {
   }
 }
 
+interface CmapToken {
+  kind: "hex" | "word" | "[" | "]";
+  text: string;
+  at: number;
+}
+
+/**
+ * A CMap's tokens in ONE pass, nothing read twice: a comment and a string are skipped, a hex string and
+ * a word kept. A file is untrusted, so no pattern here may backtrack - an unterminated string or hex
+ * string ends the scan rather than being searched for again from every position.
+ */
+function cmapTokens(cmap: string): CmapToken[] {
+  const out: CmapToken[] = [];
+  const n = cmap.length;
+  const delimiter = (c: string) => /[\s()<>[\]{}/%]/.test(c);
+  let i = 0;
+  while (i < n) {
+    const c = cmap[i]!;
+    if (/\s/.test(c)) {
+      i++;
+    } else if (c === "%") {
+      while (i < n && cmap[i] !== "\n" && cmap[i] !== "\r") i++;
+    } else if (c === "(") {
+      let depth = 0;
+      for (; i < n; i++) {
+        const d = cmap[i];
+        if (d === "\\") i++;
+        else if (d === "(") depth++;
+        else if (d === ")" && --depth === 0) break;
+      }
+      i++;
+    } else if (c === "<" && cmap[i + 1] === "<") {
+      i += 2;
+    } else if (c === "<") {
+      const end = cmap.indexOf(">", i);
+      if (end < 0) break;
+      out.push({ kind: "hex", text: cmap.slice(i + 1, end), at: i });
+      i = end + 1;
+    } else if (c === "[" || c === "]") {
+      out.push({ kind: c, text: c, at: i++ });
+    } else if (c === ">" || c === ")" || c === "{" || c === "}") {
+      i++;
+    } else {
+      const start = i++;
+      while (i < n && !delimiter(cmap[i]!)) i++;
+      out.push({ kind: "word", text: cmap.slice(start, i), at: start });
+    }
+  }
+  return out;
+}
+
 /** Where the `endcmap` OPERATOR stands - not the word in a comment or a string - or -1. */
 export function endcmapAt(cmap: string): number {
-  // Blanked to the same length, so a position in it is a position in the original.
-  const code = cmap.replace(/%[^\r\n]*|\((?:\\.|[^\\)])*\)/g, (m) => " ".repeat(m.length));
   let at = -1;
-  for (const m of code.matchAll(/(?<![A-Za-z])endcmap(?![A-Za-z])/g)) at = m.index!;
+  for (const t of cmapTokens(cmap)) if (t.kind === "word" && t.text === "endcmap") at = t.at;
   return at;
 }
 
+// More expanded range entries than two-byte codes exist twice over means a file built to stall us.
+const MAX_RANGE_ENTRIES = 0x20000;
+
 /** Glyph -> code points, out of a ToUnicode CMap's `bfchar` and `bfrange` sections. */
-export function readToUnicode(written: string): Map<number, number[]> {
+export function readToUnicode(cmap: string): Map<number, number[]> {
   const out = new Map<number, number[]>();
-  const cmap = written.replace(/%[^\r\n]*/g, ""); // a comment, anywhere between operands
   // A hex string may hold whitespace anywhere, and an odd last digit stands for digit + 0.
   const digits = (h: string) => {
     const d = h.replace(/\s+/g, "");
     return d.length % 2 ? d + "0" : d;
   };
+  // UTF-16BE; a lone last byte (a one-byte destination) is a code unit of its own.
   const units = (written: string) => {
     const hex = digits(written);
     const u: number[] = [];
-    // UTF-16BE; a lone last byte (a one-byte destination) is a code unit of its own.
     for (let i = 0; i < hex.length; i += 4) u.push(parseInt(hex.slice(i, i + 4), 16));
     return [...String.fromCharCode(...u)].map((c) => c.codePointAt(0)!);
   };
-  for (const [, body] of cmap.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
-    for (const [, src, dst] of body!.matchAll(/<([0-9A-Fa-f\s]+)>\s*<([0-9A-Fa-f\s]*)>/g))
-      out.set(parseInt(digits(src!), 16), units(dst!));
-  }
-  for (const [, body] of cmap.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
-    for (const [, lo, hi, dst] of body!.matchAll(
-      /<([0-9A-Fa-f\s]+)>\s*<([0-9A-Fa-f\s]+)>\s*(<[0-9A-Fa-f\s]*>|\[[^\]]*\])/g,
-    )) {
-      const from = parseInt(digits(lo!), 16);
-      const to = parseInt(digits(hi!), 16);
-      // Identity-H codes are two bytes: a range past them is not one this font can hold, and expanding
-      // it would be a hostile file's way to stall the fill.
-      if (!(from <= to && to <= 0xffff)) continue;
-      if (dst!.startsWith("[")) {
-        [...dst!.matchAll(/<([0-9A-Fa-f\s]*)>/g)]
-          .slice(0, to - from + 1)
-          .forEach(([, d], i) => out.set(from + i, units(d!)));
-      } else {
-        const base = units(dst!.slice(1, -1));
+  const tokens = cmapTokens(cmap);
+  const hexAt = (k: number) => (tokens[k]?.kind === "hex" ? tokens[k]!.text : undefined);
+  let section: "bfchar" | "bfrange" | undefined;
+  let budget = MAX_RANGE_ENTRIES;
+  for (let k = 0; k < tokens.length; k++) {
+    const t = tokens[k]!;
+    if (t.kind === "word") {
+      section =
+        t.text === "beginbfchar" ? "bfchar" : t.text === "beginbfrange" ? "bfrange" : undefined;
+      continue;
+    }
+    if (section === "bfchar") {
+      const dst = hexAt(k + 1);
+      if (t.kind === "hex" && dst !== undefined) out.set(parseInt(digits(t.text), 16), units(dst));
+      k++;
+    } else if (section === "bfrange" && t.kind === "hex" && hexAt(k + 1) !== undefined) {
+      const from = parseInt(digits(t.text), 16);
+      const to = parseInt(digits(hexAt(k + 1)!), 16);
+      k += 2;
+      const dst = tokens[k];
+      // Identity-H codes are two bytes: a range past them is not one this font can hold.
+      const valid = from <= to && to <= 0xffff && (budget -= to - from + 1) >= 0;
+      if (dst?.kind === "[") {
+        let g = from;
+        for (k++; k < tokens.length && tokens[k]!.kind === "hex"; k++, g++)
+          if (valid && g <= to) out.set(g, units(tokens[k]!.text));
+      } else if (dst?.kind === "hex" && valid) {
+        const base = units(dst.text);
         for (let g = from; g <= to; g++)
           out.set(g, [...base.slice(0, -1), base[base.length - 1]! + (g - from)]);
       }
+      if (budget < 0) break;
     }
+  }
+  return out;
+}
+
+/**
+ * The entries of a stream dictionary to keep when its data is rewritten (a `/UseCMap`, say), without the
+ * ones that describe the old encoding. `undefined` when one holds a string: in an encrypted file it would
+ * have to be enciphered anew, and leaving the stream alone is the safe answer.
+ */
+export function keptEntries(dict: Map<string, PdfObject>): string | undefined {
+  const holdsString = (o: PdfObject | undefined): boolean =>
+    isString(o) ||
+    (Array.isArray(o) && o.some(holdsString)) ||
+    (isDict(o) && [...o.map.values()].some(holdsString));
+  let out = "";
+  for (const [key, value] of dict) {
+    if (["Length", "Filter", "DecodeParms", "DL"].includes(key)) continue;
+    if (holdsString(value)) return undefined;
+    out += `${serialize({ kind: "name", name: key })} ${serialize(value)} `;
   }
   return out;
 }

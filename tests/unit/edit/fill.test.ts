@@ -754,6 +754,17 @@ describe("fillForm - a font for what Helvetica cannot draw", () => {
     }
   });
 
+  it("names it in /DA and /DR when the viewer draws (fieldAppearances: false)", async () => {
+    const { bytes } = await fillForm(
+      fixture("jasy-form"),
+      { full_name: "日" },
+      { font, fieldAppearances: false },
+    );
+    const { res, type0 } = inspect(bytes, "full_name");
+    expect(res).toMatch(/^JasyF/);
+    expect(get(type0, "Subtype")).toEqual({ kind: "name", name: "Type0" });
+  });
+
   it("is embedded once however many fields are drawn in it", async () => {
     const two = await renderToBytes(
       Document([Page([Column([TextField({ name: "a" }), TextField({ name: "b" })])])]),
@@ -768,16 +779,6 @@ describe("fillForm - a font for what Helvetica cannot draw", () => {
     const { bytes, warnings } = await fillForm(original, { full_name: "日A" }, { font });
     expect(warnings.join("\n")).toMatch(/the font given to fillForm cannot draw U\+0041/);
     // Not drawn in it, so not embedded either.
-    expect(new TextDecoder("latin1").decode(bytes.subarray(original.length))).not.toMatch(/Type0/);
-  });
-
-  it("adds nothing when no field is drawn", async () => {
-    const original = fixture("jasy-form");
-    const { bytes } = await fillForm(
-      original,
-      { full_name: "x" },
-      { font, fieldAppearances: false },
-    );
     expect(new TextDecoder("latin1").decode(bytes.subarray(original.length))).not.toMatch(/Type0/);
   });
 

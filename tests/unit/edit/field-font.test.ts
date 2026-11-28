@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { endcmapAt, readToUnicode } from "../../../src/lib/edit/field-font.ts";
+import { endcmapAt, keptEntries, readToUnicode } from "../../../src/lib/edit/field-font.ts";
+import type { PdfObject } from "../../../src/lib/edit/objects.ts";
 import { coverFieldText } from "../../../src/lib/forms/appearance.ts";
 import { FontStyle } from "../../../src/lib/common/font-style.ts";
 import { testMetrics } from "../support/metrics.ts";
@@ -82,5 +83,58 @@ describe("a field face never draws a soft hyphen as itself", () => {
     expect(coverFieldText("ab­cd", "Helvetica", FontStyle.Normal, m, true).text).toBe("ab­cd");
     const noHyphen = testMetrics({ hasGlyph: (cp) => cp !== 0x2d });
     expect(coverFieldText("ab­cd", "X", FontStyle.Normal, noHyphen, true).text).toBe("abcd");
+  });
+});
+
+describe("reading a hostile CMap takes bounded time", () => {
+  const fast = (run: () => unknown) => {
+    const started = performance.now();
+    run();
+    return performance.now() - started;
+  };
+
+  it("many full-width ranges", () => {
+    const ranges = "<0000> <FFFF> <0041>\n".repeat(400);
+    expect(fast(() => readToUnicode(`400 beginbfrange\n${ranges}endbfrange`))).toBeLessThan(300);
+  });
+
+  it("sections that never end", () => {
+    expect(fast(() => readToUnicode("1 beginbfchar\n".repeat(20000)))).toBeLessThan(300);
+  });
+
+  it("hex strings that never close", () => {
+    expect(fast(() => readToUnicode("1 beginbfchar\n" + "<0041 ".repeat(100000)))).toBeLessThan(
+      300,
+    );
+  });
+
+  it("strings that never close", () => {
+    expect(fast(() => endcmapAt("(".repeat(20000) + "endcmap"))).toBeLessThan(300);
+  });
+});
+
+describe("keptEntries - a rewritten ToUnicode keeps its dictionary", () => {
+  const name = (n: string) => ({ kind: "name", name: n }) as const;
+
+  it("keeps /UseCMap and the like, drops what described the old encoding", () => {
+    const kept = keptEntries(
+      new Map<string, PdfObject>([
+        ["Length", 120],
+        ["Filter", name("FlateDecode")],
+        ["Type", name("CMap")],
+        ["UseCMap", name("Identity-H")],
+      ]),
+    );
+    expect(kept).toBe("/Type /CMap /UseCMap /Identity-H ");
+  });
+
+  it("leaves the stream alone when an entry holds a string", () => {
+    const info = {
+      kind: "dict",
+      map: new Map([["Registry", { kind: "string", bytes: new Uint8Array([65]) }]]),
+    };
+    expect(keptEntries(new Map<string, PdfObject>([["CIDSystemInfo", info as PdfObject]]))).toBe(
+      undefined,
+    );
   });
 });

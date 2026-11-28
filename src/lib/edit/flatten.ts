@@ -606,5 +606,5 @@ export async function flattenForm(
 
   const writer = new IncrementalWriter(doc);
   const flattened = await flattenInto(doc, writer, fields, warnings);
-  return { bytes: writer.save(), flattened, warnings };
+  return { bytes: writer.save(), flattened, warnings: [...new Set(warnings)] };
 }

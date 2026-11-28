@@ -654,6 +654,14 @@ describe("a field names the embedded font it draws in, when it must or is asked 
     expect(baseFont(s)).toMatch(/^[A-Z]{6}\+/);
   });
 
+  it("need not when the font lacks those characters too: nothing to gain, it stays a subset", async () => {
+    const s = await pdf(TextField({ name: "t", width: 100, height: 20, value: "日本 VAV" }), {
+      Latin: latin,
+    });
+    expect(daFont(s)).toBe("Helv");
+    expect(baseFont(s)).toMatch(/^[A-Z]{6}\+/);
+  });
+
   it("asked to (fieldFont): the font even for a Latin value", async () => {
     const s = await pdf(
       TextField({ name: "t", width: 100, height: 20, value: "VAV" }),

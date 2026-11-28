@@ -433,7 +433,8 @@ export async function fillForm(
   const writer = new IncrementalWriter(doc);
   const bake = options.fieldAppearances !== false;
   // One metrics instance for the whole fill, not one per field and not one at module scope.
-  const metrics = bake ? fontMetrics() : undefined;
+  // A font handed in is measured even when the viewer draws: it goes into /DA and /DR either way.
+  const metrics = bake || options.font ? fontMetrics() : undefined;
   const acroRef = get(doc.catalog, "AcroForm");
   const acro = doc.resolve(acroRef);
   const dr = doc.resolve(get(acro, "DR"));
@@ -505,6 +506,11 @@ export async function fillForm(
     if (field.type === "Tx" || field.type === "Ch") {
       for (const w of field.widgets) {
         if (w.num === undefined) continue;
+        if (!bake && embedded) {
+          // The viewer draws the value, from /DA: name the font handed in, so it draws in that one.
+          await embedded.ref();
+          editsFor(w.num).DA = await embedded.da(readLook(doc, doc.getObject(w.num), field)?.da);
+        }
         const baked =
           bake && metrics
             ? await bakeFor(
@@ -611,7 +617,8 @@ export async function fillForm(
     ? await flattenInto(doc, writer, form.fields, warnings, carried, fresh)
     : [];
 
-  return { bytes: writer.save(), warnings, filled, flattened };
+  // One line per field, not per widget: a field shown in two places fails the same way in both.
+  return { bytes: writer.save(), warnings: [...new Set(warnings)], filled, flattened };
 }
 
 export { FillError };

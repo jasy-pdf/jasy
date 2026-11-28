@@ -261,23 +261,25 @@ export class AcroFormCollector {
 
   /**
    * The font a field's /DA names - what a viewer redraws the field with, and types into it with. Helvetica,
-   * unless the field draws in an embedded font and either the document asks for it (`fieldFont`) or the
-   * field's text holds what Helvetica cannot draw: redrawn from /DA, that text would be lost. Such a font
-   * goes in WHOLE, since a subset holds only the glyphs of today's value, not of what is typed later.
+   * unless the field draws in an embedded font and either the document asks for it (`fieldFont`) or that
+   * font draws text of the field that Helvetica would leave out or replace (U+2011 as "-"): redrawn from
+   * /DA, it would be lost. A font that lacks those characters too gains nothing and stays a subset. The
+   * font goes in WHOLE, since a subset holds only the glyphs of today's value, not of what is typed later.
    */
   private daFont(node: FormFieldNode, texts: string[], om: PDFObjectManager): string {
     const inherited = node.font;
-    // Helvetica cannot draw a text it has to leave out OR replace (U+2011 drawn as "-"): redrawn from /DA
-    // the original would be lost.
-    const lost = (t: string) => {
-      const covered = coverFieldText(t, "Helvetica", NORMAL_STYLE, om, true);
-      return covered.dropped.length > 0 || covered.text !== t.replace(/\r\n?/g, "\n");
-    };
-    const needed = this.fieldFont || texts.some(lost);
-    if (inherited && needed && om.isCustomFont(inherited.family, inherited.style)) {
-      const { fontIndex, resourceIndex } = om.embedWhole(inherited.family, inherited.style)!;
-      this.daFonts.set(`F${fontIndex}`, resourceIndex);
-      return `F${fontIndex}`;
+    if (inherited && om.isCustomFont(inherited.family, inherited.style)) {
+      const { family, style } = inherited;
+      const better = (t: string) => {
+        const helv = coverFieldText(t, "Helvetica", NORMAL_STYLE, om, true);
+        const lost = helv.dropped.length > 0 || helv.text !== t.replace(/\r\n?/g, "\n");
+        return lost && coverFieldText(t, family, style, om, true).text !== helv.text;
+      };
+      if (this.fieldFont || texts.some(better)) {
+        const { fontIndex, resourceIndex } = om.embedWhole(family, style)!;
+        this.daFonts.set(`F${fontIndex}`, resourceIndex);
+        return `F${fontIndex}`;
+      }
     }
     this.helv(om);
     return "Helv";
