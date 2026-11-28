@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { fillForm, FillError } from "../../../src/lib/edit/fill.ts";
 import { PdfDocument } from "../../../src/lib/edit/document.ts";
 import { readAcroForm } from "../../../src/lib/edit/acroform-reader.ts";
-import { get, textStringOf } from "../../../src/lib/edit/objects.ts";
+import { get, textStringOf, type PdfObject } from "../../../src/lib/edit/objects.ts";
+import { buildAstralTtf } from "../utils/ttf-fixture.ts";
 import {
   Column,
   Document,
@@ -680,5 +681,93 @@ describe("fillForm - a character the field's font cannot draw", () => {
       doc.streamData(doc.resolve(get(ap, "N")) as Parameters<typeof doc.streamData>[0]),
     );
     expect(drawn).toContain("(Jean-Luc)");
+  });
+});
+
+describe("fillForm - a font for what Helvetica cannot draw", () => {
+  // A font holding just one CJK character - enough to tell it is drawn in it, not in Helvetica.
+  const font = new Uint8Array(buildAstralTtf(0x65e5));
+
+  /** The widget's /DA, and what the form's /DR /Font names `res` as. */
+  const inspect = (bytes: Uint8Array, name: string) => {
+    const { doc, field } = readBack(bytes);
+    const widget = doc.getObject(field(name)!.widgets[0].num!);
+    const da = textStringOf(doc.resolve(get(widget, "DA")));
+    const res = /\/(\S+) [\d.]+ Tf/.exec(da ?? "")?.[1];
+    const fonts = doc.resolve(
+      get(doc.resolve(get(doc.resolve(get(doc.catalog, "AcroForm")), "DR")), "Font"),
+    );
+    const type0 = res === undefined ? undefined : doc.resolve(get(fonts, res));
+    const descendant = doc.resolve(
+      (doc.resolve(get(type0, "DescendantFonts")) as PdfObject[])?.[0],
+    );
+    const descriptor = doc.resolve(get(descendant, "FontDescriptor"));
+    const program = doc.resolve(get(descriptor, "FontFile2"));
+    return { doc, widget, da, res, type0, program };
+  };
+
+  it("draws the value in it, and names it in the field's /DA and the form's /DR - every producer", async () => {
+    for (const producer of PRODUCERS) {
+      const { bytes } = await fillForm(fixture(producer), { full_name: "日" }, { font });
+      const { doc, da, res, type0, program, widget } = inspect(bytes, "full_name");
+      expect(res, producer).toMatch(/^JasyF/);
+      // Only the font changes; the size and the color stay where the producer wrote them.
+      expect(da, producer).toMatch(/\/JasyF\d* [\d.]+ Tf/);
+      expect(da, producer).toMatch(/\brg\b|\bg\b/);
+      expect(get(type0, "Subtype"), producer).toEqual({ kind: "name", name: "Type0" });
+      // Whole, not a subset: the program is the font file itself.
+      expect(doc.streamData(program as never).length, producer).toBe(font.length);
+      const ap = doc.resolve(get(doc.resolve(get(widget, "AP")), "N"));
+      const drawn = new TextDecoder("latin1").decode(doc.streamData(ap as never));
+      expect(drawn, producer).toMatch(/<0001> Tj/); // glyph 1, the one character
+      expect(readBack(bytes).field("full_name")?.value, producer).toBe("日");
+    }
+  });
+
+  it("is embedded once however many fields are drawn in it", async () => {
+    const two = await renderToBytes(
+      Document([Page([Column([TextField({ name: "a" }), TextField({ name: "b" })])])]),
+    );
+    const { bytes } = await fillForm(two, { a: "日", b: "日日" }, { font });
+    const added = new TextDecoder("latin1").decode(bytes.subarray(two.length));
+    expect(added.match(/\/Subtype \/Type0/g)).toHaveLength(1);
+  });
+
+  it("a character the font lacks is a named error", async () => {
+    const err = await fillForm(fixture("jasy-form"), { full_name: "日A" }, { font }).catch(
+      (e) => e,
+    );
+    expect(err).toBeInstanceOf(FillError);
+    expect(String(err.message)).toMatch(/the font given to fillForm cannot draw U\+0041/);
+  });
+
+  it("adds nothing when no field is drawn", async () => {
+    const original = fixture("jasy-form");
+    const { bytes } = await fillForm(
+      original,
+      { full_name: "x" },
+      { font, fieldAppearances: false },
+    );
+    expect(new TextDecoder("latin1").decode(bytes.subarray(original.length))).not.toMatch(/Type0/);
+  });
+
+  it("fills and flattens in it", async () => {
+    const { bytes, flattened } = await fillForm(
+      fixture("jasy-form"),
+      { full_name: "日" },
+      { font, flatten: true },
+    );
+    expect(flattened).toContain("full_name");
+    expect(new TextDecoder("latin1").decode(bytes)).toMatch(/\/FontFile2/);
+  });
+
+  it("an encrypted document stays encrypted, the font's strings too", async () => {
+    const original = await encryptedForm();
+    const { bytes } = await fillForm(original, { full_name: "日" }, { password: "secret", font });
+    const raw = new TextDecoder("latin1").decode(bytes.subarray(original.length));
+    expect(raw).not.toContain("(Adobe)");
+    expect(raw).not.toContain("JasyF 0 Tf");
+    const doc = await PdfDocument.open(bytes, { password: "secret" });
+    expect(readAcroForm(doc)!.fields[0].value).toBe("日");
   });
 });

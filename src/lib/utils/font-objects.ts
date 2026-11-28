@@ -41,24 +41,32 @@ export function fontDescriptor(name: string, ttf: TTFParser, fontFile: number): 
   );
 }
 
+/** The glyphs a face is embedded with: the ones a document used (a subset), or every one. */
+export type EmbeddedGlyphs = Set<number> | "all";
+
 /**
- * CIDToGIDMap /Identity means CID == GID. /W lists only the USED glyphs' widths (sparse, one `gid [w]`
- * entry each); everything else falls back to /DW. `str` writes a string the way the caller's file needs.
+ * CIDToGIDMap /Identity means CID == GID. A subset's /W lists only the USED glyphs' widths (sparse, one
+ * `gid [w]` entry each), everything else falls back to /DW; a whole font lists every width in one run.
+ * `str` writes a string the way the caller's file needs.
  */
 export function cidFont(
   name: string,
   ttf: TTFParser,
   descriptor: number,
-  used: Set<number>,
+  glyphs: EmbeddedGlyphs,
   str: (s: string) => string,
 ): string {
   const all = ttf.glyphWidths();
-  const w = [...used]
-    .sort((a, b) => a - b)
-    // Four decimals: a 2048-unit font's widths are not whole thousandths, and rounding them drew every
-    // line a fraction wider or narrower than it was measured. A 1000-unit font stays byte-identical.
-    .map((g) => `${g} [${Number((all[g] ?? 1000).toFixed(4))}]`)
-    .join(" ");
+  // Four decimals: a 2048-unit font's widths are not whole thousandths, and rounding them drew every
+  // line a fraction wider or narrower than it was measured. A 1000-unit font stays byte-identical.
+  const width = (g: number) => Number((all[g] ?? 1000).toFixed(4));
+  const w =
+    glyphs === "all"
+      ? `0 [${all.map((_, g) => width(g)).join(" ")}]`
+      : [...glyphs]
+          .sort((a, b) => a - b)
+          .map((g) => `${g} [${width(g)}]`)
+          .join(" ");
   return (
     `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${pdfName(name)} ` +
     `/CIDSystemInfo << /Registry ${str("Adobe")} /Ordering ${str("Identity")} /Supplement 0 >> ` +
@@ -68,14 +76,14 @@ export function cidFont(
 }
 
 /**
- * Maps glyph id -> Unicode so the text stays copy-/searchable (rendering doesn't need it). Only the used
- * glyphs are listed. A SHAPED glyph wins: it is often absent from the cmap (a ligature) or maps back to a
+ * Maps glyph id -> Unicode so the text stays copy-/searchable (rendering doesn't need it). Lists the
+ * embedded glyphs, every one the cmap names for a whole font. A SHAPED glyph wins: it is often absent from the cmap (a ligature) or maps back to a
  * presentation form rather than the letter that was written (a joining form), so the reverse cmap alone
  * would make copied text wrong.
  */
 export function toUnicodeCMap(
   ttf: TTFParser,
-  used: Set<number>,
+  glyphs: EmbeddedGlyphs,
   shapedOrigins: Map<number, number[]> = new Map(),
 ): Uint8Array {
   const hex4 = (n: number) => n.toString(16).padStart(4, "0").toUpperCase();
@@ -85,7 +93,7 @@ export function toUnicodeCMap(
       ? hex4(0xd800 + ((code - 0x10000) >> 10)) + hex4(0xdc00 + ((code - 0x10000) & 0x3ff))
       : hex4(code);
   const rev = ttf.reverseCmap();
-  const entries = [...used]
+  const entries = [...(glyphs === "all" ? rev.keys() : glyphs)]
     .sort((a, b) => a - b)
     .filter((g) => shapedOrigins.has(g) || rev.has(g))
     .map((g) => [g, shapedOrigins.get(g) ?? [rev.get(g)!]] as [number, number[]]);

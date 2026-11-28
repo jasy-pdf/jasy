@@ -1,7 +1,9 @@
 import { preloadStandardFonts } from "../utils/afm-parser.ts";
 import { PdfDocument } from "./document.ts";
 import { readAcroForm, type ReadField } from "./acroform-reader.ts";
-import { bakeAppearance, bakeButtonStates, readLook } from "./appearance.ts";
+import { bakeAppearance, bakeButtonStates, fontMetrics, readLook } from "./appearance.ts";
+import { helvFieldFont } from "./field-font.ts";
+import { formatCodePoint } from "../text/glyph-coverage.ts";
 import { getArrayBuffer } from "../utils/utf8-to-windows1252-encoder.ts";
 import { latin1FromBytes } from "../utils/bytes.ts";
 import { carryStrings, IncrementalWriter, serialize, type StringCipher } from "./writer.ts";
@@ -277,8 +279,23 @@ async function drawMissing(
     content = as === "Off" ? faces.off : faces.on;
     bbox = faces.bbox;
   } else {
-    const face = bakeAppearance(look, field, field.value, field.values);
+    const face = bakeAppearance(
+      look,
+      field,
+      field.value,
+      field.values,
+      fontMetrics(),
+      helvFieldFont(writer),
+    );
     if (face === undefined) return undefined;
+    if (face.dropped.length > 0) {
+      // Flattening would freeze the value with characters missing, for good.
+      throw new FlattenError(
+        `field "${field.name}" has no appearance and Helvetica cannot draw ` +
+          `${[...new Set(face.dropped)].map(formatCodePoint).join(" ")} of its value - fill and ` +
+          "flatten it in one call, fillForm(bytes, values, { font, flatten: true })",
+      );
+    }
     content = face.content;
     bbox = face.bbox;
   }

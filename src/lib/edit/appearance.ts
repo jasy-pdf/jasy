@@ -1,7 +1,6 @@
 import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import { FontStyle } from "../common/font-style.ts";
 import {
-  HELV,
   checkboxOff,
   checkboxOn,
   fieldDrawSize,
@@ -19,6 +18,7 @@ import type { ReadField } from "./acroform-reader.ts";
 import { get, isDict, isString, numberOf, type PdfObject } from "./objects.ts";
 import { latin1FromBytes } from "../utils/bytes.ts";
 import { coverText } from "../text/glyph-coverage.ts";
+import type { FieldFont } from "./field-font.ts";
 
 /**
  * Re-drawing a field's appearance after its value changed.
@@ -87,6 +87,8 @@ export interface WidgetLook {
   align: FieldAlign;
   multiline: boolean;
   password: boolean;
+  /** The `/DA` it inherits, as written - a font handed to `fillForm` takes its place in it. */
+  da?: string;
 }
 
 export function readLook(
@@ -134,6 +136,7 @@ export function readLook(
     align: q === 1 ? "center" : q === 2 ? "right" : "left",
     multiline: (field.flags & FF_MULTILINE) !== 0,
     password: (field.flags & FF_PASSWORD) !== 0,
+    da,
   };
 }
 
@@ -152,22 +155,23 @@ export function bakeAppearance(
   field: ReadField,
   value: string | undefined,
   values: string[] | undefined,
-  metrics?: PDFObjectManager,
+  metrics: PDFObjectManager,
+  font: Pick<FieldFont, "family" | "style" | "face">,
 ): { content: string; bbox: [number, number, number, number]; dropped: number[] } | undefined {
   if (field.type !== "Tx" && field.type !== "Ch") return undefined;
-  const om = metrics ?? fontMetrics();
+  const om = metrics;
   const dropped: number[] = [];
   const cover = (text: string) => {
-    const covered = coverText(text, "Helvetica", FontStyle.Normal, om, false);
+    const covered = coverText(text, font.family, font.style, om, false);
     dropped.push(...covered.dropped);
     return covered.text;
   };
-  const { capHeight } = om.getFontDecoration("Helvetica", FontStyle.Normal);
+  const { capHeight } = om.getFontDecoration(font.family, font.style);
   const size = drawSize(look, capHeight);
   const innerWidth = Math.max(1, look.width - 2 * (2 + look.style.borderWidth));
   const measure = (t: string): FieldLine => ({
     text: t,
-    width: om.getStringWidth(t, "Helvetica", size, FontStyle.Normal),
+    width: om.getStringWidth(t, font.family, size, font.style),
   });
 
   let content: string;
@@ -178,22 +182,16 @@ export function bakeAppearance(
       ...measure(cover(o.label)),
       selected: chosen.has(o.value),
     }));
-    content = listBoxFace(look.width, look.height, look.style, rows, capHeight, size, HELV);
+    content = listBoxFace(look.width, look.height, look.style, rows, capHeight, size, font.face);
   } else {
     // A choice stores an EXPORT value but shows its label - "DE" in /V, "Germany" on screen.
     const display =
       field.type === "Ch" ? (field.options?.find((o) => o.value === value)?.label ?? value) : value;
     const shown = cover(look.password ? "•".repeat([...(display ?? "")].length) : (display ?? ""));
     const lines = shown
-      ? wrapFieldValue(
-          shown,
-          "Helvetica",
-          size,
-          FontStyle.Normal,
-          innerWidth,
-          om,
-          look.multiline,
-        ).map(measure)
+      ? wrapFieldValue(shown, font.family, size, font.style, innerWidth, om, look.multiline).map(
+          measure,
+        )
       : [];
     content = textFieldFace(
       look.width,
@@ -202,23 +200,12 @@ export function bakeAppearance(
       lines,
       capHeight,
       size,
-      HELV,
+      font.face,
       look.multiline,
       look.align,
     );
   }
   return { content, bbox: [0, 0, look.width, look.height], dropped };
-}
-
-/** The `/DR` a regenerated appearance refers to: our own Helvetica, added when the form has none. */
-export const HELV_FONT =
-  "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
-
-/** True when the form's `/DR /Font` already offers a usable `/Helv`. */
-export function hasHelv(doc: PdfDocument): boolean {
-  const dr = doc.lookup(doc.lookup(doc.catalog, "AcroForm"), "DR");
-  const fonts = doc.lookup(dr, "Font");
-  return isDict(fonts) && fonts.map.has("Helv");
 }
 
 /**

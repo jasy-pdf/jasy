@@ -8,6 +8,7 @@ import { getArrayBuffer } from "../utils/utf8-to-windows1252-encoder.ts";
 import { get, isDict, isRef, type PdfDict, type PdfObject, type PdfRef } from "./objects.ts";
 import { encodePdfText } from "../text/pdf-text-string.ts";
 import { formatCodePoint } from "../text/glyph-coverage.ts";
+import { EmbeddedFieldFont, freeFontName, helvFieldFont, type FieldFont } from "./field-font.ts";
 import { preloadStandardFonts } from "../utils/afm-parser.ts";
 
 /**
@@ -55,6 +56,13 @@ export interface FillOptions {
    * stays smaller than calling them in sequence - and the result is identical either way.
    */
   flatten?: boolean;
+  /**
+   * A font to draw the filled values in (TrueType, WOFF or WOFF2), for what the form's own Helvetica
+   * cannot draw - CJK, Cyrillic, Greek. It is embedded WHOLE, not as a subset, and the filled fields name
+   * it in their `/DA`: what is typed into them later is drawn in it too. A large font makes the file
+   * large by its size.
+   */
+  font?: Uint8Array;
 }
 
 export interface FillResult {
@@ -135,25 +143,31 @@ async function bakeFor(
   widgetNum: number,
   change: { v?: string; text?: string; texts?: string[] },
   metrics: PDFObjectManager,
-): Promise<number | undefined> {
+  font: FieldFont,
+): Promise<{ ap: number; da?: string } | undefined> {
   const look = readLook(doc, doc.getObject(widgetNum), field);
   if (look === undefined || look.width <= 0 || look.height <= 0) return undefined;
-  const face = bakeAppearance(look, field, change.text, change.texts, metrics);
+  const face = bakeAppearance(look, field, change.text, change.texts, metrics, font);
   if (face === undefined) return undefined;
   if (face.dropped.length > 0) {
     const chars = [...new Set(face.dropped)].map(formatCodePoint).join(" ");
-    throw new FillError(`field "${field.name}": its font, Helvetica, cannot draw ${chars}`);
+    throw new FillError(
+      font.da
+        ? `field "${field.name}": the font given to fillForm cannot draw ${chars}`
+        : `field "${field.name}": its font, Helvetica, cannot draw ${chars} - pass \`font\` to ` +
+            "fillForm to draw them in one that can",
+    );
   }
   const bbox = face.bbox.map((n: number) => Number(n.toFixed(2))).join(" ");
   const encoded = new Uint8Array(getArrayBuffer(face.content));
   const plain = (await doc.encryptForWrite(encoded)) ?? encoded;
-  return writer.add({
-    dict: `/Type /XObject /Subtype /Form /BBox [${bbox}] /Resources << /Font << /Helv ${writer.helv()} 0 R >> >>`,
-    // Windows-1252, NOT UTF-8: the appearance draws with /Helv, a WinAnsiEncoding font, so an "ä" is one
-    // byte 0xE4. Encoding it as UTF-8 puts two bytes in and the viewer faithfully draws two glyphs.
-    // And in an encrypted document the stream is a stream like any other - it has to be enciphered too.
+  const ap = writer.add({
+    dict: `/Type /XObject /Subtype /Form /BBox [${bbox}] /Resources << /Font << ${await font.resource()} >> >>`,
+    // Windows-1252, NOT UTF-8: /Helv is a WinAnsiEncoding font, so an "ä" is one byte 0xE4 (an embedded
+    // font's glyph ids are hex, plain ASCII). In an encrypted document the stream is enciphered too.
     data: plain,
   });
+  return { ap, da: await font.da?.(look.da) };
 }
 
 /** The `/AP` dictionary for a button we had to draw ourselves, or `undefined` if we cannot. */
@@ -405,6 +419,26 @@ export async function fillForm(
   const bake = options.fieldAppearances !== false;
   // One metrics instance for the whole fill, not one per field and not one at module scope.
   const metrics = bake ? fontMetrics() : undefined;
+  const acroRef = get(doc.catalog, "AcroForm");
+  const acro = doc.resolve(acroRef);
+  const dr = doc.resolve(get(acro, "DR"));
+  const drFonts = doc.resolve(get(dr, "Font"));
+  const written = async (text: string) => {
+    const cipher = doc.isEncrypted ? await doc.encryptForWrite(encodePdfText(text)) : undefined;
+    return cipher ? hex(cipher) : pdfText(text);
+  };
+  const embedded =
+    options.font && metrics
+      ? await EmbeddedFieldFont.load(
+          options.font,
+          doc,
+          writer,
+          metrics,
+          freeFontName(doc, drFonts),
+          written,
+        )
+      : undefined;
+  const fieldFont: FieldFont = embedded ?? helvFieldFont(writer);
   // Only collected when a flatten follows in this same pass; see `FreshAppearances` for why it exists.
   const fresh = options.flatten ? new Map<number, PdfRef>() : undefined;
   // A widget we could not draw has no picture at all, so the viewer must be asked after all.
@@ -454,10 +488,13 @@ export async function fillForm(
       for (const w of field.widgets) {
         if (w.num === undefined) continue;
         const baked =
-          bake && metrics ? await bakeFor(doc, writer, field, w.num, change, metrics) : undefined;
+          bake && metrics
+            ? await bakeFor(doc, writer, field, w.num, change, metrics, fieldFont)
+            : undefined;
         if (bake && baked === undefined) someBakeFailed = true;
-        editsFor(w.num).AP = baked !== undefined ? `<< /N ${baked} 0 R >>` : undefined;
-        if (baked !== undefined) fresh?.set(w.num, { kind: "ref", num: baked, gen: 0 });
+        editsFor(w.num).AP = baked !== undefined ? `<< /N ${baked.ap} 0 R >>` : undefined;
+        if (baked?.da !== undefined) editsFor(w.num).DA = baked.da;
+        if (baked !== undefined) fresh?.set(w.num, { kind: "ref", num: baked.ap, gen: 0 });
       }
     }
     for (const [widgetNum, state] of change.as ?? []) {
@@ -492,12 +529,10 @@ export async function fillForm(
   // NOT covered by a test: the only encrypted files we can write into are our own R6 ones, and our
   // /AcroForm dict holds no strings. It matters the moment either changes (a form-level /DA, or writing
   // another scheme), which is why it is wired now rather than left as a trap.
-  const acroRef = get(doc.catalog, "AcroForm");
-  const acro = doc.resolve(acroRef);
   const rootRef = doc.trailer.map.get("Root");
   const catalog = doc.catalog;
   const alsoRewritten: Array<PdfObject | undefined> =
-    bake || options.needAppearances !== false ? [acro, catalog] : [];
+    bake || options.needAppearances !== false ? [acro, catalog, dr, drFonts] : [];
 
   // One pass over every string that will be carried over unchanged. Without this a preserved tooltip or
   // a /DA would be written back in the clear, into a file where nothing else is.
@@ -513,18 +548,26 @@ export async function fillForm(
   // With a flatten following there is nothing left to answer it for, and that pass rewrites the same
   // /AcroForm dictionary anyway.
   const needAppearances = bake && !someBakeFailed ? "false" : "true";
+  const formChanges: Record<string, string | undefined> = { NeedAppearances: needAppearances };
+  if (embedded?.used) {
+    // The viewer draws a field from its /DA, which now names the font: /DR has to hold it.
+    const entry = { [embedded.res]: `${await embedded.ref()} 0 R` };
+    const fonts = isDict(drFonts)
+      ? withEntries(drFonts, entry, carried)
+      : `<< /${embedded.res} ${entry[embedded.res]} >>`;
+    formChanges.DR = isDict(dr)
+      ? withEntries(dr, { Font: fonts }, carried)
+      : `<< /Font ${fonts} >>`;
+  }
   if (!options.flatten && (bake || options.needAppearances !== false)) {
     if (acro !== undefined && isDict(acro)) {
       if (isRef(acroRef)) {
-        writer.update(
-          acroRef.num,
-          withEntries(acro, { NeedAppearances: needAppearances }, carried),
-        );
+        writer.update(acroRef.num, withEntries(acro, formChanges, carried));
       } else {
         // The form dict can also sit INLINE in the catalog (our own hand-written fixtures do). Then the
         // catalog is what has to be rewritten - skipping it left the new values undrawn.
         if (isRef(rootRef) && catalog !== undefined && isDict(catalog)) {
-          const inlined = withEntries(acro, { NeedAppearances: needAppearances }, carried);
+          const inlined = withEntries(acro, formChanges, carried);
           writer.update(rootRef.num, withEntries(catalog, { AcroForm: inlined }, carried));
         }
       }
