@@ -171,4 +171,18 @@ describe("paint", () => {
     const [p] = paths((c) => void c.rect(0, 0, 9, 9).fill("red", { rule: "evenodd" }));
     expect(p!.fillRule).toBe("evenodd");
   });
+
+  it("limits a miter at 10 like Canvas2D, not at SVG's 4", () => {
+    const spike = [
+      [0, 0],
+      [20, 2],
+      [0, 4],
+    ] as const;
+    const [sharp, own] = paths((c) => {
+      c.polygon(spike).stroke("red", { width: 2 });
+      c.polygon(spike).stroke("red", { width: 2, miterLimit: 3 });
+    });
+    expect(sharp!.stroke?.miterLimit).toBe(10);
+    expect(own!.stroke?.miterLimit).toBe(3);
+  });
 });
