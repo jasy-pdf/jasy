@@ -8,7 +8,13 @@ import { getArrayBuffer } from "../utils/utf8-to-windows1252-encoder.ts";
 import { get, isDict, isRef, type PdfDict, type PdfObject, type PdfRef } from "./objects.ts";
 import { encodePdfText } from "../text/pdf-text-string.ts";
 import { formatCodePoint } from "../text/glyph-coverage.ts";
-import { EmbeddedFieldFont, freeFontName, helvFieldFont, type FieldFont } from "./field-font.ts";
+import {
+  EmbeddedFieldFont,
+  OwnFieldFonts,
+  freeFontName,
+  helvFieldFont,
+  type FieldFont,
+} from "./field-font.ts";
 import { preloadStandardFonts } from "../utils/afm-parser.ts";
 
 /**
@@ -133,8 +139,9 @@ function withEntries(
 /** Every string reachable inside an object, so a dictionary can be re-enciphered in one walk. */
 /**
  * Draw the field again for its NEW value and append the XObject, returning its object number. Falls back
- * to `undefined` when the widget does not say enough about itself to draw it - then the caller drops the
- * picture and the viewer takes over, which is always safe.
+ * to `undefined` when the widget does not say enough about itself to draw it, or its font cannot draw the
+ * whole value - then the caller drops the picture and the viewer takes over, which is always safe (what
+ * pdf.js does too). The second is worth a warning: the value then looks however the viewer draws it.
  */
 async function bakeFor(
   doc: PdfDocument,
@@ -143,16 +150,28 @@ async function bakeFor(
   widgetNum: number,
   change: { v?: string; text?: string; texts?: string[] },
   metrics: PDFObjectManager,
-  font: FieldFont,
+  fontFor: (da: string | undefined) => FieldFont,
+  warnings: string[],
+  flattening: boolean,
 ): Promise<{ ap: number; da?: string } | undefined> {
   const look = readLook(doc, doc.getObject(widgetNum), field);
   if (look === undefined || look.width <= 0 || look.height <= 0) return undefined;
+  const font = fontFor(look.da);
   const face = bakeAppearance(look, field, change.text, change.texts, metrics, font);
   if (face === undefined) return undefined;
   if (face.dropped.length > 0) {
     const chars = [...new Set(face.dropped)].map(formatCodePoint).join(" ");
-    const hint = font.hint ? ` - ${font.hint}` : "";
-    throw new FillError(`field "${field.name}": ${font.name} cannot draw ${chars}${hint}`);
+    const hint = font.hint ? `; ${font.hint}` : "";
+    if (!flattening) {
+      warnings.push(
+        `field "${field.name}": ${font.name} cannot draw ${chars}, so the viewer draws the value${hint}`,
+      );
+      return undefined;
+    }
+    // A flattened page keeps a picture, not a value: without this one it would keep the OLD value's.
+    warnings.push(
+      `field "${field.name}": ${font.name} cannot draw ${chars}, so the flattened page lacks them${hint}`,
+    );
   }
   const bbox = face.bbox.map((n: number) => Number(n.toFixed(2))).join(" ");
   const encoded = new Uint8Array(getArrayBuffer(face.content));
@@ -434,7 +453,10 @@ export async function fillForm(
           written,
         )
       : undefined;
-  const fieldFont: FieldFont = embedded ?? helvFieldFont(writer);
+  // The font handed in, else the one a field names when the file holds it whole, else Helvetica.
+  const helv = helvFieldFont(writer);
+  const own = metrics ? new OwnFieldFonts(doc, metrics, drFonts) : undefined;
+  const fontFor = (da: string | undefined): FieldFont => embedded ?? own?.for(da) ?? helv;
   // Only collected when a flatten follows in this same pass; see `FreshAppearances` for why it exists.
   const fresh = options.flatten ? new Map<number, PdfRef>() : undefined;
   // A widget we could not draw has no picture at all, so the viewer must be asked after all.
@@ -485,7 +507,17 @@ export async function fillForm(
         if (w.num === undefined) continue;
         const baked =
           bake && metrics
-            ? await bakeFor(doc, writer, field, w.num, change, metrics, fieldFont)
+            ? await bakeFor(
+                doc,
+                writer,
+                field,
+                w.num,
+                change,
+                metrics,
+                fontFor,
+                warnings,
+                options.flatten === true,
+              )
             : undefined;
         if (bake && baked === undefined) someBakeFailed = true;
         editsFor(w.num).AP = baked !== undefined ? `<< /N ${baked.ap} 0 R >>` : undefined;
@@ -573,7 +605,7 @@ export async function fillForm(
   // Same writer, so the whole operation stays one incremental update. Last, because it freezes the
   // pictures drawn above.
   const flattened = options.flatten
-    ? await flattenInto(doc, writer, form.fields, carried, fresh)
+    ? await flattenInto(doc, writer, form.fields, warnings, carried, fresh)
     : [];
 
   return { bytes: writer.save(), warnings, filled, flattened };

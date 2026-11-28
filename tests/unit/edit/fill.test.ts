@@ -657,11 +657,41 @@ describe("options that describe a document nobody wants", () => {
 });
 
 describe("fillForm - a character the field's font cannot draw", () => {
-  it("is a named error, never a drawn '?'", async () => {
-    const err = await fillForm(fixture("jasy-form"), { full_name: "日本 Grüße" }).catch((e) => e);
-    expect(err).toBeInstanceOf(FillError);
-    expect(String(err.message)).toMatch(/full_name/);
-    expect(String(err.message)).toMatch(/U\+65E5 U\+672C - pass `font` to fillForm/);
+  it("is never an error: the viewer draws that field, and a warning says why", async () => {
+    // What pdf.js does when the field's font cannot encode the value; pdf-lib and PDFBox throw.
+    const { bytes, warnings } = await fillForm(fixture("jasy-form"), {
+      full_name: "日本 Grüße 😀",
+    });
+    const { doc, field } = readBack(bytes);
+    expect(field("full_name")?.value).toBe("日本 Grüße 😀");
+    const widget = doc.getObject(field("full_name")!.widgets[0].num!);
+    expect(get(widget, "AP")).toBeUndefined(); // no picture of a value we could not draw
+    const acro = doc.resolve(get(doc.catalog, "AcroForm"));
+    expect(get(acro, "NeedAppearances")).toBe(true);
+    expect(warnings.join("\n")).toMatch(
+      /full_name.*Helvetica, cannot draw U\+65E5 U\+672C U\+1F600.*pass `font`/,
+    );
+  });
+
+  it("draws every other field as usual", async () => {
+    const { bytes } = await fillForm(fixture("jasy-form"), { full_name: "日本", notes: "fine" });
+    const { doc, field } = readBack(bytes);
+    expect(get(doc.getObject(field("notes")!.widgets[0].num!), "AP")).toBeDefined();
+  });
+
+  it("flattening draws what it can and warns about the rest", async () => {
+    const original = fixture("jasy-form");
+    const { bytes, warnings, flattened } = await fillForm(
+      original,
+      { full_name: "日本 Grace" },
+      { flatten: true },
+    );
+    expect(flattened).toContain("full_name");
+    // The page gets a picture of the NEW value; without one it would keep "Ada Lovelace", the old one's.
+    expect(new TextDecoder("latin1").decode(bytes.subarray(original.length))).toContain(
+      "( Grace) Tj",
+    );
+    expect(warnings.join("\n")).toMatch(/full_name.*U\+65E5 U\+672C.*flattened page lacks them/);
   });
 
   it("checks only what it draws: with fieldAppearances off the viewer draws it", async () => {
@@ -733,12 +763,12 @@ describe("fillForm - a font for what Helvetica cannot draw", () => {
     expect(added.match(/\/Subtype \/Type0/g)).toHaveLength(1);
   });
 
-  it("a character the font lacks is a named error", async () => {
-    const err = await fillForm(fixture("jasy-form"), { full_name: "日A" }, { font }).catch(
-      (e) => e,
-    );
-    expect(err).toBeInstanceOf(FillError);
-    expect(String(err.message)).toMatch(/the font given to fillForm cannot draw U\+0041/);
+  it("a character the font lacks: the viewer draws that field, with a warning", async () => {
+    const original = fixture("jasy-form");
+    const { bytes, warnings } = await fillForm(original, { full_name: "日A" }, { font });
+    expect(warnings.join("\n")).toMatch(/the font given to fillForm cannot draw U\+0041/);
+    // Not drawn in it, so not embedded either.
+    expect(new TextDecoder("latin1").decode(bytes.subarray(original.length))).not.toMatch(/Type0/);
   });
 
   it("adds nothing when no field is drawn", async () => {
@@ -771,3 +801,55 @@ describe("fillForm - a font for what Helvetica cannot draw", () => {
     expect(readAcroForm(doc)!.fields[0].value).toBe("日");
   });
 });
+
+describe("fillForm - a form jasy made in an embedded font fills in that font", () => {
+  const cjk = new Uint8Array(buildAstralTtf(0x65e5));
+  const made = () =>
+    renderToBytes(
+      Document({ font: "Cjk" }, [
+        Page([TextField({ name: "t", width: 120, height: 20, value: "日" })]),
+      ]),
+      { fonts: { Cjk: cjk } },
+    );
+
+  it("needs no `font`: the field's /DA names the whole font, and the fill draws in it", async () => {
+    const original = await made();
+    const { bytes, warnings } = await fillForm(original, { t: "日日" });
+    expect(warnings).toEqual([]);
+    const { doc, field } = readBack(bytes);
+    const ap = doc.resolve(
+      get(doc.resolve(get(doc.getObject(field("t")!.widgets[0].num!), "AP")), "N"),
+    );
+    expect(new TextDecoder("latin1").decode(doc.streamData(ap as never))).toMatch(/<00010001> Tj/);
+    // The picture draws with the very object /DR names - its own font, not a second copy.
+    const da = textStringOf(doc.resolve(get(doc.getObject(field("t")!.widgets[0].num!), "DA")))!;
+    const res = /\/(\S+) [\d.]+ Tf/.exec(da)![1]!;
+    const drawnWith = get(doc.resolve(get(doc.resolve(get(ap, "Resources")), "Font")), res);
+    const dr = doc.resolve(get(doc.resolve(get(doc.catalog, "AcroForm")), "DR"));
+    expect(drawnWith).toBeDefined();
+    expect(drawnWith).toEqual(get(doc.resolve(get(dr, "Font")), res));
+    expect(new TextDecoder("latin1").decode(bytes.subarray(original.length))).not.toMatch(/Type0/);
+  });
+
+  it("a subset is not used - it holds only the old value's glyphs", async () => {
+    // The same form with the font marked a subset (a "TAG+" name of equal length, so offsets hold).
+    const made10 = await renderToBytes(
+      Document({ font: "LongFamily" }, [
+        Page([TextField({ name: "t", width: 120, height: 20, value: "日" })]),
+      ]),
+      { fonts: { LongFamily: cjk }, compress: false },
+    );
+    const text = new TextDecoder("latin1").decode(made10);
+    const tagged = text.replace(
+      "/Subtype /Type0 /BaseFont /LongFamily",
+      "/Subtype /Type0 /BaseFont /ABCDEF+Lon",
+    );
+    expect(tagged).not.toBe(text);
+    const { warnings } = await fillForm(
+      Uint8Array.from(tagged, (c) => c.charCodeAt(0)),
+      { t: "日" },
+    );
+    expect(warnings.join("\n")).toMatch(/Helvetica, cannot draw U\+65E5/);
+  });
+});
+

@@ -168,6 +168,7 @@ async function planStamps(
   doc: PdfDocument,
   writer: IncrementalWriter,
   fields: ReadField[],
+  warnings: string[],
   fresh?: FreshAppearances,
 ): Promise<{ stamps: Stamp[]; removeOnly: Map<number, number> }> {
   const pages = widgetPages(doc);
@@ -187,7 +188,7 @@ async function planStamps(
       // document would freeze the value the field had BEFORE the fill.
       let appearance = fresh?.get(w.num) ?? appearanceOf(doc, widget);
       if (appearance === undefined) {
-        const drawnNum = await drawMissing(doc, writer, field, w.num);
+        const drawnNum = await drawMissing(doc, writer, field, w.num, warnings);
         if (drawnNum === undefined) {
           const page = pages.get(w.num);
           if ((field.flags & FF_PUSHBUTTON) !== 0 && page !== undefined) {
@@ -261,6 +262,7 @@ async function drawMissing(
   writer: IncrementalWriter,
   field: ReadField,
   widgetNum: number,
+  warnings: string[],
 ): Promise<number | undefined> {
   const widget = doc.getObject(widgetNum);
   const look = readLook(doc, widget, field);
@@ -289,11 +291,11 @@ async function drawMissing(
     );
     if (face === undefined) return undefined;
     if (face.dropped.length > 0) {
-      // Flattening would freeze the value with characters missing, for good.
-      throw new FlattenError(
-        `field "${field.name}" has no appearance and Helvetica cannot draw ` +
-          `${[...new Set(face.dropped)].map(formatCodePoint).join(" ")} of its value - fill and ` +
-          "flatten it in one call, fillForm(bytes, values, { font, flatten: true })",
+      // Flattening needs a picture, so it draws what it can - and says what the page is missing.
+      warnings.push(
+        `field "${field.name}": Helvetica cannot draw ` +
+          `${[...new Set(face.dropped)].map(formatCodePoint).join(" ")}, so the flattened page ` +
+          "lacks them; fill and flatten in one call with `font` to draw them",
       );
     }
     content = face.content;
@@ -378,11 +380,12 @@ export async function flattenInto(
   doc: PdfDocument,
   writer: IncrementalWriter,
   fields: ReadField[],
+  warnings: string[],
   carriedIn?: StringCipher,
   fresh?: FreshAppearances,
 ): Promise<string[]> {
   if (fields.length === 0) return [];
-  const { stamps, removeOnly } = await planStamps(doc, writer, fields, fresh);
+  const { stamps, removeOnly } = await planStamps(doc, writer, fields, warnings, fresh);
 
   // Group by page: one appended content stream per page, not one per widget.
   const byPage = new Map<number, Stamp[]>();
@@ -602,6 +605,6 @@ export async function flattenForm(
   const fields = wanted ? wanted.map((n) => byName.get(n)!) : form.fields;
 
   const writer = new IncrementalWriter(doc);
-  const flattened = await flattenInto(doc, writer, fields);
+  const flattened = await flattenInto(doc, writer, fields, warnings);
   return { bytes: writer.save(), flattened, warnings };
 }
