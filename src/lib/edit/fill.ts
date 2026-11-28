@@ -151,12 +151,8 @@ async function bakeFor(
   if (face === undefined) return undefined;
   if (face.dropped.length > 0) {
     const chars = [...new Set(face.dropped)].map(formatCodePoint).join(" ");
-    throw new FillError(
-      font.da
-        ? `field "${field.name}": the font given to fillForm cannot draw ${chars}`
-        : `field "${field.name}": its font, Helvetica, cannot draw ${chars} - pass \`font\` to ` +
-            "fillForm to draw them in one that can",
-    );
+    const hint = font.hint ? ` - ${font.hint}` : "";
+    throw new FillError(`field "${field.name}": ${font.name} cannot draw ${chars}${hint}`);
   }
   const bbox = face.bbox.map((n: number) => Number(n.toFixed(2))).join(" ");
   const encoded = new Uint8Array(getArrayBuffer(face.content));

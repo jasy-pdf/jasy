@@ -12,6 +12,9 @@ import type { IncrementalWriter } from "./writer.ts";
 
 /** The font a filled field's value is measured and drawn in. */
 export interface FieldFont {
+  /** How an error names it, and what it suggests when the font cannot draw a value. */
+  name: string;
+  hint?: string;
   family: string;
   style: FontStyle;
   face: FaceFont;
@@ -23,6 +26,8 @@ export interface FieldFont {
 
 /** The standard Helvetica: what a field is drawn in when `fillForm` is given no font. */
 export const helvFieldFont = (writer: IncrementalWriter): FieldFont => ({
+  name: "its font, Helvetica,",
+  hint: "pass `font` to fillForm to draw them in one that can",
   family: "Helvetica",
   style: FontStyle.Normal,
   face: HELV,
@@ -38,6 +43,7 @@ const FAMILY = "JasyFieldFont";
  * subset holds only the glyphs of today's value. Its objects are written once, on first use.
  */
 export class EmbeddedFieldFont implements FieldFont {
+  readonly name = "the font given to fillForm";
   readonly family = FAMILY;
   readonly style = FontStyle.Normal;
   readonly face: FaceFont;

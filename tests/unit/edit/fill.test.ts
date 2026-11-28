@@ -661,7 +661,7 @@ describe("fillForm - a character the field's font cannot draw", () => {
     const err = await fillForm(fixture("jasy-form"), { full_name: "日本 Grüße" }).catch((e) => e);
     expect(err).toBeInstanceOf(FillError);
     expect(String(err.message)).toMatch(/full_name/);
-    expect(String(err.message)).toMatch(/U\+65E5 U\+672C/);
+    expect(String(err.message)).toMatch(/U\+65E5 U\+672C - pass `font` to fillForm/);
   });
 
   it("checks only what it draws: with fieldAppearances off the viewer draws it", async () => {
