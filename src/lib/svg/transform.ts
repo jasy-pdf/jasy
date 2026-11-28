@@ -1,4 +1,4 @@
-import type { Affine } from "../utils/ttf-parser.ts";
+import { IDENTITY, multiply, type Affine } from "../common/affine.ts";
 import { SvgParseError } from "./errors.ts";
 
 /**
@@ -7,22 +7,6 @@ import { SvgParseError } from "./errors.ts";
  * with no sign flips. That is also why we keep transforms in the graphics state instead of baking them
  * into the coordinates: a stroke inside a scaled group scales WITH it, which is what SVG specifies.
  */
-
-export const IDENTITY: Affine = [1, 0, 0, 1, 0, 0];
-
-/** `a` then `b` - the matrix that applies `b` in the space `a` established. */
-export function multiply(a: Affine, b: Affine): Affine {
-  return [
-    a[0] * b[0] + a[2] * b[1],
-    a[1] * b[0] + a[3] * b[1],
-    a[0] * b[2] + a[2] * b[3],
-    a[1] * b[2] + a[3] * b[3],
-    a[0] * b[4] + a[2] * b[5] + a[4],
-    a[1] * b[4] + a[3] * b[5] + a[5],
-  ];
-}
-
-export const isIdentity = (m: Affine): boolean => m.every((n, i) => n === IDENTITY[i]);
 
 const TRANSFORM = /([a-zA-Z]+)\s*\(([^)]*)\)/g;
 const radians = (deg: number) => (deg * Math.PI) / 180;
