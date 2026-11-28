@@ -174,7 +174,7 @@ export class OwnFieldFonts {
       const stream = this.doc.getObject(num);
       if (shaped.size === 0 || !isStream(stream)) continue;
       const cmap = latin1FromBytes(this.doc.streamData(stream));
-      const end = cmap.lastIndexOf("endcmap");
+      const end = endcmapAt(cmap);
       const known = readToUnicode(cmap);
       const added = new Map([...shaped].filter(([glyph]) => !known.has(glyph)));
       if (added.size === 0 || end < 0) continue;
@@ -228,6 +228,15 @@ export class OwnFieldFonts {
       resource: async () => `/${res} ${entry.num} ${entry.gen} R`,
     };
   }
+}
+
+/** Where the `endcmap` OPERATOR stands - not the word in a comment or a string - or -1. */
+export function endcmapAt(cmap: string): number {
+  // Blanked to the same length, so a position in it is a position in the original.
+  const code = cmap.replace(/%[^\r\n]*|\((?:\\.|[^\\)])*\)/g, (m) => " ".repeat(m.length));
+  let at = -1;
+  for (const m of code.matchAll(/(?<![A-Za-z])endcmap(?![A-Za-z])/g)) at = m.index!;
+  return at;
 }
 
 /** Glyph -> code points, out of a ToUnicode CMap's `bfchar` and `bfrange` sections. */

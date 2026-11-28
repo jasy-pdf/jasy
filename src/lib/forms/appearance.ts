@@ -17,9 +17,11 @@ export interface FaceFont {
 
 /**
  * The part of a field's text its font can draw, and the code points it cannot. A field face draws every
- * character as a glyph - a space and a soft hyphen too, which `coverText` leaves to the line breaker -
- * so a font without them would draw a .notdef there. A line break (CR, CRLF or LF) stays one in a
- * multiline field and is a SPACE in any other, as `wrapFieldValue` draws it - checked as a space.
+ * character as a glyph - a space too, which `coverText` leaves to the line breaker - so a font without
+ * one would draw a .notdef there. A line break (CR, CRLF or LF) stays one in a multiline field and is a
+ * SPACE in any other, as `wrapFieldValue` draws it - checked as a space. A soft hyphen is never drawn as
+ * itself: invisible on one line, as in a browser's input, and on several a break that draws "-" - so
+ * only where the font has a "-" (losing it loses a break opportunity, nothing visible).
  */
 export function coverFieldText(
   text: string,
@@ -29,9 +31,15 @@ export function coverFieldText(
   multiline = false,
 ): CoverageResult {
   const lines = multiline ? text.replace(/\r\n?/g, "\n") : text.replace(/\r\n?|\n/g, " ");
-  const covered = coverText(lines, family, style, metrics, false);
-  const lacks = (cp: number) =>
-    (cp === 0x20 || cp === 0xad) && !metrics.hasGlyph(cp, family, style);
+  const softHyphens = multiline && metrics.hasGlyph(0x2d, family, style);
+  const covered = coverText(
+    softHyphens ? lines : lines.replace(/\u00AD/g, ""),
+    family,
+    style,
+    metrics,
+    false,
+  );
+  const lacks = (cp: number) => cp === 0x20 && !metrics.hasGlyph(cp, family, style);
   if (![...covered.text].some((c) => lacks(c.codePointAt(0)!))) return covered;
   const dropped = [...covered.dropped];
   let drawable = "";

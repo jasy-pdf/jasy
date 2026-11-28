@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { readToUnicode } from "../../../src/lib/edit/field-font.ts";
+import { endcmapAt, readToUnicode } from "../../../src/lib/edit/field-font.ts";
+import { coverFieldText } from "../../../src/lib/forms/appearance.ts";
+import { FontStyle } from "../../../src/lib/common/font-style.ts";
+import { testMetrics } from "../support/metrics.ts";
 
 // What another producer's ToUnicode may hold, read back so a fill can extend it without losing a line.
 describe("readToUnicode", () => {
@@ -57,5 +60,27 @@ describe("readToUnicode - comments and short hex", () => {
 
   it("reads an odd digit count as if a 0 followed: <041> is U+0410", () => {
     expect(readToUnicode("1 beginbfchar\n<0001> <041>\nendbfchar").get(1)).toEqual([0x410]);
+  });
+});
+
+describe("endcmapAt", () => {
+  it("finds the operator, not the word in a comment or a string after it", () => {
+    const cmap =
+      "begincmap\n1 beginbfchar\n<0001> <0041>\nendbfchar\nendcmap\n% endcmap\n(endcmap) pop\n";
+    expect(endcmapAt(cmap)).toBe(cmap.indexOf("endcmap\n%"));
+  });
+
+  it("is -1 when there is none", () => {
+    expect(endcmapAt("% endcmap\n(endcmap)")).toBe(-1);
+  });
+});
+
+describe("a field face never draws a soft hyphen as itself", () => {
+  it("drops it on one line, keeps it as a break on several where the font has a hyphen", () => {
+    const m = testMetrics();
+    expect(coverFieldText("ab­cd", "Helvetica", FontStyle.Normal, m).text).toBe("abcd");
+    expect(coverFieldText("ab­cd", "Helvetica", FontStyle.Normal, m, true).text).toBe("ab­cd");
+    const noHyphen = testMetrics({ hasGlyph: (cp) => cp !== 0x2d });
+    expect(coverFieldText("ab­cd", "X", FontStyle.Normal, noHyphen, true).text).toBe("abcd");
   });
 });
