@@ -853,3 +853,25 @@ describe("fillForm - a form jasy made in an embedded font fills in that font", (
   });
 });
 
+describe("fillForm - a dropdown stays a dropdown", () => {
+  it("draws only the chosen label, however tall the box (the combo flag says what it is)", async () => {
+    const original = await renderToBytes(
+      Document([
+        Page([
+          Dropdown(
+            { name: "c", width: 200, height: 40, value: "a" },
+            ["Alpha", "Beta"].map((l) => ({ value: l[0]!.toLowerCase(), label: l })),
+          ),
+        ]),
+      ]),
+    );
+    const { bytes } = await fillForm(original, { c: "b" });
+    const { doc, field } = readBack(bytes);
+    const ap = doc.resolve(
+      get(doc.resolve(get(doc.getObject(field("c")!.widgets[0].num!), "AP")), "N"),
+    );
+    const drawn = new TextDecoder("latin1").decode(doc.streamData(ap as never));
+    expect(drawn).toContain("(Beta)");
+    expect(drawn).not.toContain("(Alpha)");
+  });
+});

@@ -37,6 +37,7 @@ import type { FieldFont } from "./field-font.ts";
 
 const FF_MULTILINE = 1 << 12;
 const FF_PASSWORD = 1 << 13;
+const FF_COMBO = 1 << 17;
 
 /**
  * Font metrics for measuring. Created per call rather than kept in a module-level variable: jasy has no
@@ -175,7 +176,8 @@ export function bakeAppearance(
   });
 
   let content: string;
-  if (field.type === "Ch" && field.options && look.height > size * 2) {
+  // The combo flag says dropdown or list box; a tall dropdown is still a dropdown.
+  if (field.type === "Ch" && field.options && (field.flags & FF_COMBO) === 0) {
     // A list box draws every option, with the selected ones highlighted.
     const chosen = new Set(values ?? (value !== undefined ? [value] : []));
     const rows = field.options.map((o) => ({
