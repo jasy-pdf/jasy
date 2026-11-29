@@ -20,6 +20,7 @@ import {
   Flow,
   Image,
   KeepTogether,
+  LayoutBuilder,
   Link,
   ListBox,
   Padding,
@@ -679,5 +680,25 @@ describe("measure", () => {
     const plain = await measure(<Text>Total</Text>);
     const big = await measure(<Text>Total</Text>, { document: { size: 24 } });
     expect(big.height / plain.height).toBeCloseTo(2, 5);
+  });
+});
+
+describe("LayoutBuilder", () => {
+  it("builds from the width it is offered, like the TypeScript LayoutBuilder", async () => {
+    const pick = (width: number) => (width > 200 ? "wide" : "narrow");
+    await same(
+      tsDoc([
+        pdf.LayoutBuilder(({ width }) => pdf.Text(pick(width))),
+        pdf.Box({ width: 120 }, [pdf.LayoutBuilder(({ width }) => pdf.Text(pick(width)))]),
+      ]),
+      jsxDoc(
+        <>
+          <LayoutBuilder>{({ width }) => <Text>{pick(width)}</Text>}</LayoutBuilder>
+          <Box width={120}>
+            <LayoutBuilder>{({ width }) => <Text>{pick(width)}</Text>}</LayoutBuilder>
+          </Box>
+        </>,
+      ),
+    );
   });
 });

@@ -13,6 +13,7 @@ import type {
   FlowOptions,
   FlowPage,
   FontSource,
+  LayoutSpace,
   ImageOptions,
   ImageSource,
   Insets,
@@ -95,6 +96,10 @@ export type BookmarkProps = WithChildren & { title: string; level?: number };
 export type RotatedProps = WithChildren & { angle: number };
 export type RotatedBoxProps = WithChildren & { turns: number };
 export type PageNumberProps = PageNumberOptions;
+export type LayoutBuilderProps = {
+  /** What to show, built from the width it is offered. */
+  children: (space: LayoutSpace) => ReactNode;
+};
 export type PageBuilderProps = {
   /** What to show, built from the page it lands on. */
   children: (info: PageInfo) => ReactNode;
@@ -239,4 +244,13 @@ export function Flow({ page, children, ...props }: FlowProps): ReactNode {
 export function PageBuilder({ children }: PageBuilderProps): ReactNode {
   const { ref, request, rendered } = useRenderedOnRequest("PageBuilder", children);
   return h("page-builder", { build: request, ref }, rendered);
+}
+
+/**
+ * Content built from the width it is offered, while the document is laid out:
+ * `{({ width }) => ...}` as its child. Built again only when that width changes.
+ */
+export function LayoutBuilder({ children }: LayoutBuilderProps): ReactNode {
+  const { ref, request, rendered } = useRenderedOnRequest("LayoutBuilder", children);
+  return h("layout-builder", { build: request, ref }, rendered);
 }

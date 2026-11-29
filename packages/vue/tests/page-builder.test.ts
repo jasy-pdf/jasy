@@ -10,6 +10,8 @@ import {
   Flow,
   Region,
   PageBuilder,
+  LayoutBuilder,
+  Box,
   SubPageNumber,
   SubPageCount,
   renderToPdf,
@@ -165,6 +167,34 @@ describe("<PageBuilder #default='{ pageNumber, pageCount }'>", () => {
               default: () => body(40).map((l) => h(Text, null, () => l)),
             }),
           ),
+        ),
+      ),
+    );
+  });
+});
+
+describe("<LayoutBuilder #default='{ width }'>", () => {
+  it("builds from the width it is offered, like the TypeScript LayoutBuilder", async () => {
+    const pick = (width: number) => (width > 200 ? "wide" : "narrow");
+    await same(
+      pdf.Document([
+        pdf.Page(page, [
+          pdf.LayoutBuilder(({ width }) => pdf.Text(pick(width))),
+          pdf.Box({ width: 120 }, [pdf.LayoutBuilder(({ width }) => pdf.Text(pick(width)))]),
+        ]),
+      ]),
+      comp(() =>
+        h(Document, null, () =>
+          h(Page, page, () => [
+            h(LayoutBuilder, null, {
+              default: ({ width }: pdf.LayoutSpace) => h(Text, null, () => pick(width)),
+            }),
+            h(Box, { width: 120 }, () =>
+              h(LayoutBuilder, null, {
+                default: ({ width }: pdf.LayoutSpace) => h(Text, null, () => pick(width)),
+              }),
+            ),
+          ]),
         ),
       ),
     );

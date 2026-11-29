@@ -2,6 +2,7 @@ import { ContainerElement } from "../elements/container-element.ts";
 import { RowElement } from "../elements/row-element.ts";
 import { RectangleElement, type BorderAlign } from "../elements/rectangle-element.ts";
 import { SizedBoxElement } from "../elements/layout/sized-box-element.ts";
+import { DeferredElement } from "../elements/layout/deferred-element.ts";
 import { ExpandedElement } from "../elements/layout/expanded-element.ts";
 import { PaddingElement } from "../elements/layout/padding-element.ts";
 import { PageBreakElement } from "../elements/layout/page-break-element.ts";
@@ -390,6 +391,24 @@ export function Align(opts: AlignOptions, child: PDFElement): PDFElement {
  */
 export function Center(child: PDFElement): PDFElement {
   return Align({ h: "center", v: "center" }, child);
+}
+
+/** What a `LayoutBuilder` is told about the space it gets. */
+export interface LayoutSpace {
+  /** The width offered, in points - `Infinity` where nothing limits it (a plain child of a Row). */
+  width: number;
+}
+
+/**
+ * Builds its content from the width it is offered, while the document is laid out (Flutter's
+ * `LayoutBuilder`): `LayoutBuilder(({ width }) => (width > 300 ? Text(long) : Text(short)))`. It is
+ * built again only when that width changes, and splits across pages as what it built does.
+ *
+ * It is told the width, not a height: down a document the height is open - a Column and a Box hand
+ * their children no height - so it would be `Infinity` nearly always.
+ */
+export function LayoutBuilder(build: (space: LayoutSpace) => PDFElement): PDFElement {
+  return new DeferredElement((_ctx, width) => build({ width }));
 }
 
 /** The size of a `SizedBox`: points or a percentage, as a Box takes them. */
