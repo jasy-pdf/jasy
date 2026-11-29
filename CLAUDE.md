@@ -542,7 +542,8 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
   frame, a clipping Box, a rotation, the page): negative under the flow, positive over it, 0 where it
   stands - so nothing is ever pulled out of the clip or the turn it was written in.
 - **A `Positioned` with no frame THROWS** (it used to draw in the page corner). The page's frame is
-  its content box, threaded into header, footer and body alike.
+  its content box, threaded into header, footer and body alike; a `relative` Box's frame is the inside
+  of its border, where its flow content starts (Flutter's Container, CSS's padding box).
 - **Font URLs resolve at REGISTRATION**, like a file path - a dead link fails on the line that asked.
   15 s timeout, 32 MB ceiling enforced while the body arrives, `FontUrlError`.
 - **Element constructors take one options object; renderers read `getProps()`, never privates;
