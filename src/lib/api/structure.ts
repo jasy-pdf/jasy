@@ -343,8 +343,12 @@ function isFontBytes(v: FontBytes | FontFamily): v is FontBytes {
   return v instanceof Uint8Array;
 }
 
-/** Renders a `Document(...)` tree to the raw PDF string. */
-export async function renderPdf(doc: PDFDocumentElement, options?: RenderOptions): Promise<string> {
+/**
+ * The engine document `renderPdf` renders, set up from the document and the options: config, fonts,
+ * kerning, emoji, encryption, attachments. `measure` sets up from it too, so a size measured is the size
+ * drawn. Async only for what must be: unwrapping WOFF2 and deriving an encryption key.
+ */
+async function documentFor(doc: PDFDocumentElement, options?: RenderOptions) {
   const meta = docMeta.get(doc);
   const config: PDFConfig = {
     ...(meta ? { metaData: { title: meta.title, author: meta.author, keywords: [] } } : {}),
@@ -372,7 +376,7 @@ export async function renderPdf(doc: PDFDocumentElement, options?: RenderOptions
   // Captured so the caller can be told what had to be dropped: `render()` is static and builds its own
   // instance, so this is the only place the object manager surfaces.
   let manager: PDFObjectManager | undefined;
-  const Anon = class extends PDFDocument {
+  const Document = class extends PDFDocument {
     constructor() {
       super(config);
       const om = this.objectManager;
@@ -427,8 +431,14 @@ export async function renderPdf(doc: PDFDocumentElement, options?: RenderOptions
       return doc;
     }
   };
+  return { Document, manager: () => manager };
+}
+
+/** Renders a `Document(...)` tree to the raw PDF string. */
+export async function renderPdf(doc: PDFDocumentElement, options?: RenderOptions): Promise<string> {
+  const { Document: Anon, manager } = await documentFor(doc, options);
   const pdf = await Anon.render();
-  const missing = manager?.getMissingGlyphs() ?? [];
+  const missing = manager()?.getMissingGlyphs() ?? [];
   if (missing.length > 0) options?.onMissingGlyphs?.(missing.map((cp) => String.fromCodePoint(cp)));
   return pdf;
 }
