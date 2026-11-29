@@ -23,7 +23,7 @@ import {
   RotatedBox,
 } from "./layout.ts";
 import { Canvas, Divider, Image, Svg, VerticalDivider } from "./content.ts";
-import { Page, Document, DefaultTextStyle } from "./structure.ts";
+import { Page, Document, DefaultTextStyle, measure, type MeasureOptions } from "./structure.ts";
 import {
   PageBuilder,
   PageCount,
@@ -274,4 +274,22 @@ export function build(node: DescriptorChild): PDFElement {
 export function buildDocument(root: Descriptor): PDFDocumentElement {
   if (root.type !== "document") throw new Error(`Expected a "document" root, got "${root.type}"`);
   return build(root) as PDFDocumentElement;
+}
+
+/**
+ * A binding's `measure`: the size of what the first page of a document descriptor holds, measured as
+ * part of that document - its fonts and text defaults. Several children measure as the page stacks
+ * them, in a column.
+ */
+export function measurePageBody(
+  root: Descriptor,
+  options: Omit<MeasureOptions, "document"> = {},
+): Promise<{ width: number; height: number }> {
+  const page = root.children?.find(
+    (c): c is Descriptor => typeof c !== "string" && c.type === "page",
+  );
+  const body = page?.children ?? [];
+  if (body.length === 0) throw new Error("measure needs something to measure");
+  const element = body.length === 1 ? build(body[0]!) : Column(elementChildren(body));
+  return measure(element, { ...options, document: buildDocument(root) });
 }

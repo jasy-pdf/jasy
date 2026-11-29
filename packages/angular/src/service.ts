@@ -7,7 +7,7 @@ import {
   inject,
   runInInjectionContext,
 } from "@angular/core";
-import type { FontFamily, RenderOptions } from "@jasy/pdf";
+import type { FontFamily, MeasureOptions, PDFElement, RenderOptions } from "@jasy/pdf";
 import { JASY_CONFIG, type FontFile, type FontInput } from "./config.js";
 import type { PdfDocumentFn } from "./document.js";
 import { bytesLoader } from "./load.js";
@@ -53,6 +53,15 @@ export interface JasyPdf {
    * hover, say.
    */
   preload(): Promise<void>;
+  /**
+   * The size an element takes in the space offered, without rendering anything:
+   * `await pdf.measure(Text(note, { size: 11 }), { width: 300 })`. The fonts of `provideJasy` count,
+   * as they do in a render, so the size is the size drawn.
+   */
+  measure(
+    element: PDFElement,
+    options?: MeasureOptions,
+  ): Promise<{ width: number; height: number }>;
 }
 
 type Pdf = Uint8Array | Blob;
@@ -167,6 +176,14 @@ function createJasyPdf(): JasyPdf & { [RENDER_IN]: RenderIn } {
     [RENDER_IN]: renderIn,
     render,
     blob,
+    async measure(element: PDFElement, options?: MeasureOptions) {
+      const { measure } = await loadEngine();
+      return measure(element, {
+        kerning: config.defaults?.kerning,
+        ...options,
+        fonts: { ...(await configuredFonts()), ...options?.fonts },
+      });
+    },
     async preload() {
       await Promise.all([loadEngine().then((e) => e.preloadStandardFonts()), configuredFonts()]);
     },

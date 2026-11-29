@@ -3,7 +3,7 @@
 import { NO_HTTP_CLIENT, latin1, settle, setup } from "./support.ts";
 import { InjectionToken, Injector, LOCALE_ID, PLATFORM_ID, inject, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
-import { Document, Page, Text } from "@jasy/pdf";
+import { Document, Page, Text, measure } from "@jasy/pdf";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -51,6 +51,15 @@ describe("JasyPdf", () => {
     setup(provideJasy({ fonts: { Liberation: FONT } }));
     const doc: PdfDocumentFn = () => Document([Page([Text("Serif", { font: "Liberation" })])]);
     expect(latin1(await TestBed.inject(JasyPdf).render(doc, undefined))).toContain("/FontFile2");
+  });
+
+  it("measures with the configured fonts, as a render draws", async () => {
+    setup(provideJasy({ fonts: { Liberation: FONT } }));
+    const pdf = TestBed.inject(JasyPdf);
+    const serif = () => Text("Invoice 2026-0142", { font: "Liberation" });
+    const measured = await pdf.measure(serif(), { width: 300 });
+    expect(measured).toEqual(await measure(serif(), { width: 300, fonts: { Liberation: FONT } }));
+    expect(measured.width).not.toBe((await measure(Text("Invoice 2026-0142"))).width);
   });
 
   it("fetches a font URL once for every PDF, and retries one that failed", async () => {
