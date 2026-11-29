@@ -62,7 +62,7 @@ export class RuleElement extends SizedPDFElement {
       const [top, right, bottom, left] = resolveEdges(this.margin, base);
       const height = constraints.hasBoundedHeight ? constraints.maxHeight : 0;
       return {
-        size: { width: left + right, height },
+        size: constraints.constrain({ width: left + right, height }),
         run: { x1: left, y1: top, x2: left, y2: Math.max(top, height - bottom) },
       };
     }
@@ -74,7 +74,7 @@ export class RuleElement extends SizedPDFElement {
     const width = constraints.maxWidth;
     const [top, right, bottom, left] = resolveEdges(this.margin, width);
     return {
-      size: { width, height: top + bottom },
+      size: constraints.constrain({ width, height: top + bottom }),
       run: { x1: left, y1: top, x2: left + Math.max(0, width - left - right), y2: top },
     };
   }

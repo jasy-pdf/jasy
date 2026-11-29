@@ -4,6 +4,7 @@ import {
   Box,
   Center,
   Column,
+  Divider,
   Document,
   Page,
   Row,
@@ -12,7 +13,9 @@ import {
   VerticalDivider,
   renderPdf,
 } from "../../../src/lib/api/index.ts";
-import type { PDFElement } from "../../../src/lib/elements/pdf-element.ts";
+import type { LayoutContext, PDFElement } from "../../../src/lib/elements/pdf-element.ts";
+import { BoxConstraints } from "../../../src/lib/layout/box-constraints.ts";
+import { testMetrics } from "../support/metrics.ts";
 import type { IRNode, Line, Rect, TextRun } from "../../../src/lib/ir/display-list.ts";
 import { drawnNodes } from "../support/drawn.ts";
 
@@ -112,5 +115,23 @@ describe("VerticalDivider", () => {
       (n): n is Line => n.type === "line",
     )!;
     expect(line.y1).toBe(44);
+  });
+});
+
+describe("the rule honors the size it is given", () => {
+  it("tight constraints win over its margin-sized extent", async () => {
+    const ctx = { metrics: testMetrics(), pageConfig: {} } as LayoutContext;
+    const tight = BoxConstraints.tight(100, 30);
+    expect(Divider().measure(tight, ctx)).toEqual({ width: 100, height: 30 });
+    expect(VerticalDivider().measure(tight, ctx)).toEqual({ width: 100, height: 30 });
+    // Loose, it keeps its margin: 12 tall across a width, 12 wide down a height.
+    expect(Divider().measure(BoxConstraints.loose(100, 30), ctx)).toEqual({
+      width: 100,
+      height: 12,
+    });
+    expect(VerticalDivider().measure(BoxConstraints.loose(100, 30), ctx)).toEqual({
+      width: 12,
+      height: 30,
+    });
   });
 });
