@@ -135,6 +135,17 @@ describe("SizedBox forces its size, as Flutter's does", () => {
     const lines = pages.flat().flatMap((n) => (n.type === "text" ? [n.text] : []));
     expect(lines).toEqual(Array.from({ length: 90 }, (_, i) => `line ${i}`));
   });
+
+  it("keeps its child's page breaks, as any wrapper does", async () => {
+    const pages = async (...body: PDFElement[]) =>
+      (await drawnNodes(() => renderPdf(Document([Page({ margin: 40 }, body)])))).map((page) =>
+        page.flatMap((n) => (n.type === "text" ? [n.text] : [])),
+      );
+    const before = SizedBox({ height: 30 }, Column({ breakBefore: true }, [Text("b")]));
+    expect(await pages(Text("a"), before)).toEqual([["a"], ["b"]]);
+    const after = SizedBox({ width: 200 }, Column({ breakAfter: true }, [Text("a")]));
+    expect(await pages(after, Text("b"))).toEqual([["a"], ["b"]]);
+  });
 });
 
 describe("VerticalDivider", () => {
