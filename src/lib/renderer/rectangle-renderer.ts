@@ -6,6 +6,7 @@ import { IRNode, Rect } from "../ir/display-list.ts";
 import { sideBorderNodes } from "./side-borders.ts";
 import { PositionedRenderer } from "./positioned-renderer.ts";
 import { isGradientInput, resolveGradient } from "../common/gradient.ts";
+import { resolveRadius } from "../common/radius.ts";
 
 export class RectangleRenderer {
   static async render(
@@ -22,7 +23,7 @@ export class RectangleRenderer {
       color,
       backgroundColor,
       borderWidth,
-      radius,
+      radius: radiusSpec,
       sideBorders,
       overflow,
       relative,
@@ -33,6 +34,7 @@ export class RectangleRenderer {
 
     const h = height!;
     const nodes: IRNode[] = [];
+    const radius = resolveRadius(radiusSpec, width, h);
 
     // A gradient is written box-relative (an angle and stops); this is the first place the box is
     // known, so it is resolved into the absolute page coordinates the IR wants.

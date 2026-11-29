@@ -33,7 +33,7 @@ import { childDescriptors, type JNode } from "./renderer.js";
 const colorProp = [String, Number, Object] as PropType<ColorInput>;
 // Points, or a percentage string like "50%".
 const sizeProp = [Number, String] as PropType<SizeInput>;
-const radiusProp = [Number, Object, Array] as PropType<RadiusInput>;
+const radiusProp = [Number, String, Object, Array] as PropType<RadiusInput>;
 const insetsProp = [Number, Object, Array] as PropType<Insets>;
 // A family name, or a STACK: each code point is drawn by the first family that has a glyph for it.
 const fontProp = [String, Array] as PropType<string | string[]>;

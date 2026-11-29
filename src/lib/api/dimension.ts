@@ -1,4 +1,4 @@
-import type { Radii } from "../ir/display-list.ts";
+import type { CornerSpec, RadiusLength, RadiusSpec } from "../common/radius.ts";
 import type { CrossAlign } from "../layout/alignment.ts";
 
 /**
@@ -88,18 +88,68 @@ export function toBounds(o: BoundsInput) {
   };
 }
 
+/** One radius length: points, or a percentage of the box side it runs along (`"50%"`). */
+export type RadiusLengthInput = number | `${number}%`;
+
+/** One corner: circular, or elliptical as `[horizontal, vertical]` (CSS `30px / 10px`). */
+export type CornerInput = RadiusLengthInput | [RadiusLengthInput, RadiusLengthInput];
+
 /**
- * Corner radius input. A single number rounds all four corners; the object names them; the tuple is
- * CSS order - `[topLeft, topRight, bottomRight, bottomLeft]`, clockwise from the top left.
+ * Corner radius input. A single value rounds all four corners; the object names them; the tuple is
+ * CSS order - `[topLeft, topRight, bottomRight, bottomLeft]`, clockwise from the top left. A
+ * percentage resolves against the box's width horizontally and its height vertically, as in CSS:
+ * `"50%"` makes a square a circle and a rectangle an ellipse.
  */
 export type RadiusInput =
-  | number
-  | { topLeft?: number; topRight?: number; bottomRight?: number; bottomLeft?: number }
-  | [number, number, number, number];
+  | RadiusLengthInput
+  | {
+      topLeft?: CornerInput;
+      topRight?: CornerInput;
+      bottomRight?: CornerInput;
+      bottomLeft?: CornerInput;
+    }
+  | [CornerInput, CornerInput, CornerInput, CornerInput];
 
-/** Normalizes a `RadiusInput` to the engine's short corner names. */
-export function toRadius(r: RadiusInput): number | Radii {
+function radiusLength(l: RadiusLengthInput): RadiusLength {
+  if (typeof l === "number") return l;
+  const m = typeof l === "string" ? PERCENT.exec(l.trim()) : null;
+  if (m) return { factor: parseFloat(m[1]) / 100 };
+  throw new Error(
+    `Invalid radius ${JSON.stringify(l)}: use a number of points or a percentage like "50%".`,
+  );
+}
+
+function corner(c: CornerInput | undefined): CornerSpec | undefined {
+  if (c === undefined || typeof c === "number") return c;
+  if (!Array.isArray(c)) return radiusLength(c);
+  if (c.length !== 2) {
+    throw new Error(
+      `Invalid corner radius ${JSON.stringify(c)}: an elliptical corner is [horizontal, vertical].`,
+    );
+  }
+  return { x: radiusLength(c[0]), y: radiusLength(c[1]) };
+}
+
+/** Normalizes a `RadiusInput` to the engine's short corner names, in points and fractions. */
+export function toRadius(r: RadiusInput): RadiusSpec {
   if (typeof r === "number") return r;
-  if (Array.isArray(r)) return { tl: r[0], tr: r[1], br: r[2], bl: r[3] };
-  return { tl: r.topLeft, tr: r.topRight, br: r.bottomRight, bl: r.bottomLeft };
+  if (typeof r === "string") {
+    const all = corner(r);
+    return { tl: all, tr: all, br: all, bl: all };
+  }
+  if (Array.isArray(r)) {
+    if (r.length !== 4) {
+      throw new Error(
+        `Invalid radius ${JSON.stringify(r)}: the list is [topLeft, topRight, bottomRight, bottomLeft]; ` +
+          `an elliptical corner is [horizontal, vertical] inside it.`,
+      );
+    }
+    return { tl: corner(r[0]), tr: corner(r[1]), br: corner(r[2]), bl: corner(r[3]) };
+  }
+  return {
+    tl: corner(r.topLeft),
+    tr: corner(r.topRight),
+    br: corner(r.bottomRight),
+    bl: corner(r.bottomLeft),
+  };
 }
