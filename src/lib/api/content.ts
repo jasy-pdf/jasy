@@ -1,5 +1,4 @@
-import { LineElement } from "../elements/line-element.ts";
-import { PaddingElement } from "../elements/layout/padding-element.ts";
+import { RuleElement } from "../elements/rule-element.ts";
 import {
   ImageElement,
   CustomImage,
@@ -38,22 +37,14 @@ const DEFAULT_DIVIDER_COLOR: ColorInput = "lightgray";
 const DEFAULT_DIVIDER_MARGIN: Insets = { y: 6 };
 
 /**
- * A horizontal rule that spans the parent's width. Maps to a `LineElement` (hiding its
- * `xEnd`/`yEnd` mechanics) wrapped in a `PaddingElement` - the line has no height of its
- * own, so the padding gives it vertical room and centers the rule. Use inside a Column.
+ * A horizontal rule that spans the parent's width, centered in its `margin` (the line itself takes no
+ * height). Use inside a Column.
  */
 export function Divider(opts: DividerOptions = {}): PDFElement {
-  const line = new LineElement({
-    x: 0,
-    y: 0,
-    xEnd: 0, // resolved to the parent's width at layout time
-    yEnd: 0, // horizontal: no vertical span
+  return new RuleElement({
     color: toColor(opts.color ?? DEFAULT_DIVIDER_COLOR),
-    strokeWidth: opts.thickness ?? 1,
-  });
-  return new PaddingElement({
+    thickness: opts.thickness ?? 1,
     margin: toEdges(opts.margin ?? DEFAULT_DIVIDER_MARGIN),
-    child: line,
   });
 }
 

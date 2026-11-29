@@ -25,6 +25,8 @@ import { PaddingRenderer } from "./padding-renderer.ts";
 import { DefaultTextStyleRenderer } from "./default-text-style-renderer.ts";
 import { ImageRenderer } from "./image-renderer.ts";
 import { LineRenderer } from "./line-renderer.ts";
+import { RuleRenderer } from "./rule-renderer.ts";
+import { RuleElement } from "../elements/rule-element.ts";
 import { SvgRenderer } from "./svg-renderer.ts";
 import { CanvasRenderer } from "./canvas-renderer.ts";
 import { RepeatingHeaderElement } from "../elements/layout/repeating-header-element.ts";
@@ -92,6 +94,7 @@ export class PDFRenderer {
     RendererRegistry.register(DefaultTextStyleElement, DefaultTextStyleRenderer.render);
     RendererRegistry.register(ImageElement, ImageRenderer.render);
     RendererRegistry.register(LineElement, LineRenderer.render);
+    RendererRegistry.register(RuleElement, RuleRenderer.render);
     RendererRegistry.register(SvgElement, SvgRenderer.render);
     RendererRegistry.register(CanvasElement, CanvasRenderer.render);
     RendererRegistry.register(RepeatingHeaderElement, RepeatingHeaderRenderer.render);
