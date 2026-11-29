@@ -111,10 +111,6 @@ export class PDFRenderer {
 
     let pdfContent = "";
 
-    // Header: version line + the PDF/A binary marker (the object manager owns it so its length
-    // matches the xref offset calculation).
-    pdfContent += objectManager.getHeader();
-
     // The layout context, threaded explicitly. The seed page config is the document default; each
     // PageElement overrides it for its own subtree.
     const ctx: LayoutContext = {
@@ -203,6 +199,9 @@ export class PDFRenderer {
     // Encrypt every registered stream + add the /Encrypt object (no-op unless a security handler was set).
     await objectManager.finalizeEncryption();
 
+    // Header: version line + the PDF/A binary marker (the object manager owns it so its length matches
+    // the xref offset calculation). Written last: rendering may have raised the version a feature needs.
+    pdfContent += objectManager.getHeader();
     // Add rendered objects
     pdfContent += objectManager.getRenderedObjects();
 

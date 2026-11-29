@@ -455,6 +455,8 @@ export class PdfBackend {
               om.getKernPairs(node.text, node.fontFamily, node.fontStyle, false);
         // A shaped run kerns too, over its SHAPED glyphs - `getKernPairs` returns one adjustment per
         // adjacent drawn pair either way, so both paths use the same numbers `runAdvance` measured.
+        // /ActualText on marked content (a mirrored bracket, below) is PDF 1.5.
+        if (node.readsAs !== undefined && !(node.glyphs && isCustom)) om.requireVersion("1.5");
         const showOp =
           node.glyphs && isCustom
             ? kerns.some((k) => k !== 0)

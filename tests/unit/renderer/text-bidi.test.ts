@@ -9,6 +9,7 @@ import { DEFAULT_TEXT_STYLE, type ResolvedTextStyle } from "../../../src/lib/tex
 import type { TextRun } from "../../../src/lib/ir/display-list.ts";
 import { BoxConstraints } from "../../../src/lib/layout/box-constraints.ts";
 import { PAGE_SCOPE } from "../support/scope.ts";
+import { Document, Page, Text, renderToBytes } from "../../../src/lib/api/index.ts";
 
 // What the bidi seam is worth only shows in the DISPLAY LIST: which run is drawn where. Every glyph
 // is 10 wide here, so an x position is readable as "how many glyphs came before me".
@@ -285,5 +286,22 @@ describe("a colour-emoji split keeps what each piece reads as", () => {
       ["(", ")"],
       [")", "("],
     ]);
+  });
+});
+
+describe("the header names the version the document needs", () => {
+  const header = async (content: string, options: object = {}) =>
+    new TextDecoder("latin1")
+      .decode(await renderToBytes(Document([Page([Text(content, { direction: "rtl" })])]), options))
+      .slice(0, 8);
+
+  it("1.5 once /ActualText marks a mirrored bracket, 1.4 otherwise", async () => {
+    expect(await header("()")).toBe("%PDF-1.5");
+    expect(await header("ab")).toBe("%PDF-1.4");
+  });
+
+  it("never lowers a version already asked for", async () => {
+    expect(await header("()", { pdfVersion: "1.7" })).toBe("%PDF-1.7");
+    expect(await header("()", { encrypt: { userPassword: "p" } })).toBe("%PDF-2.0");
   });
 });

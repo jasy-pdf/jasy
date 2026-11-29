@@ -638,6 +638,11 @@ endstream`;
     return this.pdfVersion;
   }
 
+  /** At least this version, for a feature the document turned out to use; a higher one stays. */
+  requireVersion(min: string): void {
+    if (parseFloat(min) > parseFloat(this.pdfVersion)) this.pdfVersion = min;
+  }
+
   // The full PDF header: the version line + a binary-marker comment whose 4 bytes are all > 127
   // (PDF/A clause 6.1.2). Every char is <= 0xFF, so the string length equals the emitted byte
   // length - which the xref offset calculation relies on.
