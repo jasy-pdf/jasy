@@ -169,3 +169,27 @@ describe("mirrored characters and the logical text", () => {
     expect(run.logical).toBe(`(${HE})`); // written: exactly what was passed in
   });
 });
+
+describe("right-to-left scripts outside the BMP", () => {
+  // Adlam (R) and Hanifi Rohingya (AL) live above U+FFFF, so every letter is a surrogate pair.
+  const A = ["\u{1E900}", "\u{1E901}", "\u{1E902}"];
+  const H = ["\u{10D00}", "\u{10D01}"];
+
+  it("an Adlam paragraph runs right to left, each letter whole", () => {
+    const [run] = visualRunsOf([{ text: A.join(""), source: 0 }], "rtl");
+    expect(run!.rtl).toBe(true);
+    expect(run!.text).toBe([...A].reverse().join(""));
+    expect(run!.logical).toBe(A.join(""));
+  });
+
+  it("an Adlam word in a Latin sentence is reversed in place", () => {
+    const runs = visualRunsOf([{ text: `Hi ${A.join("")} there`, source: 0 }], "ltr");
+    expect(runs.map((r) => r.text)).toEqual(["Hi ", [...A].reverse().join(""), " there"]);
+  });
+
+  it("an Arabic-letter class (AL) script too", () => {
+    const [run] = visualRunsOf([{ text: H.join(""), source: 0 }], "ltr");
+    expect(run!.rtl).toBe(true);
+    expect(run!.text).toBe([...H].reverse().join(""));
+  });
+});

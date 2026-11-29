@@ -1,4 +1,5 @@
 import bidiFactory from "bidi-js";
+import { ASTRAL_BIDI, type AstralBidiClass } from "./bidi-astral.ts";
 
 /**
  * Bidirectional text (UAX #9): one logical line in, the runs to draw left to right out. ORDERING
@@ -39,6 +40,38 @@ const RTL_OR_CONTROL =
 /** Whether this text could be reordered at all. Cheap, and false for every Latin-only document. */
 export const needsBidi = (text: string): boolean => RTL_OR_CONTROL.test(text);
 
+// bidi-js reads one class per UTF-16 unit, so an astral right-to-left letter (Adlam, Hanifi Rohingya)
+// would come back L. Each one is handed over as a BMP character of the SAME class, twice - one per unit
+// - which gives the algorithm the class and keeps every index where it was.
+const STAND_IN: Record<AstralBidiClass, string> = {
+  R: "\u05D0\u05D0",
+  AL: "\u0627\u0627",
+  NSM: "\u0300\u0300",
+  AN: "\u0660\u0660",
+  ON: "!!",
+};
+const ASTRAL_RTL_AREA = /[\uD802\uD803\uD83A\uD83B][\uDC00-\uDFFF]/g;
+
+function astralClass(cp: number): AstralBidiClass | undefined {
+  let lo = 0;
+  let hi = ASTRAL_BIDI.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const [first, last, cls] = ASTRAL_BIDI[mid]!;
+    if (cp < first) hi = mid - 1;
+    else if (cp > last) lo = mid + 1;
+    else return cls;
+  }
+  return undefined;
+}
+
+/** The text as bidi-js can classify it: astral right-to-left letters swapped for stand-ins. */
+const classifiable = (text: string): string =>
+  text.replace(ASTRAL_RTL_AREA, (pair) => {
+    const cls = astralClass(pair.codePointAt(0)!);
+    return cls ? STAND_IN[cls] : pair;
+  });
+
 const isHighSurrogate = (c: string): boolean => c >= "\uD800" && c <= "\uDBFF";
 const isLowSurrogate = (c: string): boolean => c >= "\uDC00" && c <= "\uDFFF";
 
@@ -68,8 +101,9 @@ export function visualRunsOf<T>(
     at += piece.text.length;
   });
 
-  const levels = bidi.getEmbeddingLevels(text, base);
-  const order = bidi.getReorderedIndices(text, levels);
+  const classified = classifiable(text);
+  const levels = bidi.getEmbeddingLevels(classified, base);
+  const order = bidi.getReorderedIndices(classified, levels);
   // `.levels`, NOT the result object the library's README passes: it indexes its argument directly,
   // and given the object it silently returns an empty map - no bracket ever mirrored.
   const mirrored = bidi.getMirroredCharactersMap(text, levels.levels);
@@ -108,7 +142,7 @@ export function visualRunsOf<T>(
     const next = k + 1 < order.length ? order[k + 1] : -1;
     if (isLowSurrogate(text[i]) && next === i - 1 && isHighSurrogate(text[next])) {
       current.push(text[next], text[i]);
-      written.push(text[next], text[i]);
+      written.push(text[next] + text[i]); // ONE entry, so reversing the run keeps the pair whole
       k++;
       continue;
     }
