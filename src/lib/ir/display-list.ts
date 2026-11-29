@@ -66,9 +66,15 @@ export interface Radii {
   bl?: CornerRadius;
 }
 
-/** A corner's two radii; a corner with either one at 0 is square, as in CSS. */
-function axes(corner: CornerRadius | undefined): { x: number; y: number } {
+/** A corner's two radii as given, a negative one read as 0. */
+function given(corner: CornerRadius | undefined): { x: number; y: number } {
   const c = typeof corner === "object" ? corner : { x: corner ?? 0, y: corner ?? 0 };
+  return { x: Math.max(0, c.x), y: Math.max(0, c.y) };
+}
+
+/** A corner's two radii as drawn; a corner with either one at 0 is square, as in CSS. */
+function axes(corner: CornerRadius | undefined): { x: number; y: number } {
+  const c = given(corner);
   return c.x > 0 && c.y > 0 ? c : { x: 0, y: 0 };
 }
 
@@ -94,7 +100,9 @@ export function clampRadii(
 ): Record<"tl" | "tr" | "br" | "bl", { x: number; y: number }> {
   const all =
     typeof radius === "number" ? { tl: radius, tr: radius, br: radius, bl: radius } : radius;
-  const r = { tl: axes(all.tl), tr: axes(all.tr), br: axes(all.br), bl: axes(all.bl) };
+  // The overlap counts every radius as given - a corner that is drawn square because its other axis
+  // is 0 still takes its share of the edge (CSS, and Chrome); it collapses only after the scaling.
+  const r = { tl: given(all.tl), tr: given(all.tr), br: given(all.br), bl: given(all.bl) };
   // An edge whose two corners are both 0 constrains NOTHING - it must not contribute a ratio of 0,
   // which would scale every other corner away with it.
   const ratio = (extent: number, a: number, b: number) => (a + b > 0 ? extent / (a + b) : Infinity);
@@ -105,8 +113,8 @@ export function clampRadii(
     ratio(h, r.tl.y, r.bl.y),
     ratio(h, r.tr.y, r.br.y),
   );
-  if (scale >= 1) return r;
-  const scaled = (c: { x: number; y: number }) => ({ x: c.x * scale, y: c.y * scale });
+  const scaled = (c: { x: number; y: number }) =>
+    axes(scale >= 1 ? c : { x: c.x * scale, y: c.y * scale });
   return { tl: scaled(r.tl), tr: scaled(r.tr), br: scaled(r.br), bl: scaled(r.bl) };
 }
 

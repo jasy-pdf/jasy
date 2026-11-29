@@ -12,6 +12,7 @@ import {
 } from "../../../src/lib/api/index.ts";
 import { toRadius } from "../../../src/lib/api/dimension.ts";
 import { resolveRadius } from "../../../src/lib/common/radius.ts";
+import { clampRadii } from "../../../src/lib/ir/display-list.ts";
 import type { Image as ImageNode, IRNode, Path, Rect } from "../../../src/lib/ir/display-list.ts";
 import { drawnNodes } from "../support/drawn.ts";
 import { pngFile } from "../support/image-file.ts";
@@ -88,6 +89,14 @@ describe("an elliptical corner", () => {
 
   it("is square when either radius is 0, as in CSS", async () => {
     expect(await pathOps({ topLeft: [30, 0] })).toBe(await pathOps(0 as RadiusInput));
+  });
+
+  it("a square corner still counts toward the overlap, as in CSS and Chrome", () => {
+    // 100x100: the top edge holds 100 + 100 of horizontal radii, so every corner scales by 1/2 - the
+    // top-left is then drawn square, the top-right is 50 x 50 (measured in Chrome).
+    const r = clampRadii({ tl: { x: 100, y: 0 }, tr: { x: 100, y: 100 } }, 100, 100);
+    expect(r.tl).toEqual({ x: 0, y: 0 });
+    expect(r.tr).toEqual({ x: 50, y: 50 });
   });
 });
 
