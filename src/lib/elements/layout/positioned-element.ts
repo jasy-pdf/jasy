@@ -83,12 +83,12 @@ export class PositionedElement extends PDFElement {
   }
 
   /**
-   * Lays the child out at the resolved position inside (or overflowing) a frame of `frameSize`. The
-   * offset is relative to the frame's top-left; its owner draws the child from there.
+   * Lays the child out at the resolved position inside (or overflowing) a frame of `frameSize` that
+   * starts at `at` - inside a border, say - from its owner's top-left, where the owner draws it from.
    */
-  placeIn(frameSize: Size, frameCtx: LayoutContext): void {
+  placeIn(frameSize: Size, frameCtx: LayoutContext, at: Offset = { x: 0, y: 0 }): void {
     const ctx = this.placeCtx ?? frameCtx;
-    const frame = { origin: { x: 0, y: 0 }, size: frameSize };
+    const frame = { origin: at, size: frameSize };
     const { top, right, bottom, left, h, v, x: nudgeX, y: nudgeY } = this.insets;
 
     // An axis is PINNED (stretched) only when BOTH of its EDGES are given; otherwise the child
