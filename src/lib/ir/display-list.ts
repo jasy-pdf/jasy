@@ -52,52 +52,62 @@ export interface TextRun {
 
 /** An axis-aligned rectangle. An absent `fill` or `stroke` means that part is not drawn. */
 /**
- * Corner radii in points (CSS `border-radius`). Any corner left out falls back to 0. A single number
- * everywhere is the common case and stays a plain `number` on the nodes, so nothing changed for a
- * document that never asks for different corners.
+ * Corner radii in points (CSS `border-radius`). Any corner left out falls back to 0. A corner is a
+ * circle (one number) or an ellipse (`x` along the horizontal edges, `y` along the vertical ones). A
+ * single number everywhere is the common case and stays a plain `number` on the nodes, so nothing
+ * changed for a document that never asks for different corners.
  */
+export type CornerRadius = number | { x: number; y: number };
+
 export interface Radii {
-  tl?: number;
-  tr?: number;
-  br?: number;
-  bl?: number;
+  tl?: CornerRadius;
+  tr?: CornerRadius;
+  br?: CornerRadius;
+  bl?: CornerRadius;
+}
+
+/** A corner's two radii; a corner with either one at 0 is square, as in CSS. */
+function axes(corner: CornerRadius | undefined): { x: number; y: number } {
+  const c = typeof corner === "object" ? corner : { x: corner ?? 0, y: corner ?? 0 };
+  return c.x > 0 && c.y > 0 ? c : { x: 0, y: 0 };
 }
 
 /** True when any corner asks for a radius - the gate between a plain rect and a curved path. */
 export function isRounded(radius: number | Radii | undefined): boolean {
   if (radius === undefined) return false;
   if (typeof radius === "number") return radius > 0;
-  return (
-    (radius.tl ?? 0) > 0 || (radius.tr ?? 0) > 0 || (radius.br ?? 0) > 0 || (radius.bl ?? 0) > 0
-  );
+  return [radius.tl, radius.tr, radius.br, radius.bl].some((c) => axes(c).x > 0);
 }
 
 /**
- * Clamp the four radii into a w x h box: two radii sharing an edge are scaled down together when they
+ * Clamp the four corners into a w x h box: radii sharing an edge are scaled down together when they
  * would overlap - the CSS rule (css-backgrounds-3, corner overlap), and what keeps the path from
- * folding back on itself. A single corner is NOT capped at half the box: on a 200x40 box a lone
- * 30pt corner stays 30, as in CSS; equal corners still end at half the short side.
+ * folding back on itself. The horizontal radii are held to the width, the vertical ones to the height,
+ * and ONE factor scales them all, so every corner keeps its shape. A single corner is NOT capped at
+ * half the box: on a 200x40 box a lone 30pt corner stays 30, as in CSS; equal corners still end at
+ * half the short side.
  */
-export function clampRadii(radius: number | Radii, w: number, h: number): Required<Radii> {
-  const n = typeof radius === "number" ? radius : 0;
-  const at = (v: number | undefined) => Math.max(0, v ?? n);
-  const r =
-    typeof radius === "number"
-      ? { tl: at(radius), tr: at(radius), br: at(radius), bl: at(radius) }
-      : { tl: at(radius.tl), tr: at(radius.tr), br: at(radius.br), bl: at(radius.bl) };
-  // Per-edge overlap: scale the whole set by the tightest edge, so the corners stay proportional.
+export function clampRadii(
+  radius: number | Radii,
+  w: number,
+  h: number,
+): Record<"tl" | "tr" | "br" | "bl", { x: number; y: number }> {
+  const all =
+    typeof radius === "number" ? { tl: radius, tr: radius, br: radius, bl: radius } : radius;
+  const r = { tl: axes(all.tl), tr: axes(all.tr), br: axes(all.br), bl: axes(all.bl) };
   // An edge whose two corners are both 0 constrains NOTHING - it must not contribute a ratio of 0,
   // which would scale every other corner away with it.
   const ratio = (extent: number, a: number, b: number) => (a + b > 0 ? extent / (a + b) : Infinity);
   const scale = Math.min(
     1,
-    ratio(w, r.tl, r.tr),
-    ratio(w, r.bl, r.br),
-    ratio(h, r.tl, r.bl),
-    ratio(h, r.tr, r.br),
+    ratio(w, r.tl.x, r.tr.x),
+    ratio(w, r.bl.x, r.br.x),
+    ratio(h, r.tl.y, r.bl.y),
+    ratio(h, r.tr.y, r.br.y),
   );
   if (scale >= 1) return r;
-  return { tl: r.tl * scale, tr: r.tr * scale, br: r.br * scale, bl: r.bl * scale };
+  const scaled = (c: { x: number; y: number }) => ({ x: c.x * scale, y: c.y * scale });
+  return { tl: scaled(r.tl), tr: scaled(r.tr), br: scaled(r.br), bl: scaled(r.bl) };
 }
 
 export interface Rect {

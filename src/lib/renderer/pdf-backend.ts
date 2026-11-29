@@ -339,16 +339,18 @@ export class PdfBackend {
     const f = (n: number) => n.toFixed(3);
     const xw = x + w;
     const yh = y + h;
+    // `.x` runs along the horizontal edges, `.y` along the vertical ones: an ellipse quarter per corner.
+    const { tl, tr, br, bl } = r;
     return (
-      `${f(x + r.bl)} ${f(y)} m\n` +
-      `${f(xw - r.br)} ${f(y)} l\n` +
-      `${f(xw - r.br + r.br * k)} ${f(y)} ${f(xw)} ${f(y + r.br - r.br * k)} ${f(xw)} ${f(y + r.br)} c\n` +
-      `${f(xw)} ${f(yh - r.tr)} l\n` +
-      `${f(xw)} ${f(yh - r.tr + r.tr * k)} ${f(xw - r.tr + r.tr * k)} ${f(yh)} ${f(xw - r.tr)} ${f(yh)} c\n` +
-      `${f(x + r.tl)} ${f(yh)} l\n` +
-      `${f(x + r.tl - r.tl * k)} ${f(yh)} ${f(x)} ${f(yh - r.tl + r.tl * k)} ${f(x)} ${f(yh - r.tl)} c\n` +
-      `${f(x)} ${f(y + r.bl)} l\n` +
-      `${f(x)} ${f(y + r.bl - r.bl * k)} ${f(x + r.bl - r.bl * k)} ${f(y)} ${f(x + r.bl)} ${f(y)} c\n` +
+      `${f(x + bl.x)} ${f(y)} m\n` +
+      `${f(xw - br.x)} ${f(y)} l\n` +
+      `${f(xw - br.x + br.x * k)} ${f(y)} ${f(xw)} ${f(y + br.y - br.y * k)} ${f(xw)} ${f(y + br.y)} c\n` +
+      `${f(xw)} ${f(yh - tr.y)} l\n` +
+      `${f(xw)} ${f(yh - tr.y + tr.y * k)} ${f(xw - tr.x + tr.x * k)} ${f(yh)} ${f(xw - tr.x)} ${f(yh)} c\n` +
+      `${f(x + tl.x)} ${f(yh)} l\n` +
+      `${f(x + tl.x - tl.x * k)} ${f(yh)} ${f(x)} ${f(yh - tl.y + tl.y * k)} ${f(x)} ${f(yh - tl.y)} c\n` +
+      `${f(x)} ${f(y + bl.y)} l\n` +
+      `${f(x)} ${f(y + bl.y - bl.y * k)} ${f(x + bl.x - bl.x * k)} ${f(y)} ${f(x + bl.x)} ${f(y)} c\n` +
       `h`
     );
   }
