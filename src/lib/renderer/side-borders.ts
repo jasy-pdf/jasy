@@ -53,33 +53,14 @@ export function sideBorderNodes(
     return sideLines(x, y, width, height, strokeWidth, sides);
 
   const r = clampRadii(radius ?? 0, width, height);
-  // How far a set side's band reaches out of the box and into it.
-  const reach =
-    align === "inside"
-      ? { out: 0, in: strokeWidth }
-      : { out: strokeWidth / 2, in: strokeWidth / 2 };
-  const set = [sides.top, sides.right, sides.bottom, sides.left];
-  const [oTop, oRight, oBottom, oLeft] = set.map((c) => (c ? reach.out : 0)) as [
-    number,
-    number,
-    number,
-    number,
-  ];
-  const [top, right, bottom, left] = set.map((c) => (c ? reach.in : 0)) as [
-    number,
-    number,
-    number,
-    number,
-  ];
-  // How far each band reaches INTO the box. Two opposite bands wider than the box meet in its middle
-  // instead of crossing, which would turn the inner edge inside out.
-  const fit = (a: number, b: number, extent: number) => (a + b > extent ? extent / (a + b) : 1);
-  const fy = fit(top, bottom, height);
-  const fx = fit(left, right, width);
-  const inset = { top: top * fy, right: right * fx, bottom: bottom * fy, left: left * fx };
-  // Floored at 0: bands that meet exactly can leave a rounding error just below it.
-  const innerW = Math.max(0, width - inset.left - inset.right);
-  const innerH = Math.max(0, height - inset.top - inset.bottom);
+  const reach = borderReach(strokeWidth, sides, align);
+  const {
+    inset,
+    width: innerW,
+    height: innerH,
+    radii: innerRadii,
+  } = innerEdge(width, height, r, reach.in);
+  const { top: oTop, right: oRight, bottom: oBottom, left: oLeft } = reach.out;
 
   const q = Math.PI / 2;
   // Clockwise from the top-left; corner i is the one BEFORE side i (top, right, bottom, left).
@@ -120,26 +101,6 @@ export function sideBorderNodes(
       in: { x: inset.left, y: inset.bottom },
       from: q,
     },
-  ];
-  // The inner edge is a rounded box of its own: each radius shrinks by the band (CSS's inner radius,
-  // 0 where it runs out) and is clamped to the inner box as the outer ones are to the box, else a
-  // large corner runs past it and the even-odd fill cuts into a straight side. The clamp is per EDGE:
-  // next to an unset side the radii always fit, so the band still tapers to a single point there.
-  const ir = specs.map((c) => ({
-    x: c.r.x > 0 ? Math.max(0, c.r.x - c.in.x) : 0,
-    y: c.r.y > 0 ? Math.max(0, c.r.y - c.in.y) : 0,
-  })) as [Point, Point, Point, Point];
-  const [tl, tr, br, bl] = ir;
-  const ratio = (extent: number, a: number, b: number) => (a + b > extent ? extent / (a + b) : 1);
-  const fTop = ratio(innerW, tl.x, tr.x);
-  const fBottom = ratio(innerW, bl.x, br.x);
-  const fLeft = ratio(innerH, tl.y, bl.y);
-  const fRight = ratio(innerH, tr.y, br.y);
-  const innerRadii = [
-    { x: tl.x * fTop, y: tl.y * fLeft },
-    { x: tr.x * fTop, y: tr.y * fRight },
-    { x: br.x * fBottom, y: br.y * fRight },
-    { x: bl.x * fBottom, y: bl.y * fLeft },
   ];
   const corners = specs.map((c, i) => corner(c, innerRadii[i]!));
   const colors = [sides.top, sides.right, sides.bottom, sides.left];
@@ -206,6 +167,80 @@ export function sideBorderNodes(
     paths.push(fill(color, [...cmds, { op: "z" }]));
   }
   return paths;
+}
+
+type Sides = Record<"top" | "right" | "bottom" | "left", number>;
+
+/** How far each side's border reaches out of the box and into it - 0 for an unset side. */
+export function borderReach(
+  strokeWidth: number,
+  sides: SideBorders,
+  align: BorderAlign,
+): { out: Sides; in: Sides } {
+  const out = align === "inside" ? 0 : strokeWidth / 2;
+  const into = align === "inside" ? strokeWidth : strokeWidth / 2;
+  const each = (d: number): Sides => ({
+    top: sides.top ? d : 0,
+    right: sides.right ? d : 0,
+    bottom: sides.bottom ? d : 0,
+    left: sides.left ? d : 0,
+  });
+  return { out: each(out), in: each(into) };
+}
+
+/**
+ * The inner edge of a border - where the band ends and the padding box begins, which is also where
+ * `overflow: "hidden"` clips. `r` are the box's radii, already clamped to it; the result is relative to
+ * the box's top-left, its radii clockwise from the top-left.
+ */
+export function innerEdge(
+  width: number,
+  height: number,
+  r: ReturnType<typeof clampRadii>,
+  into: Sides,
+): { inset: Sides; width: number; height: number; radii: [Point, Point, Point, Point] } {
+  // Two opposite bands wider than the box meet in its middle instead of crossing, which would turn
+  // the inner edge inside out.
+  const fit = (a: number, b: number, extent: number) => (a + b > extent ? extent / (a + b) : 1);
+  const fy = fit(into.top, into.bottom, height);
+  const fx = fit(into.left, into.right, width);
+  const inset = {
+    top: into.top * fy,
+    right: into.right * fx,
+    bottom: into.bottom * fy,
+    left: into.left * fx,
+  };
+  // Floored at 0: bands that meet exactly can leave a rounding error just below it.
+  const innerW = Math.max(0, width - inset.left - inset.right);
+  const innerH = Math.max(0, height - inset.top - inset.bottom);
+  // Each radius shrinks by the band (CSS's inner radius, 0 where it runs out) and is clamped to the
+  // inner box as the outer ones are to the box, else a large corner runs past it and the even-odd fill
+  // cuts into a straight side. The clamp is per EDGE: next to an unset side the radii always fit, so
+  // the band still tapers to a single point there.
+  const shrink = (c: Point, dx: number, dy: number): Point => ({
+    x: c.x > 0 ? Math.max(0, c.x - dx) : 0,
+    y: c.y > 0 ? Math.max(0, c.y - dy) : 0,
+  });
+  const tl = shrink(r.tl, inset.left, inset.top);
+  const tr = shrink(r.tr, inset.right, inset.top);
+  const br = shrink(r.br, inset.right, inset.bottom);
+  const bl = shrink(r.bl, inset.left, inset.bottom);
+  const ratio = (extent: number, a: number, b: number) => (a + b > extent ? extent / (a + b) : 1);
+  const fTop = ratio(innerW, tl.x, tr.x);
+  const fBottom = ratio(innerW, bl.x, br.x);
+  const fLeft = ratio(innerH, tl.y, bl.y);
+  const fRight = ratio(innerH, tr.y, br.y);
+  return {
+    inset,
+    width: innerW,
+    height: innerH,
+    radii: [
+      { x: tl.x * fTop, y: tl.y * fLeft },
+      { x: tr.x * fTop, y: tr.y * fRight },
+      { x: br.x * fBottom, y: br.y * fRight },
+      { x: bl.x * fBottom, y: bl.y * fLeft },
+    ],
+  };
 }
 
 /** A corner before its geometry: where it is, its radius and how far the band reaches there. */
