@@ -271,7 +271,9 @@ A curated **factory layer ON TOP of the engine** — what users write — export
 `Paragraph`/`span`/`Image`/`Divider`/`Spacer`/`Expanded`) are sugar that compile down to engine
 elements; the engine classes stay untouched and exported for power users. Input normalizers:
 `toColor` (`color.ts`: named CSS / hex / ARGB / `rgb()`), `toEdges` (`insets.ts`). Render entry:
-`renderPdf(doc) → string` / `renderToBytes(doc) → Uint8Array` (`structure.ts`). The **firewall** for
+`renderPdf(doc) → string` / `renderToBytes(doc) → Uint8Array` (`structure.ts`); `measure(el, { width })`
+sizes an element with the SAME setup (`documentFor`, `prepareLayout`, `layoutContext`), so measured is
+drawn. The **firewall** for
 the Vue and React bindings is `descriptor.ts`: `Descriptor {type,props,children}` + `build()` resolves
 each node through the SAME factories (`registerElement` adds custom types). What the engine calls back
 during layout (a Flow's `page`, a `page-builder`'s `build`) is a function prop the binding renders in
@@ -304,7 +306,7 @@ rendering. This is the standing visual check; prefer it over one-off `scripts/ru
   `pnpm run test:coverage` for coverage. Unit tests live in **`tests/unit/`**, mirroring the `src/lib/`
   structure (`tests/unit/{common,elements,renderer,utils}/…`). `src/` is pure production code — the
   build (`tsconfig.json` includes only `src/**`) therefore keeps `dist/` test-free. The root run covers
-  the core plus `@jasy/cli`, `@jasy/vue`, `@jasy/react` and `@jasy/e-invoice`; `@jasy/nuxt` is excluded
+  the core plus `@jasy/cli`, `@jasy/vue`, `@jasy/react`, `@jasy/angular` and `@jasy/e-invoice`; `@jasy/nuxt` is excluded
   (`vitest.config.ts`) and runs on its own. The count is whatever `pnpm exec vitest run` prints, not
   a number written here.
 - `pnpm run build` — `tsc` → `dist/`. **The sibling packages import `@jasy/pdf` and `@jasy/e-invoice`
@@ -582,7 +584,9 @@ trailers, the purpose and not the way); pushing, merging and releasing stay Flo'
 - **pnpm monorepo.** `@jasy/pdf` is the root (`src/lib/`); `packages/`: `e-invoice` (ZUGFeRD /
   XRechnung, **own CLAUDE.md there**), `cli` (the `jasy` TUI: validate, read, export), `vue` (PDFs
   as Vue components, PURE PDF, renders in the browser), `react` (the same as React components, React 19,
-  one `react-reconciler` 0.31 for every 19.x - CI pins each minor), `nuxt` (zero-config, client or server),
+  one `react-reconciler` 0.31 for every 19.x - CI pins each minor), `angular` (the Angular way: documents
+  are functions over the `@jasy/pdf` factories, `inject(JasyPdf)`, `pdfResource()` - so a new factory
+  needs no Angular work, a new service-level feature does), `nuxt` (zero-config, client or server),
   `playground`. GitHub org `jasy-pdf`, repo `jasy-pdf/jasy`, public, locked to the maintainer
   (rulesets); CodeRabbit reviews PRs, Renovate opens weekly dependency PRs.
 - **Release**: `scripts/release.sh <pkg> <version> [<pkg> <version> ...]` - one command: checks the `gh` +
