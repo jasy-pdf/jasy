@@ -60,3 +60,22 @@ describe("PDF encryption (AES-256 R6) end-to-end", () => {
     ).rejects.toThrow(/PDF\/A/);
   });
 });
+
+describe("a string inside a content stream", () => {
+  it("is encrypted with its stream, never on its own - /ActualText decrypts to the bracket", async () => {
+    // "()" in a right-to-left paragraph: both brackets are mirrored, so each carries /ActualText.
+    const bytes = await renderToBytes(Document([Page([Text("()", { direction: "rtl" })])]), {
+      compress: false,
+      encrypt: { userPassword: "p" },
+    });
+    const { PdfDocument } = await import("../../../src/lib/edit/document.ts");
+    const { get } = await import("../../../src/lib/edit/objects.ts");
+    const doc = await PdfDocument.open(bytes, { password: "p" });
+    const pages = doc.resolve(get(doc.catalog, "Pages"));
+    const page = doc.resolve((doc.resolve(get(pages, "Kids")) as never[])[0]);
+    const content = lat(doc.streamData(doc.resolve(get(page, "Contents")) as never));
+    // Both brackets are one mirrored stretch, in drawn order: the "(" drawn left stands for the ")".
+    expect(content).toContain("/ActualText (\\)\\()>> BDC");
+    expect(content).not.toContain("JSTR");
+  });
+});

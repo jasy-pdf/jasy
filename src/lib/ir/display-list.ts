@@ -39,6 +39,9 @@ export interface TextRun {
   /** The glyphs to draw, when the run was SHAPED. The backend emits these instead of encoding `text`,
    *  which stays logical for `ToUnicode` and the accessible tree. */
   glyphs?: number[];
+  /** What `text` stands for, aligned with it code point by code point, where the two differ: a bracket
+   *  drawn mirrored in right-to-left text reads as the one the author wrote. Absent = it reads as drawn. */
+  readsAs?: string;
   fontFamily: string;
   fontStyle: FontStyle;
   fontSize: number;

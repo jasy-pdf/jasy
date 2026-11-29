@@ -9,6 +9,7 @@ import { DEFAULT_TEXT_STYLE, type ResolvedTextStyle } from "../../../src/lib/tex
 import type { TextRun } from "../../../src/lib/ir/display-list.ts";
 import { BoxConstraints } from "../../../src/lib/layout/box-constraints.ts";
 import { PAGE_SCOPE } from "../support/scope.ts";
+import { Document, Page, Text, renderToBytes } from "../../../src/lib/api/index.ts";
 
 // What the bidi seam is worth only shows in the DISPLAY LIST: which run is drawn where. Every glyph
 // is 10 wide here, so an x position is readable as "how many glyphs came before me".
@@ -212,5 +213,95 @@ describe("a shaped run and the colour-emoji split", () => {
     // shaper produced (one glyph per code point, numbered in order).
     expect(runs[0].text).toBe(content);
     expect(runs[0].glyphs).toEqual([...content].map((_, i) => 2000 + i));
+  });
+});
+
+describe("a mirrored bracket reads as the one the author wrote", () => {
+  it("draws the mirror and says what it stands for", async () => {
+    const [run] = await drawn(
+      new TextElement({ content: "א(ב)", fontSize: 10, fontFamily: "Helvetica", direction: "rtl" }),
+    );
+    // Drawn right to left and mirrored: the closing bracket comes first and is drawn as "(".
+    expect(run!.text).toBe("(ב)א");
+    expect(run!.readsAs).toBe(")ב(א");
+  });
+
+  it("keeps it aligned when a justified line cuts the run into words", async () => {
+    const runs = await drawn(
+      new TextElement({
+        content: "א(ב) ג(ד) ה",
+        fontSize: 10,
+        fontFamily: "Helvetica",
+        direction: "rtl",
+        textAlignment: HorizontalAlignment.justify,
+      }),
+      100,
+    );
+    // The first line holds two words and is stretched, so it is drawn word by word.
+    expect(runs.filter((r) => r.readsAs !== undefined).length).toBeGreaterThan(1);
+    for (const r of runs.filter((r) => r.readsAs !== undefined)) {
+      expect([...r.readsAs!].length).toBe([...r.text].length);
+      expect(r.readsAs).toBe([...r.text].map((c) => ({ "(": ")", ")": "(" })[c] ?? c).join(""));
+    }
+    expect(runs.some((r) => r.readsAs !== undefined)).toBe(true);
+  });
+
+  it("is absent where nothing is mirrored - left to right, or no bracket", async () => {
+    const ltr = await drawn(
+      new TextElement({ content: "a(b)", fontSize: 10, fontFamily: "Helvetica" }),
+    );
+    const plain = await drawn(
+      new TextElement({ content: "אב", fontSize: 10, fontFamily: "Helvetica", direction: "rtl" }),
+    );
+    expect([...ltr, ...plain].every((r) => r.readsAs === undefined)).toBe(true);
+  });
+});
+
+describe("a colour-emoji split keeps what each piece reads as", () => {
+  it("gives every text piece its own slice of readsAs", async () => {
+    const colourFont = {
+      unitsPerEm: 1000,
+      getGlyphIndex: (cp: number) => (cp === 0x1f605 ? 7 : 0),
+      getColorGlyph: (gid: number) =>
+        gid === 7 ? [{ glyphId: 7, paint: { type: "solid", color: null } }] : null,
+      getGlyphPath: () => [],
+    };
+    const manager = { ...om(), getColorFont: () => colourFont } as unknown as PDFObjectManager;
+    // Drawn "(😅)" standing for ")😅(" - the brackets of a right-to-left run, mirrored.
+    const run: TextRun = {
+      type: "text",
+      x: 0,
+      y: 0,
+      text: "(\u{1F605})",
+      readsAs: ")\u{1F605}(",
+      fontFamily: "Helvetica",
+      fontStyle: FontStyle.Normal,
+      fontSize: 10,
+      color: DEFAULT_TEXT_STYLE.color!,
+    };
+    // The split itself, which a whole render rarely reaches: bidi-js keeps an emoji out of such a run.
+    const expand = (TextRenderer as unknown as { _expandColorGlyphs: Function })._expandColorGlyphs;
+    const pieces = ((await expand(run, manager)) as TextRun[]).filter((n) => n.type === "text");
+    expect(pieces.map((p) => [p.text, p.readsAs])).toEqual([
+      ["(", ")"],
+      [")", "("],
+    ]);
+  });
+});
+
+describe("the header names the version the document needs", () => {
+  const header = async (content: string, options: object = {}) =>
+    new TextDecoder("latin1")
+      .decode(await renderToBytes(Document([Page([Text(content, { direction: "rtl" })])]), options))
+      .slice(0, 8);
+
+  it("1.5 once /ActualText marks a mirrored bracket, 1.4 otherwise", async () => {
+    expect(await header("()")).toBe("%PDF-1.5");
+    expect(await header("ab")).toBe("%PDF-1.4");
+  });
+
+  it("never lowers a version already asked for", async () => {
+    expect(await header("()", { pdfVersion: "1.7" })).toBe("%PDF-1.7");
+    expect(await header("()", { encrypt: { userPassword: "p" } })).toBe("%PDF-2.0");
   });
 });

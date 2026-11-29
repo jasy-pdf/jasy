@@ -4,6 +4,7 @@ import { PDFObjectManager } from "../../../src/lib/utils/pdf-object-manager";
 import { FontStyle } from "../../../src/lib/common/font-style";
 import { TextRun, Path, TransformPush, TransformPop } from "../../../src/lib/ir/display-list";
 import { Color } from "../../../src/lib/common/color";
+import { preloadStandardFonts } from "../../../src/lib/utils/afm-parser.ts";
 
 describe("PdfBackend.escapePdfString", () => {
   it("escapes the parens that delimit a literal string", () => {
@@ -225,5 +226,43 @@ describe("PdfBackend path serialization", () => {
       y: 600,
     });
     expect(flipped.commands[2]).toEqual({ op: "z" }); // no coordinates to flip
+  });
+});
+
+describe("showReadingAs - a stretch that reads differently than it is drawn", () => {
+  const encode = (t: string) => `(${t})`;
+  const str = (t: string) => `<${t}>`;
+
+  it("marks only the differing stretch, and keeps every kerning adjustment", () => {
+    // a | ) drawn for ( | b, kerned -50 before the bracket and 30 after it.
+    expect(PdfBackend.showReadingAs(["a", ")", "b"], ["a", "(", "b"], [-50, 30], encode, str)).toBe(
+      "(a) Tj /Span <</ActualText <(>>> BDC [50 ())] TJ EMC [-30 (b)] TJ",
+    );
+  });
+
+  it("without kerning, plain Tj stretches", () => {
+    expect(PdfBackend.showReadingAs(["a", ")"], ["a", "("], [], encode, str)).toBe(
+      "(a) Tj /Span <</ActualText <(>>> BDC ()) Tj EMC",
+    );
+  });
+});
+
+describe("a text run that reads differently than it is drawn", () => {
+  it("is written with /ActualText around the differing glyph", async () => {
+    await preloadStandardFonts();
+    const node: TextRun = {
+      type: "text",
+      x: 0,
+      y: 0,
+      text: "a)b",
+      readsAs: "a(b",
+      fontFamily: "Helvetica",
+      fontStyle: FontStyle.Normal,
+      fontSize: 12,
+      color: new Color(0, 0, 0),
+    };
+    expect(PdfBackend.serializeNode(node, new PDFObjectManager())).toContain(
+      "(a) Tj /Span <</ActualText (\\()>> BDC (\\)) Tj EMC (b) Tj",
+    );
   });
 });
