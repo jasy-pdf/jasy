@@ -241,6 +241,7 @@ shared state.
 | `ExpandedElement`       | `elements/layout/expanded-element.ts`      | `ExpandedRenderer`     | flex child, fills remaining height                                                        |
 | `ImageElement`          | `elements/image-element.ts`                | `ImageRenderer`        | via `jimp`; `BoxFit`, grayscale; `CustomLocalImage`                                       |
 | `LineElement`           | `elements/line-element.ts`                 | `LineRenderer`         | stroke                                                                                    |
+| `RuleElement`           | `elements/rule-element.ts`                 | `RuleRenderer`         | `Divider` / `VerticalDivider`: a line inside its margin, stretched down a Row             |
 | `RectangleElement`      | `elements/rectangle-element.ts`            | `RectangleRenderer`    | fill + stroke                                                                             |
 | `Color`                 | `common/color.ts`                          | —                      | RGB → PDF color string                                                                    |
 | `LinkElement`           | `elements/layout/link-element.ts`          | `LinkRenderer`         | `href` (URL) or `dest` (an `Anchor`) → a /Link annotation                                 |
