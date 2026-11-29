@@ -109,8 +109,8 @@ export function sideBorderNodes(
   // large corner runs past it and the even-odd fill cuts into a straight side. The clamp is per EDGE:
   // next to an unset side the radii always fit, so the band still tapers to a single point there.
   const ir = specs.map((c) => ({
-    x: c.r > 0 ? Math.max(0, c.r - c.in.x) : 0,
-    y: c.r > 0 ? Math.max(0, c.r - c.in.y) : 0,
+    x: c.r.x > 0 ? Math.max(0, c.r.x - c.in.x) : 0,
+    y: c.r.y > 0 ? Math.max(0, c.r.y - c.in.y) : 0,
   })) as [Point, Point, Point, Point];
   const [tl, tr, br, bl] = ir;
   const ratio = (extent: number, a: number, b: number) => (a + b > extent ? extent / (a + b) : 1);
@@ -197,7 +197,8 @@ interface CornerSpec {
   k: Point;
   sx: number;
   sy: number;
-  r: number;
+  /** Its radii: `x` along the horizontal edges, `y` along the vertical ones (equal for a circle). */
+  r: Point;
   /** How far the band reaches out of the box on the vertical (x) and the horizontal (y) side here -
    *  half the stroke, or 0 for an unset side - and how far into it. */
   out: Point;
@@ -211,12 +212,12 @@ function corner(
   { k, sx, sy, r, out: reach, in: inset, from }: CornerSpec,
   innerRadius: Point,
 ): Corner {
-  const rounded = r > 0;
+  const rounded = r.x > 0; // `clampRadii` zeroes both axes of a square corner
   // Outer edge: the radius grows by the band, round the same center.
   const out = { x: k.x + sx * reach.x, y: k.y + sy * reach.y };
   const inn = { x: k.x - sx * inset.x, y: k.y - sy * inset.y };
-  const ox = rounded ? r + reach.x : 0;
-  const oy = rounded ? r + reach.y : 0;
+  const ox = rounded ? r.x + reach.x : 0;
+  const oy = rounded ? r.y + reach.y : 0;
   const ellipse = (corner: Point, rx: number, ry: number): Ellipse => {
     const cx = corner.x - sx * rx;
     const cy = corner.y - sy * ry;

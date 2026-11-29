@@ -25,6 +25,7 @@ describe("ImageRenderer", () => {
           }),
         },
         fit: BoxFit.cover,
+        radius: 0,
       }),
     } as unknown as ImageElement;
 
@@ -82,6 +83,7 @@ describe("ImageRenderer", () => {
           }),
         },
         fit: BoxFit.contain,
+        radius: 0,
       }),
     } as unknown as ImageElement;
 
@@ -139,6 +141,7 @@ describe("ImageRenderer", () => {
           }),
         },
         fit: BoxFit.fill,
+        radius: 0,
       }),
     } as unknown as ImageElement;
 
@@ -168,6 +171,7 @@ describe("ImageRenderer", () => {
           }),
         },
         fit: BoxFit.fill,
+        radius: 0,
       }),
     } as unknown as ImageElement;
 
@@ -225,6 +229,7 @@ describe("ImageRenderer", () => {
           }),
         },
         fit: BoxFit.none,
+        radius: 0,
       }),
     } as unknown as ImageElement;
 
@@ -277,6 +282,7 @@ describe("ImageRenderer", () => {
           getImageDimensions: vi.fn().mockResolvedValue({ width: 200, height: 200 }),
         },
         fit: BoxFit.none,
+        radius: 0,
         alt: "a sample photo",
       }),
     } as unknown as ImageElement;

@@ -12,6 +12,7 @@ import {
 } from "../utils/image-helper.ts";
 import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import { IRNode, Image, isRounded } from "../ir/display-list.ts";
+import { resolveRadius } from "../common/radius.ts";
 
 export class ImageRenderer {
   static async render(
@@ -27,7 +28,7 @@ export class ImageRenderer {
       height,
       image,
       fit,
-      radius,
+      radius: radiusSpec,
       align,
       alt,
     } = imageElement.getProps();
@@ -73,6 +74,7 @@ export class ImageRenderer {
             ? applyFitNone(own.width, own.height, box.width, box.height, align)
             : applyFillFit(box.width, box.height);
 
+    const radius = resolveRadius(radiusSpec, box.width, box.height);
     // Anything but `fill` may leave the box, so it is clipped to it; a radius rounds the box too.
     const wantsClip = fit !== BoxFit.fill || isRounded(radius);
 

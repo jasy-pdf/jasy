@@ -1,4 +1,4 @@
-import type { Radii } from "../ir/display-list.ts";
+import type { RadiusSpec } from "../common/radius.ts";
 import {
   readImageDimensions,
   naturalSize,
@@ -254,8 +254,8 @@ interface ImageElementParams {
   aspectRatio?: number;
   /** How the image fills its box (CSS `object-fit`); `fill` by default, as in CSS. */
   fit?: BoxFit;
-  /** Corner radius in points - one number or per corner; rounds the image box (0 = sharp, default). */
-  radius?: number | Radii;
+  /** Corner radius - one or per corner, points or a fraction of the box; rounds the image box (0 = sharp, default). */
+  radius?: RadiusSpec;
   /** Where the image sits in its box when `fit` leaves space or cuts it: 0 = start, 1 = end per axis. */
   align?: FitAlign;
   /** Alternate text for accessibility (tagged PDF). With `alt` the image is a Figure; without, decoration. */
@@ -267,7 +267,7 @@ export class ImageElement extends SizedPDFElement {
   private widthFactor?: number;
   private heightFactor?: number;
   private fit: BoxFit;
-  private radius: number | Radii;
+  private radius: RadiusSpec;
   private align?: FitAlign;
   private readonly alt?: string;
   // The requested size (fixed points), kept separate from the laid-out this.width/height so a

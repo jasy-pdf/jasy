@@ -27,6 +27,7 @@ describe("RectangleRenderer", () => {
         color: new Color(0, 0, 0),
         backgroundColor: undefined,
         borderWidth: 1,
+        radius: 0,
         children: [],
       }),
     } as unknown as RectangleElement;
@@ -50,6 +51,7 @@ describe("RectangleRenderer", () => {
         color: new Color(255, 0, 0), // Red border color
         backgroundColor: undefined,
         borderWidth: 2,
+        radius: 0,
         children: [],
       }),
     } as unknown as RectangleElement;
@@ -73,6 +75,7 @@ describe("RectangleRenderer", () => {
         color: new Color(0, 0, 255), // Blue border color
         backgroundColor: new Color(0, 255, 0), // Green background
         borderWidth: 1,
+        radius: 0,
         children: [],
       }),
     } as unknown as RectangleElement;
@@ -118,6 +121,7 @@ describe("RectangleRenderer", () => {
         color: new Color(0, 0, 255), // Blue border color
         backgroundColor: new Color(0, 255, 0), // Green background
         borderWidth: 1,
+        radius: 0,
         children: [mockChildElement],
       }),
     } as unknown as RectangleElement;
@@ -158,6 +162,7 @@ describe("RectangleRenderer", () => {
         height: 50,
         color: new Color(0, 0, 0),
         borderWidth: 1,
+        radius: 0,
         relative: true,
         children: [child],
       }),

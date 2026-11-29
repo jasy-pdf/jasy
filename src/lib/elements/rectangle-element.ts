@@ -1,5 +1,5 @@
 import { widthRules } from "../layout/box-constraints.ts";
-import type { Radii } from "../ir/display-list.ts";
+import type { RadiusSpec } from "../common/radius.ts";
 import type { GradientInput } from "../common/gradient.ts";
 import { Color } from "../common/color.ts";
 import {
@@ -45,8 +45,8 @@ interface RectangleElementParams extends SizedElement, WithChildren {
   /** Solid color, or a box-relative gradient the renderer resolves against this box. */
   backgroundColor?: Color | GradientInput;
   borderWidth?: number;
-  /** Corner radius in points - one number for all four corners, or per corner. 0 = sharp (default). */
-  radius?: number | Radii;
+  /** Corner radius - one for all four corners, or per corner; points or a fraction of the box. 0 = sharp (default). */
+  radius?: RadiusSpec;
   /** Individual side borders; overrides the uniform `color` border when present. */
   sideBorders?: SideBorders;
   /** When true, this box is a positioning frame for `Positioned` descendants (CSS `relative`). */
@@ -81,7 +81,7 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
   private color: Color;
   private backgroundColor?: Color | GradientInput;
   private borderWidth: number;
-  private radius: number | Radii;
+  private radius: RadiusSpec;
   private sideBorders?: SideBorders;
   private relative: boolean;
   private overflow: "hidden" | "visible";

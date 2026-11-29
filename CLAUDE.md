@@ -504,8 +504,9 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
   `LayoutContext.textStyle`). The CSS line.
 - **`lineHeight` unset = the font's natural line height**; a number = a multiplier of the font size.
 - **Sizing order follows CSS**: relative → aspect ratio fills the open axis → min/max clamp. `%` insets
-  resolve against the WIDTH on all four sides (Yoga does the same). Per-corner radii sharing an edge
-  scale down TOGETHER (react-pdf clamps each alone). A `max-width` caps, it never grows.
+  resolve against the WIDTH on all four sides (Yoga does the same); a `%` RADIUS resolves per axis,
+  width horizontally and height vertically (CSS: `50%` is an ellipse on a rectangle). Per-corner radii
+  sharing an edge scale down TOGETHER (react-pdf clamps each alone). A `max-width` caps, it never grows.
 - **Justification moves the pen, never `Tw`** (`Tw` reaches only byte 32, so it misses every embedded
   font). Squeeze up to a quarter space to keep a word; the last line is never STRETCHED.
 - **`textAlign: start` is the default**, resolved to left in ltr and right in rtl at the one place
