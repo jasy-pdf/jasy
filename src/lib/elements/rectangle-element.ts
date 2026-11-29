@@ -57,7 +57,7 @@ interface RectangleElementParams extends SizedElement, WithChildren {
   sideBorders?: SideBorders;
   /** When true, this box is a positioning frame for `Positioned` descendants (CSS `relative`). */
   relative?: boolean;
-  /** `"hidden"` crops children to the box (CSS `overflow: hidden`); `"visible"` (default) lets a
+  /** `"hidden"` crops children inside the border (CSS `overflow: hidden`); `"visible"` (default) lets a
    *  `Positioned` child spill over the edge. */
   overflow?: "hidden" | "visible";
   /** Width as a fraction (0..1) of the offered width, instead of a fixed `width` (CSS `50%`). Only

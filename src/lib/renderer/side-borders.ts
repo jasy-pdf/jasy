@@ -243,6 +243,33 @@ export function innerEdge(
   };
 }
 
+/**
+ * The rect `overflow: "hidden"` clips to, as CSS does: the padding box, inside the border as it is
+ * drawn - so a child that spills is cut at the border instead of painting over it.
+ */
+export function paddingBox(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  strokeWidth: number,
+  sides: SideBorders,
+  radius: number | Radii | undefined,
+  align: BorderAlign,
+): { x: number; y: number; width: number; height: number; radius?: Radii } {
+  const r = clampRadii(radius ?? 0, width, height);
+  const edge = innerEdge(width, height, r, borderReach(strokeWidth, sides, align).in);
+  const [tl, tr, br, bl] = edge.radii;
+  const inner = { tl, tr, br, bl };
+  return {
+    x: x + edge.inset.left,
+    y: y + edge.inset.top,
+    width: edge.width,
+    height: edge.height,
+    ...(isRounded(inner) ? { radius: inner } : {}),
+  };
+}
+
 /** A corner before its geometry: where it is, its radius and how far the band reaches there. */
 interface CornerSpec {
   /** The box corner; `sx`/`sy` point out of the box (-1 left/top, 1 right/bottom). */

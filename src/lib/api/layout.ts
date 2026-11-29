@@ -177,7 +177,7 @@ export interface BoxOptions extends BoundsInput {
   /** Make this box a positioning frame: `Positioned` children placed inside it resolve their
    *  offsets against this box (CSS `position: relative`). */
   relative?: boolean;
-  /** `"hidden"` crops children to the box (rounded corners included); `"visible"` (default) lets a
+  /** `"hidden"` crops children inside the border (rounded corners included); `"visible"` (default) lets a
    *  `Positioned` child spill over the edge. */
   overflow?: "hidden" | "visible";
   /** Start this box on a fresh page (CSS `break-before: page`, react-pdf's `break`). Ignored at the top

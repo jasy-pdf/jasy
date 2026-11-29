@@ -3,7 +3,7 @@ import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import { RectangleElement } from "../elements/rectangle-element.ts";
 import type { RenderScope } from "../utils/renderer-registry.ts";
 import { IRNode, Rect } from "../ir/display-list.ts";
-import { sideBorderNodes } from "./side-borders.ts";
+import { paddingBox, sideBorderNodes } from "./side-borders.ts";
 import { PositionedRenderer } from "./positioned-renderer.ts";
 import { isGradientInput, resolveGradient } from "../common/gradient.ts";
 import { resolveRadius } from "../common/radius.ts";
@@ -46,11 +46,10 @@ export class RectangleRenderer {
 
     // A border inside the box is painted as per-side borders are, as the band within it: a stroke
     // inset by half its width would lose the outer radius wherever that is smaller than the half.
-    const sides =
+    const drawn =
       sideBorders ??
-      (borderAlign === "inside" && borderWidth! > 0
-        ? { top: color, right: color, bottom: color, left: color }
-        : undefined);
+      (borderWidth! > 0 ? { top: color, right: color, bottom: color, left: color } : undefined);
+    const sides = sideBorders ?? (borderAlign === "inside" ? drawn : undefined);
     if (sides) {
       // Per-side borders: a fill-only box (no stroke), then the present sides on their own.
       if (backgroundColor) {
@@ -84,11 +83,16 @@ export class RectangleRenderer {
     }
 
     // Children follow the box (Rectangle is also a container). With overflow: "hidden" they are
-    // wrapped in a clip to the (rounded) box rect, so a Positioned child is cropped at the edge
-    // instead of spilling over. Default "visible" emits no clip - byte-identical.
+    // wrapped in a clip to the (rounded) padding box, so a Positioned child is cropped at the border
+    // instead of spilling over. Default "visible" emits no clip.
     const clip = overflow === "hidden";
     if (clip) {
-      nodes.push({ type: "clip-push", x, y, width, height: h, ...(radius ? { radius } : {}) });
+      nodes.push({
+        type: "clip-push",
+        ...(drawn
+          ? paddingBox(x, y, width, h, borderWidth!, drawn, radius, borderAlign)
+          : { x, y, width, height: h, ...(radius ? { radius } : {}) }),
+      });
     }
     // Its children are placed relative to its own top-left; a `relative` box is also the frame its
     // `Positioned` descendants were placed against.
