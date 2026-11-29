@@ -143,6 +143,7 @@ const boxProps = {
   borderBottom: colorProp,
   borderLeft: colorProp,
   borderWidth: Number,
+  borderAlign: String as PropType<BoxOptions["borderAlign"]>,
   padding: insetsProp,
   width: sizeProp,
   height: sizeProp,

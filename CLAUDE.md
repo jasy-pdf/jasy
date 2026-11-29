@@ -507,6 +507,9 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
   resolve against the WIDTH on all four sides (Yoga does the same); a `%` RADIUS resolves per axis,
   width horizontally and height vertically (CSS: `50%` is an ellipse on a rectangle). Per-corner radii
   sharing an edge scale down TOGETHER (react-pdf clamps each alone). A `max-width` caps, it never grows.
+- **A border is centered on the box edge by default**, so neighboring cells share one line;
+  `borderAlign: "inside"` paints the band within the box (the per-side band geometry, outer radius kept).
+  Layout reserves the full width inside either way.
 - **Justification moves the pen, never `Tw`** (`Tw` reaches only byte 32, so it misses every embedded
   font). Squeeze up to a quarter space to keep a word; the last line is never STRETCHED.
 - **`textAlign: start` is the default**, resolved to left in ltr and right in rtl at the one place

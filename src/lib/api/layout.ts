@@ -1,6 +1,6 @@
 import { ContainerElement } from "../elements/container-element.ts";
 import { RowElement } from "../elements/row-element.ts";
-import { RectangleElement } from "../elements/rectangle-element.ts";
+import { RectangleElement, type BorderAlign } from "../elements/rectangle-element.ts";
 import { ExpandedElement } from "../elements/layout/expanded-element.ts";
 import { PaddingElement } from "../elements/layout/padding-element.ts";
 import { PageBreakElement } from "../elements/layout/page-break-element.ts";
@@ -150,16 +150,20 @@ export function keepTogether(children: PDFElement[]): KeepTogetherElement {
 export interface BoxOptions extends BoundsInput {
   /** Border (stroke) color. A box has a border only when `border` or `borderWidth` is set. */
   border?: ColorInput;
-  /** Per-side border colors - override/add to `border`. Any of these makes the box draw
-   *  individual side lines (sharp corners) instead of a uniform frame - this is how you get
-   *  grid lines (e.g. a cell with only `borderBottom` + `borderRight`). */
+  /** Per-side border colors - override/add to `border`. Any of these makes the box draw each side
+   *  on its own instead of a uniform frame - this is how you get grid lines (e.g. a cell with only
+   *  `borderBottom` + `borderRight`). */
   borderTop?: ColorInput;
   borderRight?: ColorInput;
   borderBottom?: ColorInput;
   borderLeft?: ColorInput;
   /** Border thickness in points (default 1 when a border is present). */
   borderWidth?: number;
-  /** Background: a colour, or a gradient from `linearGradient()` / `radialGradient()`. */
+  /** `"center"` (default) strokes the border on the box edge, half of it outside the box, so the
+   *  borders of neighboring cells share one line; `"inside"` paints it within the box, as a browser
+   *  does. The content sits inside the full border width either way. */
+  borderAlign?: BorderAlign;
+  /** Background: a color, or a gradient from `linearGradient()` / `radialGradient()`. */
   bg?: ColorInput | GradientInput;
   /** Inner padding between the border and the children. */
   padding?: Insets;
@@ -237,6 +241,7 @@ export function Box(a: BoxOptions | PDFElement[], b?: PDFElement[]): PDFElement 
       backgroundColor:
         opts.bg === undefined ? undefined : isGradientInput(opts.bg) ? opts.bg : toColor(opts.bg),
       borderWidth: hasBorder ? (opts.borderWidth ?? 1) : 0,
+      borderAlign: opts.borderAlign,
       width: w?.points,
       height: h?.points,
       widthFactor: w?.factor,

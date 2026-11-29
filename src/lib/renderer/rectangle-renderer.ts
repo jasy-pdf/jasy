@@ -23,6 +23,7 @@ export class RectangleRenderer {
       color,
       backgroundColor,
       borderWidth,
+      borderAlign,
       radius: radiusSpec,
       sideBorders,
       overflow,
@@ -43,7 +44,14 @@ export class RectangleRenderer {
         ? resolveGradient(backgroundColor, x, y, width, h)
         : backgroundColor;
 
-    if (sideBorders) {
+    // A border inside the box is painted as per-side borders are, as the band within it: a stroke
+    // inset by half its width would lose the outer radius wherever that is smaller than the half.
+    const sides =
+      sideBorders ??
+      (borderAlign === "inside" && borderWidth! > 0
+        ? { top: color, right: color, bottom: color, left: color }
+        : undefined);
+    if (sides) {
       // Per-side borders: a fill-only box (no stroke), then the present sides on their own.
       if (backgroundColor) {
         nodes.push({
@@ -57,7 +65,7 @@ export class RectangleRenderer {
           ...(radius ? { radius } : {}),
         });
       }
-      nodes.push(...sideBorderNodes(x, y, width, h, borderWidth!, sideBorders, radius));
+      nodes.push(...sideBorderNodes(x, y, width, h, borderWidth!, sides, radius, borderAlign));
     } else {
       // The box itself becomes a display-list primitive. A background means a filled box;
       // otherwise it is stroked only. (Unchanged path - byte-identical.)

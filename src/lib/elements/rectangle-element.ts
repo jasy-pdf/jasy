@@ -40,11 +40,17 @@ export interface SideBorders {
   left?: Color;
 }
 
+/** Where a border is painted: centered on the box edge, or inside the box (as CSS paints it). */
+export type BorderAlign = "center" | "inside";
+
 interface RectangleElementParams extends SizedElement, WithChildren {
   color?: Color;
   /** Solid color, or a box-relative gradient the renderer resolves against this box. */
   backgroundColor?: Color | GradientInput;
   borderWidth?: number;
+  /** `"center"` (default) strokes the border on the box edge, half of it outside; `"inside"` paints
+   *  it within the box. Layout reserves the full width inside either way. */
+  borderAlign?: BorderAlign;
   /** Corner radius - one for all four corners, or per corner; points or a fraction of the box. 0 = sharp (default). */
   radius?: RadiusSpec;
   /** Individual side borders; overrides the uniform `color` border when present. */
@@ -81,6 +87,7 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
   private color: Color;
   private backgroundColor?: Color | GradientInput;
   private borderWidth: number;
+  private borderAlign: BorderAlign;
   private radius: RadiusSpec;
   private sideBorders?: SideBorders;
   private relative: boolean;
@@ -95,6 +102,7 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
     color = new Color(0, 0, 0),
     backgroundColor,
     borderWidth,
+    borderAlign,
     width,
     height,
     radius,
@@ -112,6 +120,7 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
     this.backgroundColor = backgroundColor;
     // `?? 1` (not `|| 1`) so an explicit `0` means "no border" instead of snapping to 1.
     this.borderWidth = borderWidth ?? 1;
+    this.borderAlign = borderAlign ?? "center";
     this.radius = radius ?? 0;
     this.sideBorders = sideBorders;
     this.relative = relative ?? false;
@@ -210,6 +219,7 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
       color: this.color,
       backgroundColor: this.backgroundColor,
       borderWidth: this.borderWidth,
+      borderAlign: this.borderAlign,
       radius: this.radius,
       sideBorders: this.sideBorders,
       relative: this.relative,
@@ -430,6 +440,7 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
       color: this.color,
       backgroundColor: this.backgroundColor,
       borderWidth: this.borderWidth,
+      borderAlign: this.borderAlign,
       radius: this.radius,
       sideBorders: this.sideBorders,
       overflow: this.overflow,
