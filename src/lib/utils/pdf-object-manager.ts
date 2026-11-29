@@ -395,20 +395,26 @@ export class PDFObjectManager implements FontMetrics {
    * A string INSIDE a content stream needs none of this - the stream is enciphered as a whole.
    */
   pdfString(text: string): string {
-    // A TEXT string: PDFDocEncoding where it can say everything, else UTF-16BE (text/pdf-text-string.ts).
-    const bytes = encodePdfText(text);
-    if (!this.security) {
-      // Plain Latin-1 comes out of the Windows-1252 page encoder as the same bytes PDFDocEncoding reads
-      // back, so it stays a readable literal; anything else is written as hex, past that encoder.
-      if (isPlainPdfText(text)) {
-        return `(${text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)")})`;
-      }
-      return `<${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}>`;
-    }
+    if (!this.security) return this.contentString(text);
     // Encrypt the bytes the unencrypted path would have written, so a viewer decrypts to the same value.
     // No escaping is applied: the result is emitted as a HEX string, which has no escapes to get wrong.
-    const id = this.strJobs.push(bytes) - 1;
+    const id = this.strJobs.push(encodePdfText(text)) - 1;
     return this.strToken(id);
+  }
+
+  /**
+   * A text string written INSIDE a content stream (an `/ActualText`). The stream is encrypted as a whole,
+   * and PDF never encrypts a string in it on its own - through `pdfString` it would be a token the
+   * stream's encryption has already sealed in. Same text encoding, nothing else.
+   */
+  contentString(text: string): string {
+    // A TEXT string: PDFDocEncoding where it can say everything, else UTF-16BE (text/pdf-text-string.ts).
+    // Plain Latin-1 comes out of the Windows-1252 page encoder as the same bytes PDFDocEncoding reads
+    // back, so it stays a readable literal; anything else is written as hex, past that encoder.
+    if (isPlainPdfText(text)) {
+      return `(${text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)")})`;
+    }
+    return `<${[...encodePdfText(text)].map((b) => b.toString(16).padStart(2, "0")).join("")}>`;
   }
 
   /**

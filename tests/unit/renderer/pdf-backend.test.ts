@@ -4,7 +4,7 @@ import { PDFObjectManager } from "../../../src/lib/utils/pdf-object-manager";
 import { FontStyle } from "../../../src/lib/common/font-style";
 import { TextRun, Path, TransformPush, TransformPop } from "../../../src/lib/ir/display-list";
 import { Color } from "../../../src/lib/common/color";
-import { preloadStandardFonts } from "../../../src/lib/utils/afm-parser";
+import { preloadStandardFonts } from "../../../src/lib/utils/afm-parser.ts";
 
 describe("PdfBackend.escapePdfString", () => {
   it("escapes the parens that delimit a literal string", () => {

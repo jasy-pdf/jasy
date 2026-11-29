@@ -255,3 +255,35 @@ describe("a mirrored bracket reads as the one the author wrote", () => {
     expect([...ltr, ...plain].every((r) => r.readsAs === undefined)).toBe(true);
   });
 });
+
+describe("a colour-emoji split keeps what each piece reads as", () => {
+  it("gives every text piece its own slice of readsAs", async () => {
+    const colourFont = {
+      unitsPerEm: 1000,
+      getGlyphIndex: (cp: number) => (cp === 0x1f605 ? 7 : 0),
+      getColorGlyph: (gid: number) =>
+        gid === 7 ? [{ glyphId: 7, paint: { type: "solid", color: null } }] : null,
+      getGlyphPath: () => [],
+    };
+    const manager = { ...om(), getColorFont: () => colourFont } as unknown as PDFObjectManager;
+    // Drawn "(😅)" standing for ")😅(" - the brackets of a right-to-left run, mirrored.
+    const run: TextRun = {
+      type: "text",
+      x: 0,
+      y: 0,
+      text: "(\u{1F605})",
+      readsAs: ")\u{1F605}(",
+      fontFamily: "Helvetica",
+      fontStyle: FontStyle.Normal,
+      fontSize: 10,
+      color: DEFAULT_TEXT_STYLE.color!,
+    };
+    // The split itself, which a whole render rarely reaches: bidi-js keeps an emoji out of such a run.
+    const expand = (TextRenderer as unknown as { _expandColorGlyphs: Function })._expandColorGlyphs;
+    const pieces = ((await expand(run, manager)) as TextRun[]).filter((n) => n.type === "text");
+    expect(pieces.map((p) => [p.text, p.readsAs])).toEqual([
+      ["(", ")"],
+      [")", "("],
+    ]);
+  });
+});

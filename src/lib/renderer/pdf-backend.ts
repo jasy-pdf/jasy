@@ -462,7 +462,7 @@ export class PdfBackend {
               : `<${shapedHex}> Tj`
             : node.readsAs !== undefined
               ? PdfBackend.showReadingAs([...node.text], [...node.readsAs], kerns, encode, (t) =>
-                  om.pdfString(t),
+                  om.contentString(t),
                 )
               : kerns.some((k) => k !== 0)
                 ? `${PdfBackend.kernedArray([...node.text], kerns, (chunk) => encode(chunk.join("")))} TJ`

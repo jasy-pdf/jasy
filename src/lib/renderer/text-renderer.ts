@@ -159,17 +159,24 @@ export class TextRenderer {
     const nodes: IRNode[] = [];
     let cursorX = run.x; // absolute x of the next glyph
     let pending = ""; // run of consecutive non-color characters
+    let pendingReads = ""; // what they stand for, when the run says (`readsAs`, a mirrored bracket)
     let pendingX = run.x; // where that run started
+    const { readsAs, ...plain } = run;
+    const reads = readsAs !== undefined ? [...readsAs] : undefined;
+    let at = 0; // code point index into `reads`
 
     const flushPending = (): void => {
       if (pending) {
-        nodes.push({ ...run, x: pendingX, text: pending });
+        const own = reads && pendingReads !== pending ? { readsAs: pendingReads } : {};
+        nodes.push({ ...plain, x: pendingX, text: pending, ...own });
         pending = "";
+        pendingReads = "";
       }
     };
 
     for (const ch of run.text) {
       const cp = ch.codePointAt(0)!;
+      const read = reads?.[at++] ?? ch;
       // Which color font renders this code point: the run's own font first, then the emoji fallback.
       let source: TTFParser | undefined;
       let layers: ColorGlyphLayer[] | null = null;
@@ -226,6 +233,7 @@ export class TextRenderer {
       } else {
         if (!pending) pendingX = cursorX;
         pending += ch;
+        pendingReads += read;
       }
       cursorX += advance;
     }
