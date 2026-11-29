@@ -11,7 +11,10 @@ const areas = [
   [0x1e800, 0x1efff],
 ];
 
-const text = await (await fetch(url)).text();
+// A failed download must not replace the checked-in table: fetch resolves a 503 as well.
+const response = await fetch(url);
+if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+const text = await response.text();
 const ranges = [];
 for (const raw of text.split("\n")) {
   const line = raw.split("#")[0].trim();
@@ -32,6 +35,9 @@ for (const r of ranges) {
   if (last && last[2] === r[2] && last[1] + 1 === r[0]) last[1] = r[1];
   else merged.push([...r]);
 }
+
+if (merged.length === 0)
+  throw new Error(`${url}: no right-to-left ranges - not a DerivedBidiClass file?`);
 
 const hex = (n) => `0x${n.toString(16)}`;
 const rows = merged.map(([s, e, c]) => `  [${hex(s)}, ${hex(e)}, "${c}"],`).join("\n");
