@@ -95,18 +95,21 @@ export class PaddingElement extends SizedPDFElement implements Fragmentable {
     return this.child.needsRegion();
   }
 
-  override hasForcedBreak(): boolean {
-    return this.child.hasForcedBreak();
+  override hasForcedBreak(width: number, ctx: LayoutContext): boolean {
+    const inside = this.inside(width, ctx);
+    return this.child.hasForcedBreak(inside.width, inside.ctx);
   }
 
   // Padding is a transparent single-child wrapper, so a break-before/after on the wrapped element must
   // still be seen by the parent packer at this boundary (otherwise it is swallowed).
-  override breaksBefore(): boolean {
-    return this.child.breaksBefore();
+  override breaksBefore(width: number, ctx: LayoutContext): boolean {
+    const inside = this.inside(width, ctx);
+    return this.child.breaksBefore(inside.width, inside.ctx);
   }
 
-  override breaksAfter(): boolean {
-    return this.child.breaksAfter();
+  override breaksAfter(width: number, ctx: LayoutContext): boolean {
+    const inside = this.inside(width, ctx);
+    return this.child.breaksAfter(inside.width, inside.ctx);
   }
 
   private cloneWithChild(child: PDFElement): PaddingElement {

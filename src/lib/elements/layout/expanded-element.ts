@@ -102,16 +102,16 @@ export class ExpandedElement extends FlexiblePDFElement implements Fragmentable 
   }
 
   // A break inside the flex child is a break in the flow it sits in.
-  override hasForcedBreak(): boolean {
-    return this.child.hasForcedBreak();
+  override hasForcedBreak(width: number, ctx: LayoutContext): boolean {
+    return this.child.hasForcedBreak(width, ctx);
   }
 
-  override breaksBefore(): boolean {
-    return this.child.breaksBefore();
+  override breaksBefore(width: number, ctx: LayoutContext): boolean {
+    return this.child.breaksBefore(width, ctx);
   }
 
-  override breaksAfter(): boolean {
-    return this.child.breaksAfter();
+  override breaksAfter(width: number, ctx: LayoutContext): boolean {
+    return this.child.breaksAfter(width, ctx);
   }
 
   private cloneWithChild(child: PDFElement): ExpandedElement {

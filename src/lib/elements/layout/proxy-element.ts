@@ -88,16 +88,16 @@ export abstract class ProxyElement extends PDFElement implements Fragmentable {
     return this.child.isColumnBreak();
   }
 
-  override hasForcedBreak(): boolean {
-    return this.child.hasForcedBreak();
+  override hasForcedBreak(width: number, ctx: LayoutContext): boolean {
+    return this.child.hasForcedBreak(width, this.childContext(ctx));
   }
 
-  override breaksBefore(): boolean {
-    return this.child.breaksBefore();
+  override breaksBefore(width: number, ctx: LayoutContext): boolean {
+    return this.child.breaksBefore(width, this.childContext(ctx));
   }
 
-  override breaksAfter(): boolean {
-    return this.child.breaksAfter();
+  override breaksAfter(width: number, ctx: LayoutContext): boolean {
+    return this.child.breaksAfter(width, this.childContext(ctx));
   }
 
   /** Splittable exactly when the child is; otherwise the parent moves it to the next page whole. */

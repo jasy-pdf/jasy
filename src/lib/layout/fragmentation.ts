@@ -103,9 +103,16 @@ export function reportClipped(about: PDFElement, detail: string, ctx: LayoutCont
  * swallowing the cut. A break before the FIRST child is not inside: the stack takes it as its own
  * (`breaksBefore`), so it moves whole - which is what a `keepTogether` around it relies on.
  */
-export function childrenForceBreak(children: PDFElement[]): boolean {
+export function childrenForceBreak(
+  children: PDFElement[],
+  width: number,
+  ctx: LayoutContext,
+): boolean {
   return children.some(
-    (child, i) => child.hasForcedBreak() || (i > 0 && child.breaksBefore()) || child.breaksAfter(),
+    (child, i) =>
+      child.hasForcedBreak(width, ctx) ||
+      (i > 0 && child.breaksBefore(width, ctx)) ||
+      child.breaksAfter(width, ctx),
   );
 }
 
@@ -161,7 +168,7 @@ export function packChildren(
 
     // break-before: this child wants a fresh page. Honour it only if something is already on this region
     // (CSS ignores break-before at the top of a page); that guard also prevents an empty page + a loop.
-    if (child.breaksBefore() && fitted.length > 0) return spill(i, true);
+    if (child.breaksBefore(width, ctx) && fitted.length > 0) return spill(i, true);
 
     const childHeight = child.measure(BoxConstraints.loose(width, Infinity), ctx).height;
 
@@ -173,13 +180,13 @@ export function packChildren(
     // would be swallowed. A region-sized child (a Flow) has no height of its own to fit by.
     if (
       usedHeight + lead + childHeight <= maxHeight &&
-      !child.hasForcedBreak() &&
+      !child.hasForcedBreak(width, ctx) &&
       !child.needsRegion()
     ) {
       fitted.push(child);
       usedHeight += lead + childHeight;
       // break-after: everything after this child starts a fresh page.
-      if (child.breaksAfter()) return spill(i + 1, true);
+      if (child.breaksAfter(width, ctx)) return spill(i + 1, true);
       continue;
     }
 

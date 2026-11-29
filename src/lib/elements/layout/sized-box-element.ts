@@ -82,8 +82,8 @@ export class SizedBoxElement extends SizedPDFElement implements Fragmentable {
     return this.child ? [this.child] : [];
   }
 
-  override hasForcedBreak(): boolean {
-    return this.child?.hasForcedBreak() ?? false;
+  override hasForcedBreak(width: number, ctx: LayoutContext): boolean {
+    return this.child?.hasForcedBreak(this.childWidth(width), ctx) ?? false;
   }
 
   /** A set height is one box, moved whole; with the height left to the child it splits as the child. */

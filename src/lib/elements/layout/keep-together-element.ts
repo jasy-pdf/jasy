@@ -35,7 +35,7 @@ export class KeepTogetherElement extends ProxyElement {
   override fragment(maxHeight: number, width: number, ctx: LayoutContext): FragmentResult {
     // Contradiction: a forced break inside the group beats keeping it together. Split at the break by
     // delegating to the child (which honours it), and say so once - never keep such a group whole.
-    if (this.child.hasForcedBreak()) {
+    if (this.child.hasForcedBreak(width, ctx)) {
       diagnose(ctx.diagnostics, {
         code: "keep-together-split",
         severity: "warning",

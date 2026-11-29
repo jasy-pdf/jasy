@@ -105,8 +105,8 @@ export class RepeatingHeaderElement extends PDFElement implements Fragmentable {
   }
 
   /** A break inside the body is a break in the flow the table sits in. */
-  override hasForcedBreak(): boolean {
-    return this.body.hasForcedBreak();
+  override hasForcedBreak(width: number, ctx: LayoutContext): boolean {
+    return this.body.hasForcedBreak(width, this.belowHeader(width, ctx).ctx);
   }
 
   override layoutChildren(): readonly PDFElement[] {

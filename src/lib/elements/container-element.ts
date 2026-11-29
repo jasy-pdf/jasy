@@ -106,12 +106,20 @@ export class ContainerElement extends SizedPDFElement implements Fragmentable {
 
   // A break before the FIRST child is a break before this stack (CSS propagates it): the whole stack
   // moves to the next page, instead of leaving an empty piece - or an empty border - behind.
-  override breaksBefore(): boolean {
-    return this.breakBefore || (this.children[0]?.breaksBefore() ?? false);
+  override breaksBefore(width: number, ctx: LayoutContext): boolean {
+    if (this.breakBefore) return true;
+    const first = this.children[0];
+    if (!first) return false;
+    const inside = this.inside(width, ctx);
+    return first.breaksBefore(inside.width, inside.ctx);
   }
 
   override breaksAfter(): boolean {
     return this.breakAfter;
+  }
+
+  override declaresBreak(): boolean {
+    return this.breakBefore || this.breakAfter;
   }
 
   /**
@@ -125,8 +133,9 @@ export class ContainerElement extends SizedPDFElement implements Fragmentable {
    * Flex children make the container absorb the leftover space, so it never overflows -
    * in that case we don't fragment and hand the whole container back as `fitted`.
    */
-  override hasForcedBreak(): boolean {
-    return childrenForceBreak(this.children);
+  override hasForcedBreak(width: number, ctx: LayoutContext): boolean {
+    const inside = this.inside(width, ctx);
+    return childrenForceBreak(this.children, inside.width, inside.ctx);
   }
 
   /**

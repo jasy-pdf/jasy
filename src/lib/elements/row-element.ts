@@ -117,6 +117,10 @@ export class RowElement extends SizedPDFElement {
     return this.breakAfter;
   }
 
+  override declaresBreak(): boolean {
+    return this.breakBefore || this.breakAfter;
+  }
+
   override relativeSizeFactor(horizontal: boolean): number | undefined {
     return horizontal ? this.requested.widthFactor : this.requested.heightFactor;
   }
@@ -177,7 +181,7 @@ export class RowElement extends SizedPDFElement {
   private reportIgnoredBreak(ctx: LayoutContext): void {
     if (this.declaredBreak === undefined) {
       const find = (el: PDFElement, depth: number): PDFElement | null => {
-        if (el.breaksBefore() || el.breaksAfter()) return el;
+        if (el.declaresBreak()) return el;
         if (depth > 64) return null;
         for (const child of el.layoutChildren()) {
           const hit = find(child, depth + 1);
