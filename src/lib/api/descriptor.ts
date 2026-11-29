@@ -121,6 +121,13 @@ function wrappedChild(children: DescriptorChild[]): PDFElement {
   return els.length === 1 ? els[0] : Column(els);
 }
 
+/** A page's content without its `#header` / `#footer` markers, in order. */
+function pageBody(children: DescriptorChild[]): DescriptorChild[] {
+  return children.filter(
+    (c) => typeof c === "string" || (c.type !== "page-header" && c.type !== "page-footer"),
+  );
+}
+
 const REGISTRY: Record<string, ElementFactory> = {
   document: (props, children) => {
     const doc = Document(props, elementChildren(children) as PageElement[]);
@@ -137,9 +144,7 @@ const REGISTRY: Record<string, ElementFactory> = {
       const m = children.find((c): c is Descriptor => typeof c !== "string" && c.type === type);
       return m ? slotElement(m) : undefined;
     };
-    const body = children.filter(
-      (c) => typeof c === "string" || (c.type !== "page-header" && c.type !== "page-footer"),
-    );
+    const body = pageBody(children);
     return Page(
       { ...props, header: slot("page-header"), footer: slot("page-footer") },
       elementChildren(body),
@@ -278,8 +283,8 @@ export function buildDocument(root: Descriptor): PDFDocumentElement {
 
 /**
  * A binding's `measure`: the size of what the first page of a document descriptor holds, measured as
- * part of that document - its fonts and text defaults. Several children measure as the page stacks
- * them, in a column.
+ * part of that document - its fonts and text defaults. One child is measured on its own; several as
+ * the page stacks them, in its column with its `gap`, `justify` and `align`.
  */
 export function measurePageBody(
   root: Descriptor,
@@ -288,8 +293,10 @@ export function measurePageBody(
   const page = root.children?.find(
     (c): c is Descriptor => typeof c !== "string" && c.type === "page",
   );
-  const body = page?.children ?? [];
+  const body = pageBody(page?.children ?? []);
   if (body.length === 0) throw new Error("measure needs something to measure");
-  const element = body.length === 1 ? build(body[0]!) : Column(elementChildren(body));
+  const { gap, justify, align } = page!.props ?? {};
+  const element =
+    body.length === 1 ? build(body[0]!) : Column({ gap, justify, align }, elementChildren(body));
   return measure(element, { ...options, document: buildDocument(root) });
 }

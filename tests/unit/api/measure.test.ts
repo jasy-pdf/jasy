@@ -9,6 +9,7 @@ import {
   Row,
   Text,
   measure,
+  measurePageBody,
   renderPdf,
   renderToBytes,
 } from "../../../src/lib/api/index.ts";
@@ -106,5 +107,39 @@ describe("measure", () => {
       (n): n is TextRun => n.type === "text",
     );
     expect(runs.length).toBeGreaterThan(1);
+  });
+});
+
+describe("measurePageBody - a binding's measure, from a document descriptor", () => {
+  const text = (t: string) => ({ type: "text", props: {}, children: [t] });
+
+  it("measures the body, not the page's header or footer", async () => {
+    const root = {
+      type: "document",
+      props: {},
+      children: [
+        {
+          type: "page",
+          props: {},
+          children: [
+            { type: "page-header", props: {}, children: [text("Header")] },
+            text("Body"),
+            { type: "page-footer", props: {}, children: [text("Footer")] },
+          ],
+        },
+      ],
+    };
+    expect(await measurePageBody(root)).toEqual(await measure(Text("Body")));
+  });
+
+  it("several children stack as the page stacks them, with its gap", async () => {
+    const page = (props: object) => ({
+      type: "document",
+      props: {},
+      children: [{ type: "page", props, children: [text("a"), text("b")] }],
+    });
+    const plain = await measurePageBody(page({}));
+    const spaced = await measurePageBody(page({ gap: 10 }));
+    expect(spaced.height - plain.height).toBeCloseTo(10, 9);
   });
 });
