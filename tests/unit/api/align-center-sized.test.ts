@@ -131,7 +131,9 @@ describe("SizedBox forces its size, as Flutter's does", () => {
       ),
     );
     expect(pages.length).toBeGreaterThan(1);
-    expect(pages[1]!.some((n) => n.type === "text" && n.text === "line 89")).toBe(true);
+    // Every line once, in order: nothing dropped or repeated at the break.
+    const lines = pages.flat().flatMap((n) => (n.type === "text" ? [n.text] : []));
+    expect(lines).toEqual(Array.from({ length: 90 }, (_, i) => `line ${i}`));
   });
 });
 
