@@ -89,6 +89,52 @@ describe("SizedBox", () => {
   });
 });
 
+describe("SizedBox forces its size, as Flutter's does", () => {
+  it("a child's own smaller size gives way on both axes", async () => {
+    const r = redRect(
+      await drawn(
+        Column([
+          SizedBox({ width: 100, height: 50 }, Box({ width: 30, height: 20, bg: "#ff0000" }, [])),
+        ]),
+      ),
+    );
+    expect(r).toMatchObject({ x: 40, y: 40, width: 100, height: 50 });
+  });
+
+  it("an axis it leaves open is the child's", async () => {
+    const r = redRect(
+      await drawn(
+        Column([SizedBox({ width: 100 }, Box({ width: 30, height: 20, bg: "#ff0000" }, []))]),
+      ),
+    );
+    expect(r).toMatchObject({ width: 100, height: 20 });
+  });
+
+  it("takes a percentage of the offered box", async () => {
+    const r = redRect(
+      await drawn(Column([SizedBox({ width: "50%", height: 10 }, Box({ bg: "#ff0000" }, []))])),
+    );
+    expect(r.width).toBeCloseTo(515.28 / 2, 9);
+  });
+
+  it("with its height left to the child, it splits across pages as the child does", async () => {
+    const pages = await drawnNodes(() =>
+      renderPdf(
+        Document([
+          Page({ margin: 40 }, [
+            SizedBox(
+              { width: 200 },
+              Column(Array.from({ length: 90 }, (_, i) => Text(`line ${i}`))),
+            ),
+          ]),
+        ]),
+      ),
+    );
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages[1]!.some((n) => n.type === "text" && n.text === "line 89")).toBe(true);
+  });
+});
+
 describe("VerticalDivider", () => {
   const row = (...mid: PDFElement[]) => Row([Text("a\nb\nc"), ...mid, Text("x")]);
 

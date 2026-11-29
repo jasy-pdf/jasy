@@ -8,6 +8,7 @@ export * from "./text-renderer.ts";
 export * from "./expanded-renderer.ts";
 export * from "./line-renderer.ts";
 export * from "./rule-renderer.ts";
+export * from "./sized-box-renderer.ts";
 export * from "./row-renderer.ts";
 export * from "./svg-renderer.ts";
 export * from "./canvas-renderer.ts";

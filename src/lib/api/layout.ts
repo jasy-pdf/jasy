@@ -1,6 +1,7 @@
 import { ContainerElement } from "../elements/container-element.ts";
 import { RowElement } from "../elements/row-element.ts";
 import { RectangleElement, type BorderAlign } from "../elements/rectangle-element.ts";
+import { SizedBoxElement } from "../elements/layout/sized-box-element.ts";
 import { ExpandedElement } from "../elements/layout/expanded-element.ts";
 import { PaddingElement } from "../elements/layout/padding-element.ts";
 import { PageBreakElement } from "../elements/layout/page-break-element.ts";
@@ -398,13 +399,20 @@ export interface SizedBoxOptions {
 }
 
 /**
- * A box of a fixed size that draws nothing: around a child it makes the child that size (Flutter's
- * `SizedBox`), empty it holds space - `SizedBox({ height: 24 })` is a gap of 24 in a Column.
+ * A fixed size that draws nothing (Flutter's `SizedBox`): it makes its child exactly that size on every
+ * axis it sets - the child's own size there gives way - and empty it holds the space:
+ * `SizedBox({ height: 24 })` is a gap of 24 in a Column.
  */
 export function SizedBox(opts: SizedBoxOptions, child?: PDFElement): PDFElement {
-  // A Box hands its children an open height; an Expanded takes the Box's own - when it has one.
-  const content = child ? [opts.height !== undefined ? Expanded(child) : child] : [];
-  return Box({ width: opts.width, height: opts.height }, content);
+  const w = opts.width !== undefined ? toDimension(opts.width) : undefined;
+  const h = opts.height !== undefined ? toDimension(opts.height) : undefined;
+  return new SizedBoxElement({
+    child,
+    width: w?.points,
+    height: h?.points,
+    widthFactor: w?.factor,
+    heightFactor: h?.factor,
+  });
 }
 
 /**

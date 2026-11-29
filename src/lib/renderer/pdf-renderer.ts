@@ -22,6 +22,8 @@ import { RectangleRenderer } from "./rectangle-renderer.ts";
 import { RowRenderer } from "./row-renderer.ts";
 import { ExpandedRenderer } from "./expanded-renderer.ts";
 import { PaddingRenderer } from "./padding-renderer.ts";
+import { SizedBoxRenderer } from "./sized-box-renderer.ts";
+import { SizedBoxElement } from "../elements/layout/sized-box-element.ts";
 import { DefaultTextStyleRenderer } from "./default-text-style-renderer.ts";
 import { ImageRenderer } from "./image-renderer.ts";
 import { LineRenderer } from "./line-renderer.ts";
@@ -83,6 +85,7 @@ export class PDFRenderer {
     RendererRegistry.register(RectangleElement, RectangleRenderer.render);
     RendererRegistry.register(ExpandedElement, ExpandedRenderer.render);
     RendererRegistry.register(PaddingElement, PaddingRenderer.render);
+    RendererRegistry.register(SizedBoxElement, SizedBoxRenderer.render);
     RendererRegistry.register(PageBreakElement, PageBreakRenderer.render);
     RendererRegistry.register(KeepTogetherElement, KeepTogetherRenderer.render);
     RendererRegistry.register(TextFieldElement, FormFieldRenderer.render);
