@@ -1,5 +1,5 @@
 import type { Color } from "../common/color.ts";
-import type { SideBorders } from "../elements/rectangle-element.ts";
+import type { BorderAlign, SideBorders } from "../elements/rectangle-element.ts";
 import {
   clampRadii,
   isRounded,
@@ -31,9 +31,9 @@ interface Corner {
 }
 
 /**
- * The borders of a box whose sides are set one by one (top-left coordinates). A sharp box gets one
- * line per side. A rounded one gets the band each side paints, as CSS draws it: the band is the
- * border's stroke (centered on the box edge, like a uniform border), two sides meet on the line from
+ * The borders of a box whose sides are set one by one (top-left coordinates). A sharp box with a
+ * centered border gets one line per side. Otherwise each side gets the band it paints, as CSS draws it: the band is the
+ * border's stroke (centered on the box edge, or inside it for `align: "inside"`), two sides meet on the line from
  * the band's outer corner to its inner one - the diagonal between two set sides, so a side next to
  * an unset one runs round the whole corner and tapers out. Sides of one color are one shape, so no
  * seam shows where they meet.
@@ -46,14 +46,31 @@ export function sideBorderNodes(
   strokeWidth: number,
   sides: SideBorders,
   radius: number | Radii | undefined,
+  align: BorderAlign = "center",
 ): (Line | Path)[] {
-  if (!isRounded(radius)) return sideLines(x, y, width, height, strokeWidth, sides);
+  // Inside the box a sharp corner is a band too: two sides meet on its diagonal, as in CSS.
+  if (align === "center" && !isRounded(radius))
+    return sideLines(x, y, width, height, strokeWidth, sides);
 
-  const r = clampRadii(radius!, width, height);
-  const half = (c?: Color) => (c ? strokeWidth / 2 : 0);
-  const [top, right, bottom, left] = [sides.top, sides.right, sides.bottom, sides.left].map(
-    half,
-  ) as [number, number, number, number];
+  const r = clampRadii(radius ?? 0, width, height);
+  // How far a set side's band reaches out of the box and into it.
+  const reach =
+    align === "inside"
+      ? { out: 0, in: strokeWidth }
+      : { out: strokeWidth / 2, in: strokeWidth / 2 };
+  const set = [sides.top, sides.right, sides.bottom, sides.left];
+  const [oTop, oRight, oBottom, oLeft] = set.map((c) => (c ? reach.out : 0)) as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  const [top, right, bottom, left] = set.map((c) => (c ? reach.in : 0)) as [
+    number,
+    number,
+    number,
+    number,
+  ];
   // How far each band reaches INTO the box. Two opposite bands wider than the box meet in its middle
   // instead of crossing, which would turn the inner edge inside out.
   const fit = (a: number, b: number, extent: number) => (a + b > extent ? extent / (a + b) : 1);
@@ -72,7 +89,7 @@ export function sideBorderNodes(
       sx: -1,
       sy: -1,
       r: r.tl,
-      out: { x: left, y: top },
+      out: { x: oLeft, y: oTop },
       in: { x: inset.left, y: inset.top },
       from: 2 * q,
     },
@@ -81,7 +98,7 @@ export function sideBorderNodes(
       sx: 1,
       sy: -1,
       r: r.tr,
-      out: { x: right, y: top },
+      out: { x: oRight, y: oTop },
       in: { x: inset.right, y: inset.top },
       from: 3 * q,
     },
@@ -90,7 +107,7 @@ export function sideBorderNodes(
       sx: 1,
       sy: 1,
       r: r.br,
-      out: { x: right, y: bottom },
+      out: { x: oRight, y: oBottom },
       in: { x: inset.right, y: inset.bottom },
       from: 0,
     },
@@ -99,7 +116,7 @@ export function sideBorderNodes(
       sx: -1,
       sy: 1,
       r: r.bl,
-      out: { x: left, y: bottom },
+      out: { x: oLeft, y: oBottom },
       in: { x: inset.left, y: inset.bottom },
       from: q,
     },
@@ -200,7 +217,7 @@ interface CornerSpec {
   /** Its radii: `x` along the horizontal edges, `y` along the vertical ones (equal for a circle). */
   r: Point;
   /** How far the band reaches out of the box on the vertical (x) and the horizontal (y) side here -
-   *  half the stroke, or 0 for an unset side - and how far into it. */
+   *  0 for an unset side - and how far into it. */
   out: Point;
   in: Point;
   /** Where its quarter of the ellipse starts. */
