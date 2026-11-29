@@ -447,6 +447,9 @@ passes; the README way returns an empty map and no bracket is ever mirrored. Our
 because it asserted the broken order. A **surrogate pair is two code units at one level**; a naive
 reversal splits an emoji in Hebrew text. A mirrored bracket is DRAWN mirrored but READS as written: the
 run carries `readsAs`, and the backend marks that glyph `/ActualText` - copy and search see the original.
+bidi-js reads one class per UTF-16 UNIT, so an astral right-to-left letter (Adlam, Hanifi Rohingya) goes
+in as a BMP stand-in of its class (`text/bidi-astral.ts`, generated from the UCD by
+`scripts/gen-bidi-astral.mjs`).
 
 **The `cmap` has TWO subtables that matter** - BMP format 4 AND astral format 12. Read both, and
 iterate CODE POINTS everywhere (`getStringWidth`, ellipsis, fallback), or an astral character is
@@ -556,8 +559,6 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
    without the `.ts` extension resolve to `any`. New tests follow the convention above; the backlog
    does not.
 6. **GPOS mark positioning** and GSUB type 6 are not built; react-pdf does neither either (measured).
-   **bidi-js classifies astral right-to-left scripts as left-to-right** (Adlam, Mende Kikakui,
-   Phoenician, Hanifi Rohingya - it reads a class per UTF-16 unit), so they are laid out backwards.
 7. `manual-test` has machine-specific paths.
 8. **`fillForm` uses a field's own font only when it is a whole embedded TrueType** (Type0,
    Identity-H, untagged) - what jasy writes. A subset, a Type1 or a simple TrueType falls back to
