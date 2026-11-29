@@ -102,8 +102,8 @@ _between_ children of a Column/Row).
 | `Padding(padding, child)`              | inset                | `Insets`: all sides · `{x,y}` · per side · tuple                | `PaddingElement`                       |
 | `Spacer(flex?)`                        | flexible gap         | `flex`                                                          | `ExpandedElement` (empty child)        |
 | `Expanded(opts, child)`                | child fills leftover | `flex`                                                          | `ExpandedElement`                      |
-| `Center(child)` / `Align(opts, child)` | alignment wrapper    | `align`                                                         | Column/Row align                       |
-| `SizedBox(opts, child?)`               | fixed size / strut   | `width`, `height`                                               | not built: `Box({ width, height })`    |
+| `Center(child)` / `Align(opts, child)` | alignment wrapper    | `h`, `v` (start/center/end)                                     | `Row` + Spacers                        |
+| `SizedBox(opts, child?)`               | fixed size / strut   | `width`, `height`                                               | `SizedBoxElement` (tight)              |
 
 † **The sizing set**, shared by `Box` · `Column` · `Row` · `Image` and resolved in ONE place
 (`resolveSize`, `layout/box-constraints.ts`):
@@ -148,7 +148,7 @@ clockwise) and resolved against the box by the renderer.
 | `Image(src, opts)`                 | image; an SVG source routes to `Svg` | `fit`, **`radius`**, sizing†                                                                        | `ImageElement`            |
 | `Svg(source, opts)`                | vector drawing from SVG¶             | sizing†, `alt`                                                                                      | `SvgElement`              |
 | `Canvas(opts?, paint)`             | a box you draw into yourself‖        | sizing†, `alt`                                                                                      | `CanvasElement`           |
-| `Divider(opts?)`                   | horizontal rule                      | `color`, `thickness`, `margin`                                                                      | `LineElement`             |
+| `Divider(opts?)`                   | horizontal rule                      | `color`, `thickness`, `margin`                                                                      | `RuleElement`             |
 | `Line(opts)`                       | explicit line                        | `from`, `to`, `color`, `thickness`                                                                  | `LineElement`             |
 
 § **A word that does not fit** - `breakWord` and `hyphenate`, both off by default. See 6c. They are
@@ -210,8 +210,8 @@ Shipping the full model in v1 (foundation work) so we never re-touch alignment.
 ## 6. How the engine is reused (thin sugar)
 
 `Column` → `ContainerElement` · `Row` → new `RowElement` · `Box` → `RectangleElement` + inner
-`Padding` (shrink-wraps already) · `Spacer`/`Expanded` → `ExpandedElement` · `Divider`/`Line` →
-`LineElement` (hides the `xEnd:0` trick) · `Text`/`span` → `TextElement`/`TextSegment` · `Image` →
+`Padding` (shrink-wraps already) · `Spacer`/`Expanded` → `ExpandedElement` · `Divider`/`VerticalDivider` →
+`RuleElement` · `Text`/`span` → `TextElement`/`TextSegment` · `Image` →
 `ImageElement(new CustomLocalImage(src))` · `Page` auto-wraps children in a `Column`.
 
 ---

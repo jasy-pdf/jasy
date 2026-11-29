@@ -53,6 +53,9 @@ const cases: Case[] = [
   ["Box", "BoxOptions", [], []],
   ["Expanded", "ExpandedOptions", [], []],
   ["Divider", "DividerOptions", [], []],
+  ["VerticalDivider", "VerticalDividerOptions", [], []],
+  ["Align", "AlignOptions", [], []],
+  ["SizedBox", "SizedBoxOptions", [], []],
   // The source is the factory's first argument; here it is a prop.
   ["Image", "ImageOptions", ["src"], []],
   ["Svg", "SvgOptions", ["src"], []],
@@ -110,6 +113,7 @@ describe("every engine option is a declared prop, and nothing else is", () => {
       "Spacer",
       "PageBreak",
       "KeepTogether",
+      "Center",
       "TableRow",
       "TableCell",
     ].concat(["ColumnBreak", "Link", "Anchor", "Bookmark", "Rotated", "RotatedBox", "PageBuilder"]);

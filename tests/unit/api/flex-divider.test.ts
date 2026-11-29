@@ -1,10 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { Spacer, Expanded } from "../../../src/lib/api/layout";
-import { Divider } from "../../../src/lib/api/content";
-import { Text } from "../../../src/lib/api/text";
-import { ExpandedElement } from "../../../src/lib/elements/layout/expanded-element";
-import { PaddingElement } from "../../../src/lib/elements/layout/padding-element";
-import { LineElement } from "../../../src/lib/elements/line-element";
+import { Spacer, Expanded, Column } from "../../../src/lib/api/layout.ts";
+import { Divider } from "../../../src/lib/api/content.ts";
+import { Text } from "../../../src/lib/api/text.ts";
+import { Document, Page, renderPdf } from "../../../src/lib/api/structure.ts";
+import { ExpandedElement } from "../../../src/lib/elements/layout/expanded-element.ts";
+import type { Line } from "../../../src/lib/ir/display-list.ts";
+import { drawnNodes } from "../support/drawn.ts";
 
 describe("Spacer", () => {
   it("is a flex ExpandedElement, default flex 1", () => {
@@ -33,20 +34,32 @@ describe("Expanded", () => {
 });
 
 describe("Divider", () => {
-  it("is a LineElement wrapped in padding for vertical room", () => {
-    const d = Divider() as PaddingElement;
-    expect(d).toBeInstanceOf(PaddingElement);
-    const p = d.getProps() as any;
-    expect(p.child).toBeInstanceOf(LineElement);
-    expect(p.margin).toEqual([6, 0, 6, 0]); // default {y:6}
+  const drawn = async (divider: ReturnType<typeof Divider>) => {
+    const nodes = (
+      await drawnNodes(() =>
+        renderPdf(Document([Page({ margin: 40 }, [Column([Text("a"), divider, Text("b")])])])),
+      )
+    )[0]!;
+    const texts = nodes.filter((n) => n.type === "text");
+    return { line: nodes.find((n): n is Line => n.type === "line")!, texts };
+  };
+
+  it("spans the width, centered in 6 above and below", async () => {
+    const { line, texts } = await drawn(Divider());
+    expect(line).toMatchObject({ x1: 40, x2: 555.28, strokeWidth: 1 });
+    expect(line.y1).toBe(line.y2);
+    const gap = (t: { y: number }[]) => t[1]!.y - t[0]!.y;
+    const without = (
+      await drawnNodes(() =>
+        renderPdf(Document([Page({ margin: 40 }, [Column([Text("a"), Text("b")])])])),
+      )
+    )[0]!.filter((n) => n.type === "text");
+    expect(gap(texts) - gap(without)).toBeCloseTo(12, 9); // the margin, the line takes none
   });
 
-  it("maps color / thickness / margin", () => {
-    const d = Divider({ color: "steelblue", thickness: 2, margin: 10 }) as PaddingElement;
-    const line = (d.getProps() as any).child as LineElement;
-    const lp = line.getProps() as any;
-    expect(lp.color.toArray()).toEqual([70, 130, 180]);
-    expect(lp.strokeWidth).toBe(2);
-    expect((d.getProps() as any).margin).toEqual([10, 10, 10, 10]);
+  it("maps color / thickness / margin", async () => {
+    const { line } = await drawn(Divider({ color: "steelblue", thickness: 2, margin: 10 }));
+    expect(line.stroke.toArray()).toEqual([70, 130, 180]);
+    expect(line).toMatchObject({ x1: 50, x2: 545.28, strokeWidth: 2 });
   });
 });

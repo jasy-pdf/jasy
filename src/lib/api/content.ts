@@ -1,5 +1,4 @@
-import { LineElement } from "../elements/line-element.ts";
-import { PaddingElement } from "../elements/layout/padding-element.ts";
+import { RuleElement } from "../elements/rule-element.ts";
 import {
   ImageElement,
   CustomImage,
@@ -38,23 +37,38 @@ const DEFAULT_DIVIDER_COLOR: ColorInput = "lightgray";
 const DEFAULT_DIVIDER_MARGIN: Insets = { y: 6 };
 
 /**
- * A horizontal rule that spans the parent's width. Maps to a `LineElement` (hiding its
- * `xEnd`/`yEnd` mechanics) wrapped in a `PaddingElement` - the line has no height of its
- * own, so the padding gives it vertical room and centers the rule. Use inside a Column.
+ * A horizontal rule that spans the parent's width, centered in its `margin` (the line itself takes no
+ * height). Use inside a Column.
  */
 export function Divider(opts: DividerOptions = {}): PDFElement {
-  const line = new LineElement({
-    x: 0,
-    y: 0,
-    xEnd: 0, // resolved to the parent's width at layout time
-    yEnd: 0, // horizontal: no vertical span
+  return new RuleElement({
     color: toColor(opts.color ?? DEFAULT_DIVIDER_COLOR),
-    strokeWidth: opts.thickness ?? 1,
-  });
-  return new PaddingElement({
+    thickness: opts.thickness ?? 1,
     margin: toEdges(opts.margin ?? DEFAULT_DIVIDER_MARGIN),
-    child: line,
   });
+}
+
+/** A vertical rule (Flutter's `VerticalDivider`): the same options, across instead of down. */
+export interface VerticalDividerOptions {
+  /** Line color (default a light gray). */
+  color?: ColorInput;
+  /** Line thickness in points (default 1). */
+  thickness?: number;
+  /** Space left/right of the rule (default a small horizontal gap). */
+  margin?: Insets;
+}
+
+/**
+ * A vertical rule that runs down the full height of its Row, centered in its `margin` (the line itself
+ * takes no width). Use inside a Row; anywhere else it has no height to span.
+ */
+export function VerticalDivider(opts: VerticalDividerOptions = {}): PDFElement {
+  return new RuleElement({
+    vertical: true,
+    color: toColor(opts.color ?? DEFAULT_DIVIDER_COLOR),
+    thickness: opts.thickness ?? 1,
+    margin: toEdges(opts.margin ?? { x: 6 }),
+  }).withAlignSelf("stretch");
 }
 
 /** Options for `Svg`. The same sizing and bounds as an image; `fit` and `radius` do not apply yet. */

@@ -3,8 +3,10 @@ import { describe, it, expect, vi } from "vitest";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import * as pdf from "@jasy/pdf";
 import {
+  Align,
   Anchor,
   Bookmark,
+  Center,
   Box,
   Canvas,
   Checkbox,
@@ -35,6 +37,7 @@ import {
   RotatedBox,
   Row,
   SignatureField,
+  SizedBox,
   Spacer,
   Span,
   SplitView,
@@ -46,6 +49,7 @@ import {
   TableRow,
   Text,
   TextField,
+  VerticalDivider,
   renderToPdf,
   renderToPdfString,
   toDocumentDescriptor,
@@ -132,6 +136,39 @@ describe("JSX draws what the TypeScript API draws", () => {
             <Text>a</Text>
             <Text>b</Text>
           </Column>
+        </>,
+      ),
+    );
+  });
+
+  it("Align, Center, SizedBox, VerticalDivider", async () => {
+    await same(
+      tsDoc([
+        pdf.Align({ h: "end" }, pdf.Text("right")),
+        pdf.Row([pdf.Text("a"), pdf.VerticalDivider({ color: "#ccc" }), pdf.Text("b")]),
+        pdf.SizedBox({ height: 12 }),
+        pdf.Box({ height: 80 }, [pdf.Center(pdf.Text("middle"))]),
+        pdf.SizedBox({ width: 60, height: 20 }, pdf.Box({ bg: "#abc" }, [])),
+      ]),
+      jsxDoc(
+        <>
+          <Align h="end">
+            <Text>right</Text>
+          </Align>
+          <Row>
+            <Text>a</Text>
+            <VerticalDivider color="#ccc" />
+            <Text>b</Text>
+          </Row>
+          <SizedBox height={12} />
+          <Box height={80}>
+            <Center>
+              <Text>middle</Text>
+            </Center>
+          </Box>
+          <SizedBox width={60} height={20}>
+            <Box bg="#abc" />
+          </SizedBox>
         </>,
       ),
     );

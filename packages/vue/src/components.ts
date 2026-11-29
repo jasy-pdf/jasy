@@ -185,6 +185,7 @@ const canvasProps = {
   alt: String,
 };
 const dividerProps = { color: colorProp, thickness: Number, margin: insetsProp };
+const anchorProp = String as PropType<"start" | "center" | "end">;
 const pageProps = {
   size: [String, Object] as PropType<PageSizeInput>,
   orientation: String as PropType<"portrait" | "landscape">,
@@ -207,8 +208,8 @@ const positionedProps = {
   right: Number,
   bottom: Number,
   left: Number,
-  h: String as PropType<"start" | "center" | "end">,
-  v: String as PropType<"start" | "center" | "end">,
+  h: anchorProp,
+  v: anchorProp,
   x: Number,
   y: Number,
   /** Paint order within its frame: negative under the flow content, positive over it. */
@@ -314,6 +315,32 @@ export const Divider = defineComponent({
   inheritAttrs: false,
   props: dividerProps,
   setup: fwd("divider"),
+});
+export const VerticalDivider = defineComponent({
+  name: "JasyVerticalDivider",
+  inheritAttrs: false,
+  props: dividerProps,
+  setup: fwd("vertical-divider"),
+});
+// Places its one child: `h` along the line, `v` down the space left (then it takes that space).
+export const Align = defineComponent({
+  name: "JasyAlign",
+  inheritAttrs: false,
+  props: { h: anchorProp, v: anchorProp },
+  setup: fwd("align"),
+});
+// Centers its one child in the space left in its parent.
+export const Center = defineComponent({
+  name: "JasyCenter",
+  inheritAttrs: false,
+  setup: fwd("center"),
+});
+// A fixed size that draws nothing: sizes its child, or holds the space empty.
+export const SizedBox = defineComponent({
+  name: "JasySizedBox",
+  inheritAttrs: false,
+  props: { width: sizeProp, height: sizeProp },
+  setup: fwd("sized-box"),
 });
 export const Image = defineComponent({
   name: "JasyImage",
