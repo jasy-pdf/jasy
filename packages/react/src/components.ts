@@ -5,6 +5,7 @@ import type {
   CanvasPaint,
   CheckboxOptions,
   ChoiceOptionInput,
+  AlignOptions,
   DividerOptions,
   DocumentOptions,
   DropdownOptions,
@@ -24,6 +25,7 @@ import type {
   RadioChoice,
   RadioGroupOptions,
   RegionOptions,
+  SizedBoxOptions,
   SignatureFieldOptions,
   SplitViewOptions,
   StackOptions,
@@ -34,6 +36,7 @@ import type {
   TextFieldOptions,
   TextOptions,
   TextStyle,
+  VerticalDividerOptions,
 } from "@jasy/pdf";
 import { childDescriptors, flushNow, RenderSinkContext, type JNode } from "./renderer.js";
 
@@ -62,6 +65,9 @@ export type PaddingProps = WithChildren & { insets?: Insets };
 export type ExpandedProps = ExpandedOptions & WithChildren;
 export type SpacerProps = { flex?: number };
 export type DividerProps = DividerOptions;
+export type VerticalDividerProps = VerticalDividerOptions;
+export type AlignProps = AlignOptions & WithChildren;
+export type SizedBoxProps = SizedBoxOptions & WithChildren;
 export type ImageProps = ImageOptions & { src: ImageSource };
 export type SvgProps = SvgOptions & { src: SvgSource };
 export type CanvasProps = CanvasOptions & { paint: CanvasPaint };
@@ -148,6 +154,13 @@ export const PageBreak = host<object>("page-break", "PageBreak");
 /** Keeps its children on one page (CSS `break-inside: avoid`); also a `keepTogether` prop on stacks. */
 export const KeepTogether = host<WithChildren>("keep-together", "KeepTogether");
 export const Divider = host<DividerProps>("divider", "Divider");
+export const VerticalDivider = host<VerticalDividerProps>("vertical-divider", "VerticalDivider");
+/** Places its one child: `h` along the line, `v` down the space left (then it takes that space). */
+export const Align = host<AlignProps>("align", "Align");
+/** Centers its one child in the space left in its parent. */
+export const Center = host<WithChildren>("center", "Center");
+/** A fixed size that draws nothing: sizes its child, or holds the space empty. */
+export const SizedBox = host<SizedBoxProps>("sized-box", "SizedBox");
 export const Image = host<ImageProps>("image", "Image");
 export const Svg = host<SvgProps>("svg", "Svg");
 export const Canvas = host<CanvasProps>("canvas", "Canvas");

@@ -48,6 +48,29 @@ export function Divider(opts: DividerOptions = {}): PDFElement {
   });
 }
 
+/** A vertical rule (Flutter's `VerticalDivider`): the same options, across instead of down. */
+export interface VerticalDividerOptions {
+  /** Line color (default a light gray). */
+  color?: ColorInput;
+  /** Line thickness in points (default 1). */
+  thickness?: number;
+  /** Space left/right of the rule (default a small horizontal gap). */
+  margin?: Insets;
+}
+
+/**
+ * A vertical rule that runs down the full height of its Row, centered in its `margin` (the line itself
+ * takes no width). Use inside a Row; anywhere else it has no height to span.
+ */
+export function VerticalDivider(opts: VerticalDividerOptions = {}): PDFElement {
+  return new RuleElement({
+    vertical: true,
+    color: toColor(opts.color ?? DEFAULT_DIVIDER_COLOR),
+    thickness: opts.thickness ?? 1,
+    margin: toEdges(opts.margin ?? { x: 6 }),
+  }).withAlignSelf("stretch");
+}
+
 /** Options for `Svg`. The same sizing and bounds as an image; `fit` and `radius` do not apply yet. */
 export interface SvgOptions extends BoundsInput {
   width?: SizeInput;

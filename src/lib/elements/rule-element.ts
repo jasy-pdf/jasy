@@ -4,6 +4,8 @@ import { resolveEdges, type EdgeSpecs } from "../layout/insets.ts";
 import { LayoutContext, SizedPDFElement } from "./pdf-element.ts";
 
 interface RuleElementParams {
+  /** Run down the height instead of across the width. */
+  vertical?: boolean;
   color: Color;
   thickness: number;
   /** Space around the line, `[top, right, bottom, left]`; a percentage resolves against the width. */
@@ -19,17 +21,21 @@ interface Run {
 }
 
 /**
- * A divider line inside its margin, spanning the width it is offered. The line takes no room of its
- * own: its stroke is centered on where it runs, so the margin is the rule's whole extent across it.
+ * A divider line inside its margin. Horizontal it spans the width it is offered; vertical it spans the
+ * height it is offered - a Row stretches it to the row, and measured on its own it is 0, so it never
+ * makes the row taller. The line takes no room of its own: its stroke is centered on where it
+ * runs, so the margin is the rule's whole extent across the line.
  */
 export class RuleElement extends SizedPDFElement {
+  private readonly vertical: boolean;
   private readonly color: Color;
   private readonly thickness: number;
   private readonly margin: EdgeSpecs;
   private run: Run = { x1: 0, y1: 0, x2: 0, y2: 0 };
 
-  constructor({ color, thickness, margin }: RuleElementParams) {
+  constructor({ vertical = false, color, thickness, margin }: RuleElementParams) {
     super({ x: 0, y: 0 });
+    this.vertical = vertical;
     this.color = color;
     this.thickness = thickness;
     this.margin = margin;
@@ -51,6 +57,15 @@ export class RuleElement extends SizedPDFElement {
 
   /** The one sizing path, for measuring and laying out alike. */
   private geometry(constraints: BoxConstraints): { size: Size; run: Run } {
+    if (this.vertical) {
+      const base = constraints.hasBoundedWidth ? constraints.maxWidth : 0;
+      const [top, right, bottom, left] = resolveEdges(this.margin, base);
+      const height = constraints.hasBoundedHeight ? constraints.maxHeight : 0;
+      return {
+        size: { width: left + right, height },
+        run: { x1: left, y1: top, x2: left, y2: Math.max(top, height - bottom) },
+      };
+    }
     if (!constraints.hasBoundedWidth) {
       throw new Error(
         "A Divider must be placed inside a parent that defines its width (a Column, a Box)",

@@ -12,6 +12,10 @@ import {
   Region,
   Flow,
   Expanded,
+  Align,
+  Center,
+  SizedBox,
+  VerticalDivider,
   renderToPdf,
 } from "../src/index.ts";
 
@@ -36,6 +40,33 @@ async function same(ts: pdf.PDFElement[], vueContent: () => any) {
 }
 
 describe("layout props match the engine", () => {
+  it("Align, Center, SizedBox, VerticalDivider", async () => {
+    await same(
+      [
+        pdf.Align({ h: "end" }, pdf.Text("right")),
+        pdf.Row([pdf.Text("a"), pdf.VerticalDivider({ color: "#ccc" }), pdf.Text("b")]),
+        pdf.SizedBox({ height: 12 }),
+        pdf.Box({ height: 80 }, [pdf.Center(pdf.Text("middle"))]),
+        pdf.SizedBox({ width: 60, height: 20 }, pdf.Box({ bg: "#abc" }, [])),
+        pdf.Box({ height: 40 }, [pdf.Align({ h: "center", v: "end" }, pdf.Text("low"))]),
+      ],
+      () => [
+        h(Align, { h: "end" }, () => h(Text, null, () => "right")),
+        h(Row, null, () => [
+          h(Text, null, () => "a"),
+          h(VerticalDivider, { color: "#ccc" }),
+          h(Text, null, () => "b"),
+        ]),
+        h(SizedBox, { height: 12 }),
+        h(Box, { height: 80 }, () => h(Center, null, () => h(Text, null, () => "middle"))),
+        h(SizedBox, { width: 60, height: 20 }, () => h(Box, { bg: "#abc" })),
+        h(Box, { height: 40 }, () =>
+          h(Align, { h: "center", v: "end" }, () => h(Text, null, () => "low")),
+        ),
+      ],
+    );
+  });
+
   it("wrap, % widths, reverse, alignSelf, order, min/max, aspect ratio", async () => {
     await same(
       [

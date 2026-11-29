@@ -13,13 +13,16 @@ import {
   keepTogether,
   Expanded,
   Positioned,
+  Align,
+  Center,
+  SizedBox,
   Link,
   Anchor,
   Bookmark,
   Rotated,
   RotatedBox,
 } from "./layout.ts";
-import { Canvas, Divider, Image, Svg } from "./content.ts";
+import { Canvas, Divider, Image, Svg, VerticalDivider } from "./content.ts";
 import { Page, Document, DefaultTextStyle } from "./structure.ts";
 import {
   PageBuilder,
@@ -151,6 +154,11 @@ const REGISTRY: Record<string, ElementFactory> = {
   "page-break": () => PageBreak(),
   "keep-together": (_props, children) => keepTogether(elementChildren(children)),
   divider: (props) => Divider(props),
+  "vertical-divider": (props) => VerticalDivider(props),
+  align: (props, children) => Align(props, wrappedChild(children)),
+  center: (_props, children) => Center(wrappedChild(children)),
+  "sized-box": (props, children) =>
+    SizedBox(props, children.length > 0 ? wrappedChild(children) : undefined),
   image: (props) => Image(props.src, props),
   // `src` is markup, a path or bytes - the same three the factory takes.
   svg: (props) => Svg(props.src, props),

@@ -5,7 +5,11 @@ import { ExpandedElement } from "../elements/layout/expanded-element.ts";
 import { PaddingElement } from "../elements/layout/padding-element.ts";
 import { PageBreakElement } from "../elements/layout/page-break-element.ts";
 import { KeepTogetherElement } from "../elements/layout/keep-together-element.ts";
-import { PositionedElement, PositionedInsets } from "../elements/layout/positioned-element.ts";
+import {
+  PositionedElement,
+  PositionedInsets,
+  type PositionAnchor,
+} from "../elements/layout/positioned-element.ts";
 import { LinkElement } from "../elements/layout/link-element.ts";
 import { BookmarkElement } from "../elements/layout/bookmark-element.ts";
 import { AnchorElement } from "../elements/layout/anchor-element.ts";
@@ -351,6 +355,56 @@ export function RotatedBox(opts: { turns: number }, child: PDFElement): RotatedB
  */
 export function Spacer(flex: number = 1): ExpandedElement {
   return new ExpandedElement({ flex, child: Column([]) });
+}
+
+/** Where `Align` puts its child, per axis - the anchors `Positioned` takes. An axis left out is left
+ *  alone. */
+export interface AlignOptions {
+  /** Along the line: the child is as wide as its content and sits at the start, center or end. */
+  h?: PositionAnchor;
+  /** Down the free space: the Align TAKES the space left in its parent (a sized Box, a page, a
+   *  stretched cell) and puts the child at its start, center or end. Without `v` it takes none. */
+  v?: PositionAnchor;
+}
+
+/**
+ * Places one child: `Align({ h: "end" }, Text("Page 1"))` right-aligns a line, `Align({ v: "end" }, x)`
+ * pushes `x` to the bottom of the space left. Built from a `Row` (`h`) and Spacers (`v`), so it breaks
+ * across pages like them.
+ */
+export function Align(opts: AlignOptions, child: PDFElement): PDFElement {
+  const line = opts.h ? Row({ justify: opts.h }, [child]) : child;
+  if (!opts.v) return line;
+  return Column([
+    ...(opts.v === "start" ? [] : [Spacer()]),
+    line,
+    ...(opts.v === "end" ? [] : [Spacer()]),
+  ]);
+}
+
+/**
+ * Centers one child in the space left in its parent, on both axes - the middle of a sized Box, of a
+ * page, of a table cell. In a Column between siblings it takes the space they leave, as a Spacer
+ * would; to center a line without that, use `Align({ h: "center" }, child)`.
+ */
+export function Center(child: PDFElement): PDFElement {
+  return Align({ h: "center", v: "center" }, child);
+}
+
+/** The size of a `SizedBox`: points or a percentage, as a Box takes them. */
+export interface SizedBoxOptions {
+  width?: SizeInput;
+  height?: SizeInput;
+}
+
+/**
+ * A box of a fixed size that draws nothing: around a child it makes the child that size (Flutter's
+ * `SizedBox`), empty it holds space - `SizedBox({ height: 24 })` is a gap of 24 in a Column.
+ */
+export function SizedBox(opts: SizedBoxOptions, child?: PDFElement): PDFElement {
+  // A Box hands its children an open height; an Expanded takes the Box's own - when it has one.
+  const content = child ? [opts.height !== undefined ? Expanded(child) : child] : [];
+  return Box({ width: opts.width, height: opts.height }, content);
 }
 
 /**
