@@ -405,7 +405,8 @@ export interface LayoutSpace {
  * built again only when that width changes, and splits across pages as what it built does.
  *
  * It is told the width, not a height: down a document the height is open - a Column and a Box hand
- * their children no height - so it would be `Infinity` nearly always.
+ * their children no height - so it would be `Infinity` nearly always. An image from a URL built here
+ * needs a width and a height: images are fetched before layout, and this content does not exist yet.
  */
 export function LayoutBuilder(build: (space: LayoutSpace) => PDFElement): PDFElement {
   return new DeferredElement((_ctx, width) => build({ width }));

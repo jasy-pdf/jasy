@@ -18,8 +18,8 @@ export function collectImageElements(root: PDFElement): (ImageElement | SvgEleme
     else if (hasChildProp(props)) visit(props.child);
     // Wrappers that hold a subtree outside `children`/`child`: a Page's header/footer, a
     // RepeatingHeaderElement's `body` (a Table with a header wraps its rows there), and the `sources` a
-    // DeferredElement builds from. What a PageBuilder builds does not exist yet; an image there that
-    // cannot tell its size without waiting is reported by its layout (`image-unsized`).
+    // DeferredElement builds from. What a PageBuilder or a LayoutBuilder builds does not exist yet; an
+    // image there that cannot tell its size without waiting is reported by its layout (`image-unsized`).
     const w = props as { header?: unknown; footer?: unknown; body?: unknown; sources?: unknown };
     if (w.header instanceof PDFElement) visit(w.header);
     if (w.footer instanceof PDFElement) visit(w.footer);

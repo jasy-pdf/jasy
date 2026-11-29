@@ -6,6 +6,7 @@ import { Jimp } from "jimp";
 import {
   Document,
   Image,
+  LayoutBuilder,
   Page,
   PageBuilder,
   Table,
@@ -17,7 +18,7 @@ import { drawnNodes } from "../support/drawn.ts";
 
 // An image that gives one side takes the other from its own ratio - also when it is first built during
 // layout: in a PageBuilder, in a table with `auto` columns. Bytes and a local file are read when layout
-// asks; a URL is fetched before layout, so one that only a PageBuilder creates is reported instead.
+// asks; a URL is fetched before layout, so one that only a PageBuilder or a LayoutBuilder creates is reported instead.
 
 const png = async (w: number, h: number) =>
   new Uint8Array(await new Jimp({ width: w, height: h, color: 0x1450aaff }).getBuffer("image/png"));
@@ -102,6 +103,21 @@ describe("an image whose size cannot be known at layout", () => {
     const unsized = seen.filter((d) => d.code === "image-unsized");
     expect(unsized).toHaveLength(1);
     expect(unsized[0]!.message).toMatch(/width and a height/);
+  });
+
+  it("the same for a URL first built in a LayoutBuilder, and the message names it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ok(await png(40, 20))),
+    );
+    const seen: Diagnostic[] = [];
+    await drawnImage(
+      LayoutBuilder(() => Image("https://x.example/wide.png", { width: 100 })),
+      seen,
+    );
+    const unsized = seen.filter((d) => d.code === "image-unsized");
+    expect(unsized).toHaveLength(1);
+    expect(unsized[0]!.message).toMatch(/LayoutBuilder/);
   });
 
   it("is not reported when both sides are given", async () => {
