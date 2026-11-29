@@ -9,6 +9,8 @@ import { PageSize, pageFormats } from "../constants/page-sizes.ts";
 import { resolveEdges } from "../layout/insets.ts";
 import { Orientation, PDFConfig } from "../common/pdf-config.ts";
 import { PDFDocument } from "../renderer/pdf-document-class.ts";
+import { layoutContext, prepareLayout } from "../renderer/pdf-renderer.ts";
+import { BoxConstraints } from "../layout/box-constraints.ts";
 import { FontStyle } from "../common/font-style.ts";
 import { getArrayBuffer } from "../utils/utf8-to-windows1252-encoder.ts";
 import { createSecurityHandler, type EncryptOptions } from "../crypto/security-handler.ts";
@@ -343,8 +345,12 @@ function isFontBytes(v: FontBytes | FontFamily): v is FontBytes {
   return v instanceof Uint8Array;
 }
 
-/** Renders a `Document(...)` tree to the raw PDF string. */
-export async function renderPdf(doc: PDFDocumentElement, options?: RenderOptions): Promise<string> {
+/**
+ * The engine document `renderPdf` renders, set up from the document and the options: config, fonts,
+ * kerning, emoji, encryption, attachments. `measure` sets up from it too, so a size measured is the size
+ * drawn. Async only for what must be: unwrapping WOFF2 and deriving an encryption key.
+ */
+async function documentFor(doc: PDFDocumentElement, options?: RenderOptions) {
   const meta = docMeta.get(doc);
   const config: PDFConfig = {
     ...(meta ? { metaData: { title: meta.title, author: meta.author, keywords: [] } } : {}),
@@ -372,7 +378,7 @@ export async function renderPdf(doc: PDFDocumentElement, options?: RenderOptions
   // Captured so the caller can be told what had to be dropped: `render()` is static and builds its own
   // instance, so this is the only place the object manager surfaces.
   let manager: PDFObjectManager | undefined;
-  const Anon = class extends PDFDocument {
+  const Engine = class extends PDFDocument {
     constructor() {
       super(config);
       const om = this.objectManager;
@@ -427,10 +433,53 @@ export async function renderPdf(doc: PDFDocumentElement, options?: RenderOptions
       return doc;
     }
   };
-  const pdf = await Anon.render();
-  const missing = manager?.getMissingGlyphs() ?? [];
+  return { Engine, manager: () => manager };
+}
+
+/** Renders a `Document(...)` tree to the raw PDF string. */
+export async function renderPdf(doc: PDFDocumentElement, options?: RenderOptions): Promise<string> {
+  const { Engine, manager } = await documentFor(doc, options);
+  const pdf = await Engine.render();
+  const missing = manager()?.getMissingGlyphs() ?? [];
   if (missing.length > 0) options?.onMissingGlyphs?.(missing.map((cp) => String.fromCodePoint(cp)));
   return pdf;
+}
+
+/** What `measure` offers the element, and where its fonts and text defaults come from. */
+export interface MeasureOptions {
+  /** The width offered, in points. Left out, the element takes its natural width - a text one line. */
+  width?: number;
+  /** The height offered, in points. Left out, it is unbounded. */
+  height?: number;
+  /** Measure as part of this document: its fonts (`addFont`), emoji source and text defaults. */
+  document?: PDFDocumentElement;
+  /** Fonts as `renderPdf` takes them, added to the document's. */
+  fonts?: RenderOptions["fonts"];
+  /** As in `renderPdf`: on by default. */
+  kerning?: boolean;
+}
+
+/**
+ * How big `element` is in the space offered, without rendering anything - the size a parent offering
+ * that space would give it: `await measure(Text(note, { size: 11 }), { width: 300 })`. It measures with
+ * the same setup a render uses, so the size is the size drawn, and the element stays free to be placed.
+ */
+export async function measure(
+  element: PDFElement,
+  options: MeasureOptions = {},
+): Promise<{ width: number; height: number }> {
+  const doc = options.document ?? Document([]);
+  const { Engine, manager } = await documentFor(doc, {
+    fonts: options.fonts,
+    kerning: options.kerning,
+  });
+  new Engine(); // sets the object manager up: fonts, kerning, emoji
+  await prepareLayout(element);
+  const { width, height } = element.measure(
+    BoxConstraints.loose(options.width ?? Infinity, options.height ?? Infinity),
+    layoutContext(doc, manager()!),
+  );
+  return { width, height };
 }
 
 /** Renders a `Document(...)` tree to PDF bytes (e.g. for a download / save dialog). */

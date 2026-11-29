@@ -50,6 +50,7 @@ import {
   Text,
   TextField,
   VerticalDivider,
+  measure,
   renderToPdf,
   renderToPdfString,
   toDocumentDescriptor,
@@ -656,5 +657,27 @@ describe("<PageBuilder>{(info) => ...}</PageBuilder>", () => {
         </Flow>,
       ),
     );
+  });
+});
+
+describe("measure", () => {
+  const LONG = "A note long enough to wrap onto several lines when it is offered a narrow width.";
+
+  it("measures an element as the engine measures the same one", async () => {
+    const engine = pdf.Box({ padding: 8, bg: "#eee" }, [pdf.Text(LONG, { size: 11 })]);
+    expect(
+      await measure(
+        <Box padding={8} bg="#eee">
+          <Text size={11}>{LONG}</Text>
+        </Box>,
+        { width: 200 },
+      ),
+    ).toEqual(await pdf.measure(engine, { width: 200 }));
+  });
+
+  it("inside the <Document> props it is given: its text defaults count", async () => {
+    const plain = await measure(<Text>Total</Text>);
+    const big = await measure(<Text>Total</Text>, { document: { size: 24 } });
+    expect(big.height / plain.height).toBeCloseTo(2, 5);
   });
 });

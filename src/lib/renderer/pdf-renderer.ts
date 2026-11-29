@@ -68,7 +68,7 @@ import { RotatedBoxElement } from "../elements/layout/rotated-box-element.ts";
 import { RotatedRenderer } from "./rotated-renderer.ts";
 import { collectImageElements } from "../layout/collect-images.ts";
 import { preloadStandardFonts } from "../utils/afm-parser.ts";
-import { LayoutContext } from "../elements/pdf-element.ts";
+import type { LayoutContext, PDFElement } from "../elements/pdf-element.ts";
 import { DEFAULT_TEXT_STYLE, mergeTextStyle } from "../text/text-style.ts";
 
 export class PDFRenderer {
@@ -76,8 +76,6 @@ export class PDFRenderer {
     document: PDFDocumentElement,
     objectManager: PDFObjectManager,
   ): Promise<string> {
-    // Layout measures synchronously, so the standard font metrics are loaded before it starts.
-    await preloadStandardFonts();
     // Register all Renderer
     RendererRegistry.register(TextElement, TextRenderer.render);
     RendererRegistry.register(ContainerElement, ContainerRenderer.render);
@@ -117,19 +115,12 @@ export class PDFRenderer {
 
     let pdfContent = "";
 
-    // The layout context, threaded explicitly. The seed page config is the document default; each
-    // PageElement overrides it for its own subtree.
+    await prepareLayout(document);
     const ctx: LayoutContext = {
-      metrics: objectManager,
-      pageConfig: objectManager.getPDFConfig(),
-      textStyle: mergeTextStyle(DEFAULT_TEXT_STYLE, document.getDefaultTextStyle()),
+      ...layoutContext(document, objectManager),
       onOverflow: objectManager.getOverflowPolicy(),
       diagnostics: objectManager.diagnostics,
     };
-    // Pre-layout: resolve every image's intrinsic pixel size (async), so the synchronous layout can
-    // give a width-only image a proportional height. init() is idempotent, so the renderer reuses it.
-    const images = collectImageElements(document);
-    if (images.length > 0) await Promise.all(images.map((img) => img.resolveIntrinsicSize()));
 
     // Paginate, then lay out and render page by page (the driver does both; nothing is laid out before).
     await PDFDocumentRenderer.render(document, objectManager, ctx);
@@ -218,4 +209,31 @@ export class PDFRenderer {
 
     return pdfContent;
   }
+}
+
+/**
+ * What layout needs loaded before it starts, since it runs synchronously: the standard font metrics,
+ * and every image's intrinsic pixel size (so a width-only image gets a proportional height).
+ * `resolveIntrinsicSize` is idempotent, so the renderer reuses what was resolved.
+ */
+export async function prepareLayout(root: PDFElement): Promise<void> {
+  await preloadStandardFonts();
+  const images = collectImageElements(root);
+  if (images.length > 0) await Promise.all(images.map((img) => img.resolveIntrinsicSize()));
+}
+
+/**
+ * The context a document is laid out in: its metrics, the default page config (each `PageElement`
+ * overrides it for its own subtree) and the text style its elements inherit. Rendering and `measure`
+ * both start from it, so a size measured is the size drawn.
+ */
+export function layoutContext(
+  document: PDFDocumentElement,
+  objectManager: PDFObjectManager,
+): LayoutContext {
+  return {
+    metrics: objectManager,
+    pageConfig: objectManager.getPDFConfig(),
+    textStyle: mergeTextStyle(DEFAULT_TEXT_STYLE, document.getDefaultTextStyle()),
+  };
 }

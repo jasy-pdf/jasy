@@ -23,7 +23,7 @@ import {
   RotatedBox,
 } from "./layout.ts";
 import { Canvas, Divider, Image, Svg, VerticalDivider } from "./content.ts";
-import { Page, Document, DefaultTextStyle } from "./structure.ts";
+import { Page, Document, DefaultTextStyle, measure, type MeasureOptions } from "./structure.ts";
 import {
   PageBuilder,
   PageCount,
@@ -121,6 +121,13 @@ function wrappedChild(children: DescriptorChild[]): PDFElement {
   return els.length === 1 ? els[0] : Column(els);
 }
 
+/** A page's content without its `#header` / `#footer` markers, in order. */
+function pageBody(children: DescriptorChild[]): DescriptorChild[] {
+  return children.filter(
+    (c) => typeof c === "string" || (c.type !== "page-header" && c.type !== "page-footer"),
+  );
+}
+
 const REGISTRY: Record<string, ElementFactory> = {
   document: (props, children) => {
     const doc = Document(props, elementChildren(children) as PageElement[]);
@@ -137,9 +144,7 @@ const REGISTRY: Record<string, ElementFactory> = {
       const m = children.find((c): c is Descriptor => typeof c !== "string" && c.type === type);
       return m ? slotElement(m) : undefined;
     };
-    const body = children.filter(
-      (c) => typeof c === "string" || (c.type !== "page-header" && c.type !== "page-footer"),
-    );
+    const body = pageBody(children);
     return Page(
       { ...props, header: slot("page-header"), footer: slot("page-footer") },
       elementChildren(body),
@@ -274,4 +279,24 @@ export function build(node: DescriptorChild): PDFElement {
 export function buildDocument(root: Descriptor): PDFDocumentElement {
   if (root.type !== "document") throw new Error(`Expected a "document" root, got "${root.type}"`);
   return build(root) as PDFDocumentElement;
+}
+
+/**
+ * A binding's `measure`: the size of what the first page of a document descriptor holds, measured as
+ * part of that document - its fonts and text defaults. One child is measured on its own; several as
+ * the page stacks them, in its column with its `gap`, `justify` and `align`.
+ */
+export function measurePageBody(
+  root: Descriptor,
+  options: Omit<MeasureOptions, "document"> = {},
+): Promise<{ width: number; height: number }> {
+  const page = root.children?.find(
+    (c): c is Descriptor => typeof c !== "string" && c.type === "page",
+  );
+  const body = pageBody(page?.children ?? []);
+  if (body.length === 0) throw new Error("measure needs something to measure");
+  const { gap, justify, align } = page!.props ?? {};
+  const element =
+    body.length === 1 ? build(body[0]!) : Column({ gap, justify, align }, elementChildren(body));
+  return measure(element, { ...options, document: buildDocument(root) });
 }

@@ -1,14 +1,19 @@
 // @jasy/react - author PDFs as React components. Isomorphic: renders in the browser and in Node.
 // `renderToPdf` goes all the way to PDF bytes; `toDocumentDescriptor` stops at the engine's descriptor.
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import {
   buildDocument,
+  measurePageBody,
   renderPdf,
   renderToBytes,
   type Descriptor,
+  type DocumentOptions,
+  type FontSource,
+  type MeasureOptions,
   type PDFDocumentElement,
   type RenderOptions,
 } from "@jasy/pdf";
+import { Document, Page } from "./components.js";
 import { mountDocument } from "./renderer.js";
 
 export * from "./components.js";
@@ -48,4 +53,29 @@ export function toDocumentDescriptor(element: ReactNode): Descriptor {
   const { descriptor, unmount } = mountDocument(element);
   unmount();
   return descriptor;
+}
+
+/** What `measure` offers the element; `document` is the `<Document>` props it is measured in. */
+export type ReactMeasureOptions = Omit<MeasureOptions, "document"> & {
+  document?: DocumentOptions & { fonts?: Record<string, FontSource> };
+};
+
+/**
+ * The size an element takes in the space offered, without rendering anything:
+ * `await measure(<Card item={item} />, { width: 300 })`. Measured inside a `<Document>` with
+ * `options.document` as its props - its fonts and text defaults - so the size is the size drawn.
+ */
+export async function measure(
+  element: ReactNode,
+  options: ReactMeasureOptions = {},
+): Promise<{ width: number; height: number }> {
+  const { document, ...offered } = options;
+  const { descriptor, unmount } = mountDocument(
+    createElement(Document, document ?? {}, createElement(Page, null, element)),
+  );
+  try {
+    return await measurePageBody(descriptor, offered);
+  } finally {
+    unmount();
+  }
 }

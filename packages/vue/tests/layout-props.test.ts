@@ -16,6 +16,7 @@ import {
   Center,
   SizedBox,
   VerticalDivider,
+  measure,
   renderToPdf,
 } from "../src/index.ts";
 
@@ -118,5 +119,30 @@ describe("layout props match the engine", () => {
         }),
       ],
     );
+  });
+});
+
+describe("measure", () => {
+  const LONG = "A note long enough to wrap onto several lines when it is offered a narrow width.";
+
+  it("measures a node as the engine measures the same element", async () => {
+    const node = h(Box, { padding: 8, bg: "#eee" }, () => h(Text, { size: 11 }, () => LONG));
+    const engine = pdf.Box({ padding: 8, bg: "#eee" }, [pdf.Text(LONG, { size: 11 })]);
+    expect(await measure(node, { width: 200 })).toEqual(await pdf.measure(engine, { width: 200 }));
+  });
+
+  it("inside the <Document> props it is given: its text defaults count", async () => {
+    const plain = await measure(h(Text, null, () => "Total"));
+    const big = await measure(
+      h(Text, null, () => "Total"),
+      { document: { size: 24 } },
+    );
+    expect(big.height / plain.height).toBeCloseTo(2, 5);
+  });
+
+  it("several nodes measure as the page stacks them", async () => {
+    const one = await measure(h(Text, null, () => "a"));
+    const two = await measure([h(Text, null, () => "a"), h(Text, null, () => "b")]);
+    expect(two.height).toBeCloseTo(one.height * 2, 9);
   });
 });
