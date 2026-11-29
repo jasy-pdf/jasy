@@ -103,7 +103,7 @@ _between_ children of a Column/Row).
 | `Spacer(flex?)`                        | flexible gap         | `flex`                                                          | `ExpandedElement` (empty child)        |
 | `Expanded(opts, child)`                | child fills leftover | `flex`                                                          | `ExpandedElement`                      |
 | `Center(child)` / `Align(opts, child)` | alignment wrapper    | `h`, `v` (start/center/end)                                     | `Row` + Spacers                        |
-| `SizedBox(opts, child?)`               | fixed size / strut   | `width`, `height`                                               | `Box` (+ `Expanded` child)             |
+| `SizedBox(opts, child?)`               | fixed size / strut   | `width`, `height`                                               | `SizedBoxElement` (tight)              |
 
 † **The sizing set**, shared by `Box` · `Column` · `Row` · `Image` and resolved in ONE place
 (`resolveSize`, `layout/box-constraints.ts`):
