@@ -399,11 +399,16 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
       this.height = height;
     }
 
-    // The box is sized now: place its out-of-flow `Positioned` descendants, relative to its own
-    // top-left. Each is drawn at its own place in the tree (tree order).
+    // The box is sized now: place its out-of-flow `Positioned` descendants inside the border, where
+    // its flow content starts too (Flutter's Container, CSS's padding box). Each is drawn at its own
+    // place in the tree (tree order).
     if (frame) {
-      const box = { width: width ?? 0, height: height ?? 0 };
-      for (const p of positionedIn(this.children)) p.placeIn(box, childCtx);
+      const b = this.borderWidth;
+      const inside = {
+        width: Math.max(0, (width ?? 0) - 2 * b),
+        height: Math.max(0, (height ?? 0) - 2 * b),
+      };
+      for (const p of positionedIn(this.children)) p.placeIn(inside, childCtx, { x: b, y: b });
     }
 
     // Border-box model: width/height ARE the outer box (the rect we draw); the content

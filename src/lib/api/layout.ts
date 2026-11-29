@@ -175,7 +175,7 @@ export interface BoxOptions extends BoundsInput {
   /** Corner radius in points. */
   radius?: RadiusInput;
   /** Make this box a positioning frame: `Positioned` children placed inside it resolve their
-   *  offsets against this box (CSS `position: relative`). */
+   *  offsets against the inside of its border (CSS `position: relative`). */
   relative?: boolean;
   /** `"hidden"` crops children inside the border (rounded corners included); `"visible"` (default) lets a
    *  `Positioned` child spill over the edge. */
