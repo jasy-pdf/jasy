@@ -129,15 +129,24 @@ export class ContainerElement extends SizedPDFElement implements Fragmentable {
     return childrenForceBreak(this.children);
   }
 
+  /**
+   * Where its children are packed in a region `width` wide. The width the column is drawn at: its own
+   * rules (fixed, %, min/max) resolved against the region, the same sizing path as `measure`.
+   */
+  private inside(width: number, ctx: LayoutContext): { width: number; ctx: LayoutContext } {
+    return {
+      width: this.measure(BoxConstraints.loose(width, Infinity), ctx).width,
+      ctx: withPaddingBase(ctx, undefined),
+    };
+  }
+
   fragment(maxHeight: number, width: number, ctx: LayoutContext): FragmentResult {
-    // Pack at the width the column is drawn at: its own rules (fixed, %, min/max) resolved against the
-    // region, the same sizing path as `measure`. A narrower column has taller children.
-    const ownWidth = this.measure(BoxConstraints.loose(width, Infinity), ctx).width;
+    const inside = this.inside(width, ctx);
     const { fitted, remainder, forceBreak } = packChildren(
       this.children,
       maxHeight,
-      ownWidth,
-      withPaddingBase(ctx, undefined),
+      inside.width,
+      inside.ctx,
       this.gap,
     );
     // Fits as one region with no forced cut: hand the whole container back so the page renders

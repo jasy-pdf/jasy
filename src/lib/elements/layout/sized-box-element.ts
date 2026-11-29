@@ -95,13 +95,7 @@ export class SizedBoxElement extends SizedPDFElement implements Fragmentable {
   fragment(maxHeight: number, width: number, ctx: LayoutContext): FragmentResult {
     if (!this.canFragment() || !isFragmentable(this.child!))
       return { fitted: null, remainder: this };
-    const own = resolveSize(
-      extentSpecs(this.sizing).width,
-      {},
-      undefined,
-      BoxConstraints.loose(width, Infinity),
-    ).width;
-    const split = this.child.fragment(maxHeight, own ?? width, ctx);
+    const split = this.child.fragment(maxHeight, this.childWidth(width), ctx);
     const wrap = (piece: PDFElement | null) =>
       piece === null
         ? null
@@ -113,6 +107,17 @@ export class SizedBoxElement extends SizedPDFElement implements Fragmentable {
       remainder: wrap(split.remainder),
       forceBreak: split.forceBreak,
     };
+  }
+
+  /** The width its child is laid out at in a region `width` wide: its own where it sets one. */
+  private childWidth(width: number): number {
+    const own = resolveSize(
+      extentSpecs(this.sizing).width,
+      {},
+      undefined,
+      BoxConstraints.loose(width, Infinity),
+    ).width;
+    return own ?? width;
   }
 
   override getProps() {

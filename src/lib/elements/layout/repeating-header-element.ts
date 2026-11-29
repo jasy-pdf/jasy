@@ -76,17 +76,11 @@ export class RepeatingHeaderElement extends PDFElement implements Fragmentable {
   }
 
   fragment(maxHeight: number, width: number, ctx: LayoutContext): FragmentResult {
-    // Reserve the header's height on every page; the body flows in what's left.
-    const headerHeight = this.header.measure(BoxConstraints.loose(width, Infinity), ctx).height;
+    const below = this.belowHeader(width, ctx);
 
     if (!isFragmentable(this.body)) return { fitted: this, remainder: null };
 
-    const chrome = headerHeight + this.gap;
-    const split = this.body.fragment(
-      Math.max(0, maxHeight - chrome),
-      width,
-      insetContext(ctx, chrome),
-    );
+    const split = this.body.fragment(Math.max(0, maxHeight - below.chrome), width, below.ctx);
     // Body fits whole, no break inside → the whole thing fits on this page.
     if (split.remainder === null && !split.forceBreak) return { fitted: this, remainder: null };
 
@@ -101,6 +95,13 @@ export class RepeatingHeaderElement extends PDFElement implements Fragmentable {
         : null,
       forceBreak: split.forceBreak,
     };
+  }
+
+  /** The body flows below the header, whose height is reserved on every page. */
+  private belowHeader(width: number, ctx: LayoutContext) {
+    const headerHeight = this.header.measure(BoxConstraints.loose(width, Infinity), ctx).height;
+    const chrome = headerHeight + this.gap;
+    return { chrome, ctx: insetContext(ctx, chrome) };
   }
 
   /** A break inside the body is a break in the flow the table sits in. */

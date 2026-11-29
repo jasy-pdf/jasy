@@ -62,22 +62,27 @@ export class PaddingElement extends SizedPDFElement implements Fragmentable {
       return { fitted: null, remainder: this };
     }
 
-    const [marginTop, marginRight, marginBottom, marginLeft] = resolveEdges(
-      this.margin,
-      this.percentBase(width, ctx),
-    );
-    const childWidth = width - marginLeft - marginRight;
-    const childMaxHeight = maxHeight - marginTop - marginBottom;
-
+    const inside = this.inside(width, ctx);
     const split = this.child.fragment(
-      childMaxHeight,
-      childWidth,
-      insetContext(this.childContext(ctx), marginTop + marginBottom),
+      maxHeight - inside.top - inside.bottom,
+      inside.width,
+      inside.ctx,
     );
     return {
       fitted: split.fitted ? this.cloneWithChild(split.fitted) : null,
       remainder: split.remainder ? this.cloneWithChild(split.remainder) : null,
       forceBreak: split.forceBreak,
+    };
+  }
+
+  /** Where the child is laid out in a region `width` wide: inside the insets, which every piece keeps. */
+  private inside(width: number, ctx: LayoutContext) {
+    const [top, right, bottom, left] = resolveEdges(this.margin, this.percentBase(width, ctx));
+    return {
+      width: width - left - right,
+      ctx: insetContext(this.childContext(ctx), top + bottom),
+      top,
+      bottom,
     };
   }
 
