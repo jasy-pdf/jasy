@@ -170,8 +170,8 @@ export default defineNuxtModule<ModuleOptions>({
       alias.push({ find: /^.*platform[\\/]node-image\.js$/, replacement: browserImage });
       config.resolve.alias = alias;
 
-      // image-helper also imports jimp directly (grayscale) - tree-shaken in the build, but the dev scanner
-      // still finds it, so exclude. fflate is the real client dep; pre-bundle it by its path through
+      // jimp is Node-only (the browser decodes through the alias above), but the dev scanner still finds
+      // it, so exclude. fflate is the real client dep; pre-bundle it by its path through
       // @jasy/pdf, since a transitive name does not resolve at the consumer's root under pnpm.
       config.optimizeDeps ||= {};
       config.optimizeDeps.include = [...(config.optimizeDeps.include ?? []), "@jasy/pdf > fflate"];
