@@ -9,7 +9,9 @@ const sameConstraints = (a: BoxConstraints, b: BoxConstraints) =>
   a.minWidth === b.minWidth &&
   a.maxWidth === b.maxWidth &&
   a.minHeight === b.minHeight &&
-  a.maxHeight === b.maxHeight;
+  a.maxHeight === b.maxHeight &&
+  a.percentWidth === b.percentWidth &&
+  a.percentHeight === b.percentHeight;
 
 import type { CrossAlign, MainAlign } from "./alignment.ts";
 
@@ -39,19 +41,22 @@ export interface FlexAxis {
    */
   measureConstraints(crossAvail: number, mainMax?: number): BoxConstraints;
   /** Constraints for a flex child: its main extent is SET (it fills its share, whatever size it asked
-   *  for), across it is an ordinary child. */
-  flexConstraints(mainExtent: number, crossAvail: number): BoxConstraints;
+   *  for), across it is an ordinary child. Its `%` resolves against `percentBase`, the line. */
+  flexConstraints(mainExtent: number, crossAvail: number, percentBase?: number): BoxConstraints;
   /** Offset (from the stack's top-left) of a child at main position `mainPos`, cross `crossPos`. */
   offsetAt(mainPos: number, crossPos: number): Offset;
 }
+
+/** An unbounded line has nothing for a `%` to resolve against; the child keeps its own max. */
+const finite = (base: number | undefined) => (base === Infinity ? undefined : base);
 
 export const VERTICAL_AXIS: FlexAxis = {
   mainHorizontal: false,
   mainOf: (s) => s.height,
   crossOf: (s) => s.width,
   measureConstraints: (crossAvail, mainMax = Infinity) => BoxConstraints.loose(crossAvail, mainMax),
-  flexConstraints: (mainExtent, crossAvail) =>
-    new BoxConstraints(0, crossAvail, mainExtent, mainExtent),
+  flexConstraints: (mainExtent, crossAvail, percentBase) =>
+    new BoxConstraints(0, crossAvail, mainExtent, mainExtent, undefined, finite(percentBase)),
   offsetAt: (mainPos, crossPos) => ({ x: crossPos, y: mainPos }),
 };
 
@@ -60,8 +65,8 @@ export const HORIZONTAL_AXIS: FlexAxis = {
   mainOf: (s) => s.width,
   crossOf: (s) => s.height,
   measureConstraints: (crossAvail, mainMax = Infinity) => BoxConstraints.loose(mainMax, crossAvail),
-  flexConstraints: (mainExtent, crossAvail) =>
-    new BoxConstraints(mainExtent, mainExtent, 0, crossAvail),
+  flexConstraints: (mainExtent, crossAvail, percentBase) =>
+    new BoxConstraints(mainExtent, mainExtent, 0, crossAvail, finite(percentBase)),
   offsetAt: (mainPos, crossPos) => ({ x: mainPos, y: crossPos }),
 };
 
@@ -182,7 +187,11 @@ export class FlexLayoutHelper {
       // A `%` min or max is a bound, not a size: it clamps what was measured, or a flex child's basis.
       const bounds = base !== Infinity ? child.percentBounds(axis.mainHorizontal, base) : undefined;
       const clamp = (extent: number) => (bounds ? clampInto(extent, bounds) : extent);
-      if (flexible) return clamp(flexible.getBasis(base));
+      if (flexible) {
+        // Counted as the line will hold it: its basis, between its floor and its ceiling.
+        const { floor, ceil } = flexLimits(child, axis, base, crossAvail, ctx);
+        return Math.max(floor, Math.min(flexible.getBasis(base), ceil));
+      }
       const factor = child.relativeSizeFactor(axis.mainHorizontal);
       if (factor !== undefined) return base * factor;
       let main = measured.get(child);
@@ -433,7 +442,33 @@ function constraintsFor(
   // A share of the leftover (a stack holding a Spacer) is grown into; any other cap only shrinks.
   const shared = line.sharedCap.has(child) && !line.shrunkCap.has(child);
   const extent = shared ? cap : Math.min(bounds.natural, cap);
-  return line.axis.flexConstraints(clampInto(extent, bounds), crossAvail);
+  return line.axis.flexConstraints(clampInto(extent, bounds), crossAvail, line.percentBase);
+}
+
+/**
+ * A flex child's floor and ceiling on a bounded line. The floor is what its content needs (CSS
+ * `min-width: auto`; down a column its content's height, or it would draw over the sibling that follows)
+ * and its `%` min; the ceiling its max, which loses to the floor, as in CSS.
+ */
+function flexLimits(
+  child: PDFElement,
+  axis: FlexAxis,
+  base: number,
+  crossAvail: number,
+  ctx: LayoutContext,
+): { floor: number; ceil: number } {
+  const content = axis.mainHorizontal
+    ? 0
+    : axis.mainOf(child.measure(axis.measureConstraints(crossAvail, Infinity), ctx));
+  const bounds = base !== Infinity ? child.percentBounds(axis.mainHorizontal, base) : undefined;
+  const floor = Math.max(
+    0,
+    child.minIntrinsicMain(axis.mainHorizontal, ctx),
+    content,
+    bounds?.min ?? 0,
+  );
+  const max = Math.min(child.maxExtent(axis.mainHorizontal), bounds?.max ?? Infinity);
+  return { floor, ceil: Math.max(floor, max) };
 }
 
 /** A min outranks a max, as in CSS. */
@@ -470,24 +505,15 @@ function measureLine(line: FlexLine): void {
       line.totalFlex += flexible.getFlex();
       line.totalBasis += flexible.getBasis(line.percentBase);
       if (Number.isFinite(line.mainAvail)) {
-        // Down a column, a flex child keeps its content's height (CSS `min-height: auto`): squeezed
-        // below it, it would draw over the sibling that follows.
-        const content = axis.mainHorizontal
-          ? 0
-          : axis.mainOf(
-              child.measure(axis.measureConstraints(line.crossAvail, Infinity), line.ctx),
-            );
-        const bounds = child.percentBounds(axis.mainHorizontal, line.percentBase);
-        const floor = Math.max(
-          0,
-          child.minIntrinsicMain(axis.mainHorizontal, line.ctx),
-          content,
-          bounds?.min ?? 0,
+        const { floor, ceil } = flexLimits(
+          child,
+          axis,
+          line.percentBase,
+          line.crossAvail,
+          line.ctx,
         );
         line.flexFloor.set(child, floor);
-        // A max below the floor loses, as in CSS.
-        const max = Math.min(child.maxExtent(axis.mainHorizontal), bounds?.max ?? Infinity);
-        line.flexCeil.set(child, Math.max(floor, max));
+        line.flexCeil.set(child, ceil);
       }
       continue;
     }
@@ -547,6 +573,7 @@ function shrinkLine(line: FlexLine): void {
           0,
           c.minIntrinsicMain(axis.mainHorizontal, line.ctx),
           line.bounds.get(c)?.min ?? 0,
+          line.flexFloor.get(c) ?? 0,
         ),
       ),
     ]),
@@ -716,7 +743,11 @@ function measureFlex(line: FlexLine, cross: CrossAlign): void {
       (alignSelfOf(child) ?? cross) === "stretch"
         ? line.crossAvail
         : ownCross(line, child, mainExtent);
-    const size = measureInto(line, child, line.axis.flexConstraints(mainExtent, crossMax));
+    const size = measureInto(
+      line,
+      child,
+      line.axis.flexConstraints(mainExtent, crossMax, line.percentBase),
+    );
     line.crossUsed = Math.max(line.crossUsed, line.axis.crossOf(size));
   }
 }
@@ -733,7 +764,7 @@ function ownCross(line: FlexLine, child: PDFElement, mainExtent: number): number
   // In the context it is laid out in: a wrapper on the way to the `Expanded` may hand one down.
   let ctx = line.ctx;
   for (let el = child; el !== flexible; el = el.proxied()!) ctx = el.proxiedContext(ctx);
-  const constraints = line.axis.flexConstraints(mainExtent, line.crossAvail);
+  const constraints = line.axis.flexConstraints(mainExtent, line.crossAvail, line.percentBase);
   return line.axis.crossOf(content.measure(constraints, ctx));
 }
 
@@ -778,7 +809,7 @@ function placeLine(
       const own = align === "stretch" || regionSized ? cap : ownCross(line, child, mainExtent);
       const size = place(
         child,
-        axis.flexConstraints(mainExtent, cap),
+        axis.flexConstraints(mainExtent, cap, line.percentBase),
         axis.offsetAt(mainPos, crossOrigin + crossOffset(align, crossExtent, own)),
       );
       placedCross = Math.max(placedCross, axis.crossOf(size));

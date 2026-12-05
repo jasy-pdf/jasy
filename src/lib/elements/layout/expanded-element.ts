@@ -69,6 +69,9 @@ export class ExpandedElement extends FlexiblePDFElement implements Fragmentable 
       width,
       constraints.minHeight,
       constraints.hasBoundedHeight ? constraints.maxHeight : Infinity,
+      // The flex item is the child, so the line it resolves its `%` against is its own too.
+      constraints.percentWidth,
+      constraints.percentHeight,
     );
     const childSize = offset
       ? this.child.calculateLayout(childConstraints, { x: offset.x, y: offset.y }, ctx)

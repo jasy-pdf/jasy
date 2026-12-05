@@ -7,6 +7,7 @@ import {
   Image,
   Page,
   Row,
+  SizedBox,
   Spacer,
   Text,
   renderToBytes,
@@ -113,6 +114,24 @@ describe("a percentage min or max across a Row", () => {
     expect(last.x + last.width - first.x).toBeCloseTo(CONTENT, 6);
   });
 
+  it("a wrapping Row counts an Expanded child at its floor, not below it", async () => {
+    // A word wider than half the Row holds each child open, whatever its `%` max says.
+    const word = "W".repeat(30);
+    const cell = () =>
+      Expanded({ flexBasis: "60%" }, Box({ maxWidth: "25%", bg: "red" }, [Text(word)]));
+    const [a, b] = await rects(Row({ wrap: true }, [cell(), cell()]));
+    expect(a.width).toBeGreaterThan(CONTENT / 2);
+    expect(b.y).toBeGreaterThan(a.y);
+  });
+
+  it("a shrinking Row stops an Expanded child at its `%` min", async () => {
+    const grow = (min?: `${number}%`) =>
+      Expanded({ flexBasis: "100%" }, Box({ minWidth: min, height: 10, bg: "red" }, []));
+    const [a, b] = await rects(Row([grow("75%"), grow()]));
+    expect(a.width).toBeCloseTo(CONTENT * 0.75, 6);
+    expect(b.width).toBeCloseTo(CONTENT * 0.25, 6);
+  });
+
   it("bounds an Image too", async () => {
     const [page] = await drawnNodes(() =>
       renderToBytes(Document([Page([Row([Image(PNG, { width: 400, maxWidth: "25%" })])])])),
@@ -126,5 +145,12 @@ describe("a percentage min or max down a Column", () => {
   it("a min height resolves against a Column of bounded height", async () => {
     const box = Box({ minHeight: "50%", bg: "red" }, [Text("hi")]);
     expect((await rects(Column({ height: 400 }, [box])))[0].height).toBeCloseTo(200, 6);
+  });
+});
+
+describe("a percentage min outside a flex line", () => {
+  it("still pushes past a parent's fixed size, as a point min does", async () => {
+    const inner = Box({ minWidth: "150%", height: 10, bg: "red" }, []);
+    expect(await widthOf(Column([SizedBox({ width: 100 }, inner)]))).toBeCloseTo(150, 6);
   });
 });

@@ -2,11 +2,11 @@ import { diagnose, elementName, pageOf } from "../common/diagnostics.ts";
 import type { LayoutContext } from "../elements/pdf-element.ts";
 import type { BoxConstraints, ExtentSpec } from "./box-constraints.ts";
 
-// A fixed size outranks a `%` one, so only the bounds can still be left unresolved.
+// A point value outranks its `%` form, which is then never resolved at all.
 const hasPercent = (s: ExtentSpec) =>
   (s.fixed === undefined && s.factor !== undefined) ||
-  s.minFactor !== undefined ||
-  s.maxFactor !== undefined;
+  (s.min === undefined && s.minFactor !== undefined) ||
+  (s.max === undefined && s.maxFactor !== undefined);
 
 /**
  * A percentage on an axis that is open where the element is PLACED has nothing to be a percentage of,

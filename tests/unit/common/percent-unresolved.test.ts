@@ -74,6 +74,12 @@ describe("percent-unresolved", () => {
   it("not for a `%` that a fixed size outranks", async () => {
     const both = new RectangleElement({ width: 100, widthFactor: 0.5, children: [Text("fixed")] });
     expect(await percentFindings(Row([Row([both])]))).toEqual([]);
+    const bound = new RectangleElement({
+      minWidth: 10,
+      minWidthFactor: 0.5,
+      children: [Text("min")],
+    });
+    expect(await percentFindings(Row([Row([bound])]))).toEqual([]);
   });
 
   it("is silent without a handler, as it was", async () => {

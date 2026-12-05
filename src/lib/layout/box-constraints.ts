@@ -18,6 +18,11 @@ export class BoxConstraints {
     public readonly maxWidth: number = Infinity,
     public readonly minHeight: number = 0,
     public readonly maxHeight: number = Infinity,
+    /** What a `%` resolves against when it is not the max: a flex line hands a child a tight extent
+     *  it chose with the child's `%` bounds already resolved against the line, and they must resolve
+     *  against the line again, not against that extent. Not passed on to grandchildren. */
+    public readonly percentWidth?: number,
+    public readonly percentHeight?: number,
   ) {}
 
   /** Forces an exact size: the element has no choice but `width` x `height`. */
@@ -225,38 +230,19 @@ export function resolveSize(
   aspectRatio: number | undefined,
   constraints: BoxConstraints,
 ): { width?: number; height?: number; constraints: BoxConstraints } {
-  // A `%` bound on a TIGHT axis is skipped: the parent decided that extent, and a flex line decides it
-  // with the bounds already resolved against itself - resolving them again against the result would
-  // count `minWidth: "150%"` twice.
-  const tightW = constraints.minWidth === constraints.maxWidth;
-  const tightH = constraints.minHeight === constraints.maxHeight;
-  const bound = (
-    own: number | undefined,
-    factor: number | undefined,
-    tight: boolean,
-    max: number,
-  ) => resolveExtent(own, tight ? undefined : factor, max, max !== Infinity);
+  const wBase = constraints.percentWidth ?? constraints.maxWidth;
+  const hBase = constraints.percentHeight ?? constraints.maxHeight;
   const bounds = constraints.narrow(
-    bound(width.min, width.minFactor, tightW, constraints.maxWidth),
-    bound(width.max, width.maxFactor, tightW, constraints.maxWidth),
-    bound(height.min, height.minFactor, tightH, constraints.maxHeight),
-    bound(height.max, height.maxFactor, tightH, constraints.maxHeight),
+    resolveExtent(width.min, width.minFactor, wBase, wBase !== Infinity),
+    resolveExtent(width.max, width.maxFactor, wBase, wBase !== Infinity),
+    resolveExtent(height.min, height.minFactor, hBase, hBase !== Infinity),
+    resolveExtent(height.max, height.maxFactor, hBase, hBase !== Infinity),
   );
 
   // Against the OFFERED box, not the narrowed one: `width: "50%"` with `maxWidth: 100` in a 400pt
   // region is 200 capped to 100, not 50% of 100. The clamp below applies the bound.
-  let w = resolveExtent(
-    width.fixed,
-    width.factor,
-    constraints.maxWidth,
-    constraints.hasBoundedWidth,
-  );
-  let h = resolveExtent(
-    height.fixed,
-    height.factor,
-    constraints.maxHeight,
-    constraints.hasBoundedHeight,
-  );
+  let w = resolveExtent(width.fixed, width.factor, wBase, wBase !== Infinity);
+  let h = resolveExtent(height.fixed, height.factor, hBase, hBase !== Infinity);
 
   if (aspectRatio !== undefined && aspectRatio > 0) {
     if (w !== undefined && h === undefined) h = w / aspectRatio;
