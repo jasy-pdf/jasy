@@ -24,9 +24,12 @@ export class ColumnBreakElement extends PDFElement {
     return true;
   }
 
-  /** So a container around it is packed (and the break found) instead of placed whole. */
-  override hasForcedBreak(): boolean {
-    return true;
+  /**
+   * In a Region, so a container around it is packed (and the break found) instead of placed whole.
+   * Anywhere else it breaks nothing, and what holds it is ordinary content.
+   */
+  override hasForcedBreak(_width: number, ctx: LayoutContext): boolean {
+    return ctx.inFlowRegion === true;
   }
 
   override getProps(): Record<string, never> {

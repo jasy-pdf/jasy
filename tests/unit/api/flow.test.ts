@@ -377,6 +377,21 @@ describe("Flow - templates", () => {
 });
 
 describe("ColumnBreak", () => {
+  it("outside a Region, what wraps it is ordinary content: it takes its space", async () => {
+    const codes: string[] = [];
+    const pages = await render(
+      [Text("A", mono), Padding({ top: 60, bottom: 60 }, ColumnBreak()), Text("B", mono)],
+      (d) => codes.push(d.code),
+    );
+    expect(find(pages[0]!, "B").y - find(pages[0]!, "A").y).toBeGreaterThan(120);
+    expect(codes).toContain("column-break-ignored");
+
+    // Taller than the page: the overflow is reported, as for any unbreakable box.
+    await expect(render([Padding({ top: 150, bottom: 150 }, ColumnBreak())])).rejects.toThrow(
+      /Layout overflow: Padding/,
+    );
+  });
+
   it("wrapped alone in a Padding or built by a LayoutBuilder, it is still the break", async () => {
     for (const wrapped of [Padding(5, ColumnBreak()), LayoutBuilder(() => ColumnBreak())]) {
       const pages = await render([

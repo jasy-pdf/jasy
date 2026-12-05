@@ -159,12 +159,9 @@ export function packChildren(
     // A forced break: consume the marker (it draws nothing) and send everything after it to a fresh
     // page, regardless of how much room is left.
     if (child.isPageBreak(width, ctx)) return spill(i + 1, true);
-    // A column break cuts a Flow's Region; anywhere else it stays in place, draws nothing, and warns.
-    if (child.isColumnBreak(width, ctx)) {
-      if (ctx.inFlowRegion) return spill(i + 1, "column");
-      fitted.push(child);
-      continue;
-    }
+    // A column break cuts a Flow's Region; anywhere else it is placed like any content, draws nothing,
+    // and warns.
+    if (ctx.inFlowRegion && child.isColumnBreak(width, ctx)) return spill(i + 1, "column");
 
     // break-before: this child wants a fresh page. Honour it only if something is already on this region
     // (CSS ignores break-before at the top of a page); that guard also prevents an empty page + a loop.
