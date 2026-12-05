@@ -1,6 +1,7 @@
 import type { Offset } from "../layout/box-constraints.ts";
 import type { IRNode } from "../ir/display-list.ts";
 import type { PDFObjectManager } from "./pdf-object-manager.ts";
+import { elementName } from "../common/diagnostics.ts";
 
 /**
  * Where an element is drawn. `origin` is the ABSOLUTE top-left that the element's own offset is
@@ -83,7 +84,7 @@ export class RendererRegistry {
   // Throws rather than returning undefined: a missing renderer is always a bug, and skipping it drew nothing.
   static getRenderer(element: object): ElementRenderer {
     const renderer = RendererRegistry.renderers.get(element.constructor);
-    if (!renderer) throw new MissingRendererError(element.constructor.name);
+    if (!renderer) throw new MissingRendererError(elementName(element));
     return renderer;
   }
   /** A new page starts for this document: nothing is drawn on it yet. */
@@ -104,7 +105,7 @@ export class RendererRegistry {
     const nodes = await RendererRegistry.getRenderer(element)(element, objectManager, scope);
     const drawn = RendererRegistry.drawnOnPage.get(objectManager);
     if (drawn && nodes.length > 0) {
-      if (drawn.has(element)) throw new ElementReusedError(element.constructor.name);
+      if (drawn.has(element)) throw new ElementReusedError(elementName(element));
       drawn.add(element);
     }
     return nodes;

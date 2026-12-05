@@ -42,6 +42,7 @@ interface PositionedElementParams extends WithChild, PositionedInsets {}
  * (ISSUE-4). Content that lands somewhere unasked is worse than content that does not render.
  */
 export class PositionedElement extends PDFElement {
+  static override readonly displayName = "Positioned";
   private child: PDFElement;
   private insets: PositionedInsets;
   // The context at its own place in the tree: what it inherits (a `DefaultTextStyle` around it) comes

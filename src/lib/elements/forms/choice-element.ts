@@ -40,6 +40,10 @@ export interface ChoiceParams {
  * viewer via /NeedAppearances (Step 1); Step 4 bakes its /AP.
  */
 export class ChoiceElement extends SizedPDFElement {
+  override displayName(): string {
+    return this.requested.combo ? "Dropdown" : "ListBox";
+  }
+
   private spec: ChoiceSpec;
   private style: FieldStyle;
   private requested: { width?: number; height?: number; fontSize: number; combo: boolean };

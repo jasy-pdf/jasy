@@ -41,6 +41,7 @@ export interface SignatureFieldParams {
  * a separate feature). Draws nothing itself: it reserves its box and emits a `formfield` IR node.
  */
 export class SignatureFieldElement extends SizedPDFElement {
+  static override readonly displayName = "SignatureField";
   private spec: SignatureSpec;
   private style: FieldStyle;
   private requested: { width?: number; height?: number };

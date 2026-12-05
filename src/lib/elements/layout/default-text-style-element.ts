@@ -13,6 +13,7 @@ interface DefaultTextStyleParams extends WithChild {
  * overrides layer onto whatever the element already inherited from above.
  */
 export class DefaultTextStyleElement extends ProxyElement {
+  static override readonly displayName = "DefaultTextStyle";
   private style: Partial<ResolvedTextStyle>;
 
   constructor({ child, style }: DefaultTextStyleParams) {

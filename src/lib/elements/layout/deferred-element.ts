@@ -22,8 +22,14 @@ export class DeferredElement extends PDFElement implements Fragmentable {
   constructor(
     private resolve: (ctx: LayoutContext, width: number) => PDFElement,
     private readonly sources: readonly PDFElement[] = [],
+    /** The factory that built it, for messages: `"Table"`, `"LayoutBuilder"`. */
+    private readonly factory = "LayoutBuilder",
   ) {
     super();
+  }
+
+  override displayName(): string {
+    return this.factory;
   }
 
   /** A copy builds a subtree of its own, from copies, so even element cells it holds are its own. */

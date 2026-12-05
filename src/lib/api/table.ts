@@ -258,6 +258,7 @@ export function Table(opts: TableOptions, rows: Cell[][]): PDFElement {
       [opts.header ?? [], ...rows]
         .flat()
         .filter((cell): cell is PDFElement => typeof cell !== "string"),
+      "Table",
     );
   }
   return composeTable(opts, rows, opts.columns);

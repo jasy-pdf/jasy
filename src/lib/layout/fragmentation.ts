@@ -1,6 +1,6 @@
 import { LayoutContext, PDFElement } from "../elements/pdf-element.ts";
 import { BoxConstraints } from "./box-constraints.ts";
-import { diagnose, pageOf } from "../common/diagnostics.ts";
+import { diagnose, elementName, pageOf } from "../common/diagnostics.ts";
 
 /**
  * The result of splitting an element against a fragmentation region (a page, later a
@@ -71,7 +71,7 @@ export function reportOverflow(
   maxHeight: number,
   ctx: LayoutContext,
 ): void {
-  const name = child.constructor.name.replace(/Element$/, "");
+  const name = elementName(child);
   reportClipped(
     child,
     `${name} is ${Math.round(childHeight)}pt tall but the page region is only ` +

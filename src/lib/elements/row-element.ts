@@ -70,6 +70,7 @@ interface RowElementParams extends WithChildren {
 const WIDE_EPSILON = 0.01;
 
 export class RowElement extends SizedPDFElement {
+  static override readonly displayName = "Row";
   private children: PDFElement[];
   private gap: number;
   private main: MainAlign;

@@ -38,6 +38,7 @@ export interface RadioParams {
  * `formfield` IR node whose radio spec bakes the ring + dot /AP at the seam.
  */
 export class RadioElement extends SizedPDFElement {
+  static override readonly displayName = "RadioGroup";
   private spec: RadioSpec;
   private style: FieldStyle;
   private size: number;

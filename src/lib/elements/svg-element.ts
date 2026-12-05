@@ -55,6 +55,7 @@ function readSource(path: string): Uint8Array {
  * renderer for a subtree built during layout), and a dead link stops the render naming it.
  */
 export class SvgElement extends SizedPDFElement {
+  static override readonly displayName = "Svg";
   private source?: string;
   private intrinsic?: SvgSize;
   private readonly url?: string;

@@ -121,6 +121,7 @@ export function layoutPageBands(
   };
 }
 export class PageElement extends PDFElement {
+  static override readonly displayName = "Page";
   // What the page itself says (partial). Never overwritten: every layout resolves it afresh.
   private readonly ownConfig: PDFPageConfig;
   // The resolved config of the last layout, for the renderer (MediaBox) and the bands.

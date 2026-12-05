@@ -8,6 +8,7 @@ import { pageOf } from "../../common/diagnostics.ts";
  * consumes it, so reaching the render pass means it sat outside one, which is reported there.
  */
 export class ColumnBreakElement extends PDFElement {
+  static override readonly displayName = "ColumnBreak";
   /** The page it was last laid out on - only so an ineffective break can name it. */
   page?: number;
 

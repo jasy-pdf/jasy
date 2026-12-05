@@ -93,6 +93,20 @@ export function withPaddingBase(ctx: LayoutContext, base: number | undefined): L
 let _nextStructId = 0;
 
 export abstract class PDFElement {
+  /** The factory name an author writes (`"Row"`, `"Box"`), as a string: a minifier renames classes. */
+  static readonly displayName?: string;
+
+  /**
+   * What messages call this element. A class without a `displayName` of its OWN - a subclass of an
+   * element, which is not that element - goes by its class name.
+   */
+  displayName(): string {
+    const type = this.constructor as { displayName?: string; name: string };
+    return Object.prototype.hasOwnProperty.call(type, "displayName")
+      ? type.displayName!
+      : type.name.replace(/Element$/, "");
+  }
+
   // Stable identity for accessible (PDF/UA) tagging: assigned once at construction and carried through
   // fragmentation copies (adoptStructId), so a paragraph or table split across pages stays ONE structure
   // element. Only the elements that actually tag (Text, Image, StructGroup) read it.

@@ -263,6 +263,7 @@ interface ImageElementParams {
 }
 
 export class ImageElement extends SizedPDFElement {
+  static override readonly displayName = "Image";
   private image: CustomImage;
   private widthFactor?: number;
   private heightFactor?: number;

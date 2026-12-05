@@ -22,6 +22,7 @@ function adoptStructIds(fresh: PDFElement, from: PDFElement): void {
  * body and re-wraps each piece with the same header, so every physical page gets its own.
  */
 export class RepeatingHeaderElement extends PDFElement implements Fragmentable {
+  static override readonly displayName = "Table";
   private x = 0;
   private y = 0;
   private width = 0;

@@ -42,6 +42,7 @@ export class RegionReusedError extends Error {
  * offered, as a Canvas does. The Flow claims it, then hands it the piece of content that fits.
  */
 export class RegionElement extends SizedPDFElement {
+  static override readonly displayName = "Region";
   private requested: { width?: number; height?: number };
   private sizing: SizingParams;
   private widthFactor?: number;

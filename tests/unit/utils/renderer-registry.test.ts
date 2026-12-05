@@ -71,7 +71,7 @@ describe("one element instance per page", () => {
   it("names the element and says how to fix it", async () => {
     const shared = Text("shared");
     const doc = Document([Page([Column([shared, Row([Text("x"), shared])])])]);
-    await expect(renderToBytes(doc)).rejects.toThrow(/same TextElement element is used twice/);
+    await expect(renderToBytes(doc)).rejects.toThrow(/same Text element is used twice/);
   });
 
   it("an element that draws nothing may be reused: a Spacer has no place to land wrongly", async () => {

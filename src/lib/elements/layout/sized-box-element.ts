@@ -23,6 +23,7 @@ interface SizedBoxElementParams {
  * Empty, it holds the space. It draws nothing.
  */
 export class SizedBoxElement extends SizedPDFElement implements Fragmentable {
+  static override readonly displayName = "SizedBox";
   private readonly child?: PDFElement;
   private readonly sizing: Omit<SizedBoxElementParams, "child">;
 
