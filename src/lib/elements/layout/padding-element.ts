@@ -26,7 +26,7 @@ interface PaddingElementParams extends WithChild {
 }
 
 export class PaddingElement extends SizedPDFElement implements Fragmentable {
-  static override readonly displayName = "Padding";
+  static override readonly displayName: string = "Padding";
   private child: PDFElement;
   private margin: EdgeSpecs;
   readonly ofBox: boolean;

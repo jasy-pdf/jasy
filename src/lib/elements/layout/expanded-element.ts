@@ -12,7 +12,7 @@ import { Fragmentable, FragmentResult, isFragmentable } from "../../layout/fragm
 interface ExpandedElementParams extends FlexibleElement, WithChild {}
 
 export class ExpandedElement extends FlexiblePDFElement implements Fragmentable {
-  static override readonly displayName = "Expanded";
+  static override readonly displayName: string = "Expanded";
   private child: PDFElement;
   private x: number = 0;
   private y: number = 0;

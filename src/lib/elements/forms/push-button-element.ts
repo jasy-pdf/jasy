@@ -43,7 +43,7 @@ export interface PushButtonParams {
  * seam, so the button looks identical in every viewer and in print.
  */
 export class PushButtonElement extends SizedPDFElement {
-  static override readonly displayName = "PushButton";
+  static override readonly displayName: string = "PushButton";
   private spec: PushButtonSpec;
   private style: FieldStyle;
   private requested: { width?: number; height?: number; fontSize: number };

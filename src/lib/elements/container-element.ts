@@ -63,7 +63,7 @@ interface ContainerElementParams extends SizedElement, WithChildren {
 }
 
 export class ContainerElement extends SizedPDFElement implements Fragmentable {
-  static override readonly displayName = "Column";
+  static override readonly displayName: string = "Column";
   private children: PDFElement[];
   private gap: number;
   private main: MainAlign;

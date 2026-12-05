@@ -4,6 +4,7 @@ import {
   Bookmark,
   Box,
   Canvas,
+  Checkbox,
   Column,
   ColumnBreak,
   Divider,
@@ -20,6 +21,7 @@ import {
   PageBuilder,
   Positioned,
   PushButton,
+  Radio,
   Region,
   Rotated,
   RotatedBox,
@@ -35,6 +37,8 @@ import {
 import { elementName } from "../../../src/lib/common/diagnostics.ts";
 import type { PDFElement } from "../../../src/lib/elements/pdf-element.ts";
 import { TextElement } from "../../../src/lib/elements/text-element.ts";
+import { RuleElement } from "../../../src/lib/elements/rule-element.ts";
+import { ChoiceElement } from "../../../src/lib/elements/forms/choice-element.ts";
 
 // Messages name an element as the author wrote it. A minifying bundler renames classes, so the name
 // cannot come from the class.
@@ -45,6 +49,7 @@ const written: [string, PDFElement][] = [
   ["Bookmark", Bookmark({ title: "b" }, t())],
   ["Box", Box([t()])],
   ["Canvas", Canvas(() => {})],
+  ["Checkbox", Checkbox({ name: "c" })],
   ["Column", Column([t()])],
   ["ColumnBreak", ColumnBreak()],
   ["Divider", Divider()],
@@ -62,6 +67,7 @@ const written: [string, PDFElement][] = [
   ["PageBuilder", PageBuilder(() => t())],
   ["Positioned", Positioned({ top: 0 }, t())],
   ["PushButton", PushButton({ name: "p" })],
+  ["Radio", Radio({ group: "g", value: "a" })],
   ["Region", Region()],
   ["Rotated", Rotated({ angle: 10 }, t())],
   ["RotatedBox", RotatedBox({ turns: 1 }, t())],
@@ -94,5 +100,13 @@ describe("an element is named as the author wrote it", () => {
   it("a subclass of an element is not that element: it goes by its own class", () => {
     class Caption extends TextElement {}
     expect(elementName(new Caption({ content: "c", fontSize: 10 }))).toBe("Caption");
+    class Note extends TextElement {
+      static override readonly displayName = "Note";
+    }
+    expect(elementName(new Note({ content: "n", fontSize: 10 }))).toBe("Note");
+    class Rule extends RuleElement {}
+    expect(elementName(new Rule({}))).toBe("Rule");
+    class Picker extends ChoiceElement {}
+    expect(elementName(new Picker({ name: "p", options: [], combo: true }))).toBe("Picker");
   });
 });

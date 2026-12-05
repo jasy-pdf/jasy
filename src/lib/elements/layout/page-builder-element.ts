@@ -20,7 +20,7 @@ import { resolvePageSize } from "../page-element.ts";
  *    and that body can overflow. So: a conditional header may shrink on later pages, never grow.
  */
 export class PageBuilderElement extends PDFElement {
-  static override readonly displayName = "PageBuilder";
+  static override readonly displayName: string = "PageBuilder";
   private composed?: PDFElement;
   private readonly build: (info: PageInfo) => PDFElement;
 

@@ -85,7 +85,7 @@ interface RectangleElementParams extends SizedElement, WithChildren {
 }
 
 export class RectangleElement extends SizedPDFElement implements Fragmentable {
-  static override readonly displayName = "Box";
+  static override readonly displayName: string = "Box";
   private children: PDFElement[] = [];
   private color: Color;
   private backgroundColor?: Color | GradientInput;

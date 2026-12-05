@@ -28,6 +28,8 @@ interface Run {
  */
 export class RuleElement extends SizedPDFElement {
   override displayName(): string {
+    // A subclass is named by its own class, as everywhere else.
+    if (this.constructor !== RuleElement) return super.displayName();
     return this.vertical ? "VerticalDivider" : "Divider";
   }
 

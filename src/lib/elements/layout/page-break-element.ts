@@ -12,7 +12,7 @@ import { pageOf } from "../../common/diagnostics.ts";
  * too. A break wins over a `keepTogether` (a forced break cannot be avoided) - CSS behaves the same.
  */
 export class PageBreakElement extends PDFElement {
-  static override readonly displayName = "PageBreak";
+  static override readonly displayName: string = "PageBreak";
   /** The page it was last laid out on - only so an ineffective break can name it. */
   page?: number;
 

@@ -92,7 +92,7 @@ const SHRINK_PRECISION = 0.01;
  * height it was filled at - not at its own size, which a template that does not fill (`50%`) differs from.
  */
 export class FlowPieceElement extends SizedPDFElement {
-  static override readonly displayName = "Flow";
+  static override readonly displayName: string = "Flow";
   constructor(
     private readonly template: PDFElement,
     private readonly size: Size,
@@ -132,7 +132,7 @@ export class FlowPieceElement extends SizedPDFElement {
  * of a box with a height otherwise. On its last page it shrinks to what the content used.
  */
 export class FlowElement extends SizedPDFElement {
-  static override readonly displayName = "Flow";
+  static override readonly displayName: string = "Flow";
   private readonly content: ContainerElement;
   private readonly template: FlowTemplate;
   private readonly index: number;

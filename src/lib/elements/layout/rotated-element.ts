@@ -11,7 +11,7 @@ import { BoxConstraints, Offset, Size } from "../../layout/box-constraints.ts";
  * w.r.t. pagination (it moves whole to the next page rather than splitting mid-rotation).
  */
 export class RotatedElement extends PDFElement {
-  static override readonly displayName = "Rotated";
+  static override readonly displayName: string = "Rotated";
   private angle: number; // degrees, clockwise as seen on the page
   private child: PDFElement;
   private x = 0;

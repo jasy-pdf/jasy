@@ -41,6 +41,8 @@ export interface ChoiceParams {
  */
 export class ChoiceElement extends SizedPDFElement {
   override displayName(): string {
+    // A subclass is named by its own class, as everywhere else.
+    if (this.constructor !== ChoiceElement) return super.displayName();
     return this.requested.combo ? "Dropdown" : "ListBox";
   }
 

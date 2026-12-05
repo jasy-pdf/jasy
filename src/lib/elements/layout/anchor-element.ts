@@ -8,7 +8,7 @@ import { ProxyElement } from "./proxy-element.ts";
  * name must lead to one place.
  */
 export class AnchorElement extends ProxyElement {
-  static override readonly displayName = "Anchor";
+  static override readonly displayName: string = "Anchor";
   private name: string;
 
   constructor({ name, child }: { name: string; child: PDFElement }) {

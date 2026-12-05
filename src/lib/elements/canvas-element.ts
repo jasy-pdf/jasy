@@ -30,7 +30,7 @@ interface CanvasElementParams extends SizingParams {
  * resolved size: a drawing written against `size.width` works at any box.
  */
 export class CanvasElement extends SizedPDFElement {
-  static override readonly displayName = "Canvas";
+  static override readonly displayName: string = "Canvas";
   private paintFn: CanvasPaint;
   private alt?: string;
   private requested: { width?: number; height?: number };

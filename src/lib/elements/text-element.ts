@@ -149,7 +149,7 @@ function finitePoints(value: number | undefined, name: string): number | undefin
 }
 
 export class TextElement extends SizedPDFElement implements Fragmentable {
-  static override readonly displayName = "Text";
+  static override readonly displayName: string = "Text";
   // Author-set style; `undefined` means "inherit from the cascade". Kept so the style can be
   // re-resolved against whatever context lays the element out.
   private readonly rawFontSize?: number;
