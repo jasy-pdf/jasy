@@ -182,14 +182,21 @@ export class FlexLayoutHelper {
     // candidate membership. A plain child's extent does not, so it is measured ONCE and remembered -
     // otherwise each membership probe re-lays every child already on the line (O(n^2) subtree layouts).
     const measured = new Map<PDFElement, number>();
+    const contentFloors = new Map<PDFElement, number>();
     const naturalMain = (child: PDFElement, base: number): number => {
       const flexible = flexibleOf(child);
       // A `%` min or max is a bound, not a size: it clamps what was measured, or a flex child's basis.
       const bounds = base !== Infinity ? child.percentBounds(axis.mainHorizontal, base) : undefined;
       const clamp = (extent: number) => (bounds ? clampInto(extent, bounds) : extent);
       if (flexible) {
-        // Counted as the line will hold it: its basis, between its floor and its ceiling.
-        const { floor, ceil } = flexLimits(child, axis, base, crossAvail, ctx);
+        // Counted as the line will hold it: its basis, between its floor and its ceiling. What its
+        // content needs is the same for every candidate line, so it is asked once.
+        let content = contentFloors.get(child);
+        if (content === undefined) {
+          content = contentFloor(child, axis, crossAvail, ctx);
+          contentFloors.set(child, content);
+        }
+        const { floor, ceil } = flexLimits(child, axis, base, content);
         return Math.max(floor, Math.min(flexible.getBasis(base), ceil));
       }
       const factor = child.relativeSizeFactor(axis.mainHorizontal);
@@ -446,27 +453,31 @@ function constraintsFor(
 }
 
 /**
- * A flex child's floor and ceiling on a bounded line. The floor is what its content needs (CSS
- * `min-width: auto`; down a column its content's height, or it would draw over the sibling that follows)
- * and its `%` min; the ceiling its max, which loses to the floor, as in CSS.
+ * What a flex child's content needs on the main axis (CSS `min-width: auto`): its min-content extent,
+ * and down a column its content's height, or it would draw over the sibling that follows.
  */
+function contentFloor(
+  child: PDFElement,
+  axis: FlexAxis,
+  crossAvail: number,
+  ctx: LayoutContext,
+): number {
+  const height = axis.mainHorizontal
+    ? 0
+    : axis.mainOf(child.measure(axis.measureConstraints(crossAvail, Infinity), ctx));
+  return Math.max(0, child.minIntrinsicMain(axis.mainHorizontal, ctx), height);
+}
+
+/** A flex child's floor (its content floor and `%` min) and ceiling (its max, which loses to the floor,
+ *  as in CSS) on a line whose `%` resolve against `base`. */
 function flexLimits(
   child: PDFElement,
   axis: FlexAxis,
   base: number,
-  crossAvail: number,
-  ctx: LayoutContext,
+  content: number,
 ): { floor: number; ceil: number } {
-  const content = axis.mainHorizontal
-    ? 0
-    : axis.mainOf(child.measure(axis.measureConstraints(crossAvail, Infinity), ctx));
   const bounds = base !== Infinity ? child.percentBounds(axis.mainHorizontal, base) : undefined;
-  const floor = Math.max(
-    0,
-    child.minIntrinsicMain(axis.mainHorizontal, ctx),
-    content,
-    bounds?.min ?? 0,
-  );
+  const floor = Math.max(content, bounds?.min ?? 0);
   const max = Math.min(child.maxExtent(axis.mainHorizontal), bounds?.max ?? Infinity);
   return { floor, ceil: Math.max(floor, max) };
 }
@@ -505,13 +516,8 @@ function measureLine(line: FlexLine): void {
       line.totalFlex += flexible.getFlex();
       line.totalBasis += flexible.getBasis(line.percentBase);
       if (Number.isFinite(line.mainAvail)) {
-        const { floor, ceil } = flexLimits(
-          child,
-          axis,
-          line.percentBase,
-          line.crossAvail,
-          line.ctx,
-        );
+        const content = contentFloor(child, axis, line.crossAvail, line.ctx);
+        const { floor, ceil } = flexLimits(child, axis, line.percentBase, content);
         line.flexFloor.set(child, floor);
         line.flexCeil.set(child, ceil);
       }
