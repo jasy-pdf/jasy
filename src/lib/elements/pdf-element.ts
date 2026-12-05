@@ -259,8 +259,14 @@ export abstract class PDFElement {
     return undefined;
   }
 
+  /** Its min and max on an axis resolved against `base`, when either is a percentage. A flex parent
+   *  offers its children no main extent, so it resolves them and clamps the child's natural size. */
+  percentBounds(_horizontal: boolean, _base: number): { min: number; max: number } | undefined {
+    return undefined;
+  }
+
   /** The most this element may be on an axis in points (its `maxWidth`/`maxHeight`): a flex line freezes
-   *  a flex child there. A percentage max resolves against what the child is given, so it is not one. */
+   *  a flex child there. A percentage max is in `percentBounds`. */
   maxExtent(_horizontal: boolean): number {
     return Infinity;
   }

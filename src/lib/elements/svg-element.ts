@@ -9,6 +9,7 @@ import {
   extentSpecs,
   resolveSize,
   sizeAtOwnRatio,
+  percentBounds,
 } from "../layout/box-constraints.ts";
 import { LayoutContext, SizedPDFElement } from "./pdf-element.ts";
 import { IMAGE_FETCH_LIMITS, ImageUrlError, isImageUrl } from "./image-element.ts";
@@ -150,6 +151,10 @@ export class SvgElement extends SizedPDFElement {
       intrinsic: this.intrinsic,
       alt: this.alt,
     };
+  }
+
+  override percentBounds(horizontal: boolean, base: number) {
+    return percentBounds(this.sizing, horizontal, base);
   }
 
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {

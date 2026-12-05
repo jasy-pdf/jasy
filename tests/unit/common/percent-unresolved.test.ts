@@ -63,6 +63,7 @@ describe("percent-unresolved", () => {
       await percentFindings(
         Box({ height: "50%" }, [Text("page body")]),
         Row([Box({ width: "50%" }, [Text("bounded row")]), Expanded(Text("rest"))]),
+        Row([Box({ maxWidth: "25%", minWidth: "10%" }, [Text("bounds in a row")])]),
         SizedBox({ height: 200 }, Column([Box({ height: "50%" }, [Text("sized parent")])])),
         Padding("5%", Text("padding in the page")),
       ),

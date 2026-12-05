@@ -11,6 +11,7 @@ import {
   SizingParams,
   extentSpecs,
   resolveSize,
+  percentBounds,
 } from "../layout/box-constraints.ts";
 import {
   Fragmentable,
@@ -200,6 +201,10 @@ export class ContainerElement extends SizedPDFElement implements Fragmentable {
 
   override relativeSizeFactor(horizontal: boolean): number | undefined {
     return horizontal ? this.requested.widthFactor : this.requested.heightFactor;
+  }
+
+  override percentBounds(horizontal: boolean, base: number) {
+    return percentBounds(this.requested, horizontal, base);
   }
 
   override maxExtent(horizontal: boolean): number {

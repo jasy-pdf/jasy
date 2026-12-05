@@ -7,6 +7,7 @@ import {
   SizingParams,
   extentSpecs,
   resolveSize,
+  percentBounds,
 } from "../layout/box-constraints.ts";
 import { FlexLayoutHelper, HORIZONTAL_AXIS, type FlexMode } from "../layout/flex-layout.ts";
 import type { MainAlign, CrossAlign } from "../layout/alignment.ts";
@@ -125,6 +126,10 @@ export class RowElement extends SizedPDFElement {
 
   override relativeSizeFactor(horizontal: boolean): number | undefined {
     return horizontal ? this.requested.widthFactor : this.requested.heightFactor;
+  }
+
+  override percentBounds(horizontal: boolean, base: number) {
+    return percentBounds(this.requested, horizontal, base);
   }
 
   override maxExtent(horizontal: boolean): number {

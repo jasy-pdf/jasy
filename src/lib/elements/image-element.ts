@@ -17,6 +17,7 @@ import {
   extentSpecs,
   resolveSize,
   sizeAtOwnRatio,
+  percentBounds,
 } from "../layout/box-constraints.ts";
 import { LayoutContext, SizedPDFElement } from "./pdf-element.ts";
 import { diagnose, pageOf } from "../common/diagnostics.ts";
@@ -337,6 +338,10 @@ export class ImageElement extends SizedPDFElement {
 
   override relativeSizeFactor(horizontal: boolean): number | undefined {
     return horizontal ? this.widthFactor : this.heightFactor;
+  }
+
+  override percentBounds(horizontal: boolean, base: number) {
+    return percentBounds(this.sizing, horizontal, base);
   }
 
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {

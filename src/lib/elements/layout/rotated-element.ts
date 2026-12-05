@@ -56,6 +56,10 @@ export class RotatedElement extends PDFElement {
     return this.child.relativeSizeFactor(horizontal);
   }
 
+  override percentBounds(horizontal: boolean, base: number) {
+    return this.child.percentBounds(horizontal, base);
+  }
+
   override maxExtent(horizontal: boolean): number {
     return this.child.maxExtent(horizontal);
   }

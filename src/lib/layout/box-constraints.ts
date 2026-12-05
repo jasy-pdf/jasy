@@ -172,6 +172,20 @@ export function widthRules(s: SizingParams): SizingParams {
   };
 }
 
+/** Its min and max on one axis, resolved against `base`, when either is a percentage - the bounds a stack
+ *  clamps it into, since the child itself is offered no extent to resolve them against. */
+export function percentBounds(
+  s: SizingParams,
+  horizontal: boolean,
+  base: number,
+): { min: number; max: number } | undefined {
+  const spec = extentSpecs(s)[horizontal ? "width" : "height"];
+  if (spec.minFactor === undefined && spec.maxFactor === undefined) return undefined;
+  const min = resolveExtent(spec.min, spec.minFactor, base, true) ?? 0;
+  const max = resolveExtent(spec.max, spec.maxFactor, base, true) ?? Infinity;
+  return { min, max };
+}
+
 /** Split `SizingParams` into the per-axis form `resolveSize` takes. */
 export function extentSpecs(p: SizingParams): { width: ExtentSpec; height: ExtentSpec } {
   return {

@@ -182,15 +182,18 @@ export class FlexLayoutHelper {
       if (flexible) return flexible.getBasis(base);
       const factor = child.relativeSizeFactor(axis.mainHorizontal);
       if (factor !== undefined) return base * factor;
-      const cached = measured.get(child);
-      if (cached !== undefined) return cached;
-      // Measured UNCAPPED, the same way the single-line engine measures a plain child. Handing the
-      // line width in as a cap would silently squash a child wider than the line - CSS lets such a
-      // child overflow, and so does our own non-wrapping path. A stack holding a Spacer counts with its
-      // content too: its Spacer only grows into what is left once the line is laid out.
-      const main = axis.mainOf(child.measure(axis.measureConstraints(crossAvail, Infinity), ctx));
-      measured.set(child, main);
-      return main;
+      let main = measured.get(child);
+      if (main === undefined) {
+        // Measured UNCAPPED, the same way the single-line engine measures a plain child. Handing the
+        // line width in as a cap would silently squash a child wider than the line - CSS lets such a
+        // child overflow, and so does our own non-wrapping path. A stack holding a Spacer counts with
+        // its content too: its Spacer only grows into what is left once the line is laid out.
+        main = axis.mainOf(child.measure(axis.measureConstraints(crossAvail, Infinity), ctx));
+        measured.set(child, main);
+      }
+      // A `%` min or max is a bound, not a size: it clamps what was measured.
+      const bounds = base !== Infinity ? child.percentBounds(axis.mainHorizontal, base) : undefined;
+      return bounds ? clampInto(main, bounds) : main;
     };
 
     /** What a line of these children would occupy, resolving every `%` against ITS gap count. */
@@ -336,6 +339,7 @@ export class FlexLayoutHelper {
       flexFloor: new Map(),
       flexCeil: new Map(),
       flexExtent: new Map(),
+      bounds: new Map(),
     };
 
     measureLine(line);
@@ -391,6 +395,8 @@ interface FlexLine {
   readonly flexCeil: Map<PDFElement, number>;
   /** Each flex child's main extent once the leftover is shared out. */
   readonly flexExtent: Map<PDFElement, number>;
+  /** A fixed child's `%` min and max, resolved against the line, and its natural main extent. */
+  readonly bounds: Map<PDFElement, { min: number; max: number; natural: number }>;
 }
 
 /** A flex child's basis on this line: what it asked for, or less once the line has shrunk it. */
@@ -411,6 +417,26 @@ function mainCapFor(line: FlexLine, child: PDFElement): number {
     : Infinity;
 }
 
+/**
+ * A fixed child's constraints on the line. One with a `%` min or max is held at its natural size clamped
+ * into those bounds (CSS's hypothetical main size); its min outranks a shrink, as `min-width` does.
+ */
+function constraintsFor(
+  line: FlexLine,
+  child: PDFElement,
+  crossAvail: number,
+  cap = mainCapFor(line, child),
+): BoxConstraints {
+  const bounds = line.bounds.get(child);
+  if (!bounds) return line.axis.measureConstraints(crossAvail, cap);
+  return line.axis.flexConstraints(clampInto(Math.min(bounds.natural, cap), bounds), crossAvail);
+}
+
+/** A min outranks a max, as in CSS. */
+function clampInto(extent: number, bounds: { min: number; max: number }): number {
+  return Math.max(bounds.min, Math.min(extent, bounds.max));
+}
+
 /** Measures `child` and remembers the size with the constraints it answers. */
 function measureInto(line: FlexLine, child: PDFElement, constraints: BoxConstraints): Size {
   const size = child.measure(constraints, line.ctx);
@@ -422,7 +448,7 @@ function measureInto(line: FlexLine, child: PDFElement, constraints: BoxConstrai
 /** Measures a fixed child again at a new main cap, moving the line's totals with it. */
 function remeasure(line: FlexLine, child: PDFElement, cap: number): void {
   const before = line.axis.mainOf(line.sizes.get(child)!);
-  const size = measureInto(line, child, line.axis.measureConstraints(line.crossAvail, cap));
+  const size = measureInto(line, child, constraintsFor(line, child, line.crossAvail, cap));
   line.fixedMain += line.axis.mainOf(size) - before;
   line.crossUsed = Math.max(line.crossUsed, line.axis.crossOf(size));
 }
@@ -447,18 +473,31 @@ function measureLine(line: FlexLine): void {
           : axis.mainOf(
               child.measure(axis.measureConstraints(line.crossAvail, Infinity), line.ctx),
             );
-        const floor = Math.max(0, child.minIntrinsicMain(axis.mainHorizontal, line.ctx), content);
+        const bounds = child.percentBounds(axis.mainHorizontal, line.percentBase);
+        const floor = Math.max(
+          0,
+          child.minIntrinsicMain(axis.mainHorizontal, line.ctx),
+          content,
+          bounds?.min ?? 0,
+        );
         line.flexFloor.set(child, floor);
         // A max below the floor loses, as in CSS.
-        line.flexCeil.set(child, Math.max(floor, child.maxExtent(axis.mainHorizontal)));
+        const max = Math.min(child.maxExtent(axis.mainHorizontal), bounds?.max ?? Infinity);
+        line.flexCeil.set(child, Math.max(floor, max));
       }
       continue;
     }
-    const size = measureInto(
-      line,
-      child,
-      axis.measureConstraints(line.crossAvail, mainCapFor(line, child)),
-    );
+    const bounds =
+      line.percentBase !== Infinity && child.relativeSizeFactor(axis.mainHorizontal) === undefined
+        ? child.percentBounds(axis.mainHorizontal, line.percentBase)
+        : undefined;
+    if (bounds) {
+      const natural = axis.mainOf(
+        child.measure(axis.measureConstraints(line.crossAvail, Infinity), line.ctx),
+      );
+      line.bounds.set(child, { ...bounds, natural });
+    }
+    const size = measureInto(line, child, constraintsFor(line, child, line.crossAvail));
     line.fixedMain += axis.mainOf(size);
     line.crossUsed = Math.max(line.crossUsed, axis.crossOf(size));
   }
@@ -498,7 +537,14 @@ function shrinkLine(line: FlexLine): void {
       c,
       // Never above its natural size (the shrink only takes space away) and never below zero (when the
       // GAPS alone outgrow the line, a proportional share asks for more than a child has).
-      Math.min(naturalOf(c), Math.max(0, c.minIntrinsicMain(axis.mainHorizontal, line.ctx))),
+      Math.min(
+        naturalOf(c),
+        Math.max(
+          0,
+          c.minIntrinsicMain(axis.mainHorizontal, line.ctx),
+          line.bounds.get(c)?.min ?? 0,
+        ),
+      ),
     ]),
   );
 
@@ -737,9 +783,10 @@ function placeLine(
       const childCross = axis.crossOf(line.sizes.get(child)!);
       const size = place(
         child,
-        axis.measureConstraints(
+        constraintsFor(
+          line,
+          child,
           align === "stretch" && !regionSized ? crossExtent : line.crossAvail,
-          mainCapFor(line, child),
         ),
         axis.offsetAt(mainPos, crossOrigin + crossOffset(align, crossExtent, childCross)),
       );

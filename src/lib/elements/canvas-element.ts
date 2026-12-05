@@ -6,6 +6,7 @@ import {
   SizingParams,
   extentSpecs,
   resolveSize,
+  percentBounds,
 } from "../layout/box-constraints.ts";
 import type { CanvasPainter, CanvasSize } from "../canvas/painter.ts";
 import { LayoutContext, SizedPDFElement } from "./pdf-element.ts";
@@ -57,6 +58,10 @@ export class CanvasElement extends SizedPDFElement {
       paint: this.paintFn,
       alt: this.alt,
     };
+  }
+
+  override percentBounds(horizontal: boolean, base: number) {
+    return percentBounds(this.sizing, horizontal, base);
   }
 
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {

@@ -10,6 +10,7 @@ import {
   SizingParams,
   extentSpecs,
   resolveSize,
+  percentBounds,
 } from "../layout/box-constraints.ts";
 import { stackMinIntrinsic, withDeclaredExtent } from "../layout/min-intrinsic.ts";
 import { positionedIn } from "./layout/positioned-element.ts";
@@ -251,6 +252,10 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
 
   override relativeSizeFactor(horizontal: boolean): number | undefined {
     return horizontal ? this.sizeMemory.widthFactor : this.sizeMemory.heightFactor;
+  }
+
+  override percentBounds(horizontal: boolean, base: number) {
+    return percentBounds(this.sizeMemory, horizontal, base);
   }
 
   override maxExtent(horizontal: boolean): number {

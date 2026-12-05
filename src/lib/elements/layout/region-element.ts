@@ -6,6 +6,7 @@ import {
   SizingParams,
   extentSpecs,
   resolveSize,
+  percentBounds,
 } from "../../layout/box-constraints.ts";
 import { LayoutContext, PDFElement, SizedPDFElement } from "../pdf-element.ts";
 
@@ -91,6 +92,10 @@ export class RegionElement extends SizedPDFElement {
   /** A `%` size is a share of the stack it sits in, which has to know to resolve it - as for a Box. */
   override relativeSizeFactor(horizontal: boolean): number | undefined {
     return horizontal ? this.widthFactor : this.heightFactor;
+  }
+
+  override percentBounds(horizontal: boolean, base: number) {
+    return percentBounds(this.sizing, horizontal, base);
   }
 
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {

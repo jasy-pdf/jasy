@@ -35,6 +35,10 @@ export class ExpandedElement extends FlexiblePDFElement implements Fragmentable 
     return this.child.maxExtent(horizontal);
   }
 
+  override percentBounds(horizontal: boolean, base: number) {
+    return this.child.percentBounds(horizontal, base);
+  }
+
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
     Validator.validateFlexElement(this);
     const size = this.sizeWith(constraints, ctx, offset);
