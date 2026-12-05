@@ -1,3 +1,4 @@
+import { reportUnresolvedPercent } from "../layout/unresolved-percent.ts";
 import { widthRules } from "../layout/box-constraints.ts";
 import { flexibleOf } from "../layout/flex-item.ts";
 import { FlexLayoutHelper, VERTICAL_AXIS, type FlexMode } from "../layout/flex-layout.ts";
@@ -251,6 +252,7 @@ export class ContainerElement extends SizedPDFElement implements Fragmentable {
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
     this.x = offset.x;
     this.y = offset.y;
+    reportUnresolvedPercent(this, extentSpecs(this.requested), constraints, ctx);
     const size = this.sizeWith(constraints, ctx, "layout");
     this.width = size.width;
     this.height = size.height;

@@ -1,3 +1,4 @@
+import { reportUnresolvedPercent } from "../layout/unresolved-percent.ts";
 import { flexibleOf, hasPercentPaddingItem } from "../layout/flex-item.ts";
 import {
   BoxConstraints,
@@ -162,6 +163,7 @@ export class RowElement extends SizedPDFElement {
     this.x = offset.x;
     this.y = offset.y;
     this.reportIgnoredBreak(ctx);
+    reportUnresolvedPercent(this, extentSpecs(this.requested), constraints, ctx);
     const size = this.sizeWith(constraints, ctx, "layout");
     this.width = size.width;
     this.height = size.height;

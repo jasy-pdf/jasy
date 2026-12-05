@@ -1,3 +1,4 @@
+import { reportUnresolvedPercent } from "../../layout/unresolved-percent.ts";
 import {
   BoxConstraints,
   Offset,
@@ -96,6 +97,7 @@ export class RegionElement extends SizedPDFElement {
     // Laid out in a Flow's template, it belongs to that page; anywhere else it has no meaning.
     if (!ctx.flowPage) throw new RegionOutsideFlowError();
     this.claim(ctx.flowPage);
+    reportUnresolvedPercent(this, this.specs(), constraints, ctx);
     const size = this.sizeFor(constraints);
     this.x = offset.x;
     this.y = offset.y;
@@ -114,15 +116,20 @@ export class RegionElement extends SizedPDFElement {
     return this.sizeFor(constraints);
   }
 
-  /** Its size under these constraints - the one computation both `measure` and layout use. */
-  private sizeFor(constraints: BoxConstraints): Size {
-    const specs = extentSpecs({
+  /** What it was asked for, per axis. */
+  private specs() {
+    return extentSpecs({
       ...this.sizing,
       width: this.requested.width,
       height: this.requested.height,
       widthFactor: this.widthFactor,
       heightFactor: this.heightFactor,
     });
+  }
+
+  /** Its size under these constraints - the one computation both `measure` and layout use. */
+  private sizeFor(constraints: BoxConstraints): Size {
+    const specs = this.specs();
     const resolved = resolveSize(specs.width, specs.height, this.sizing.aspectRatio, constraints);
     const bounds = resolved.constraints;
     return {

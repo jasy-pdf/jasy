@@ -1,3 +1,4 @@
+import { reportUnresolvedPercent } from "../layout/unresolved-percent.ts";
 import type { RadiusSpec } from "../common/radius.ts";
 import {
   readImageDimensions,
@@ -339,6 +340,7 @@ export class ImageElement extends SizedPDFElement {
   }
 
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
+    reportUnresolvedPercent(this, this.specs(), constraints, ctx);
     const size = this.sizeFor(constraints);
     if (size.guessed) this.reportUnsized(ctx);
     this.x = offset.x;
@@ -368,6 +370,17 @@ export class ImageElement extends SizedPDFElement {
     });
   }
 
+  /** What it was asked for, per axis. */
+  private specs() {
+    return extentSpecs({
+      ...this.sizing,
+      width: this.requested.width,
+      height: this.requested.height,
+      widthFactor: this.widthFactor,
+      heightFactor: this.heightFactor,
+    });
+  }
+
   /** Its size under these constraints - the one computation both `measure` and layout use. `guessed`:
    *  a side that would have followed the file's own size did not, because that size was unknown. */
   private sizeFor(constraints: BoxConstraints): {
@@ -377,13 +390,7 @@ export class ImageElement extends SizedPDFElement {
   } {
     // Relative sizing: a fixed size or a fraction of the offered box (fraction only in a bounded axis).
     // Read from `requested` (not this.width/height, which we overwrite below) so every pass re-resolves.
-    const specs = extentSpecs({
-      ...this.sizing,
-      width: this.requested.width,
-      height: this.requested.height,
-      widthFactor: this.widthFactor,
-      heightFactor: this.heightFactor,
-    });
+    const specs = this.specs();
     // An explicit `aspectRatio` wins over the image's own.
     const resolved = resolveSize(specs.width, specs.height, this.sizing.aspectRatio, constraints);
     let w = resolved.width;

@@ -1,3 +1,4 @@
+import { reportUnresolvedPercent } from "../../layout/unresolved-percent.ts";
 import {
   BoxConstraints,
   Offset,
@@ -34,6 +35,7 @@ export class SizedBoxElement extends SizedPDFElement implements Fragmentable {
   }
 
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
+    reportUnresolvedPercent(this, extentSpecs(this.sizing), constraints, ctx);
     const size = this.sizeWith(constraints, ctx, "layout");
     this.x = offset.x;
     this.y = offset.y;

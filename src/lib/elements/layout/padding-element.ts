@@ -1,3 +1,4 @@
+import { reportUnresolvedPercentInsets } from "../../layout/unresolved-percent.ts";
 import { Validator } from "../../validators/element-validator.ts";
 import {
   PDFElement,
@@ -139,6 +140,9 @@ export class PaddingElement extends SizedPDFElement implements Fragmentable {
   }
 
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
+    if (this.hasPercentSide) {
+      reportUnresolvedPercentInsets(this, this.percentBase(constraints.maxWidth, ctx), ctx);
+    }
     const size = this.sizeWith(constraints, ctx, "layout");
     this.x = offset.x;
     this.y = offset.y;

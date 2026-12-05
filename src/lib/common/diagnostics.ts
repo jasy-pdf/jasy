@@ -25,7 +25,10 @@ export type DiagnosticCode =
   | "missing-glyphs"
   /** An image whose own size was not known at layout (a URL first built in a `PageBuilder`), so the
    *  axis it would have derived fills what it is offered instead. */
-  | "image-unsized";
+  | "image-unsized"
+  /** A `%` size or inset where the axis it resolves against is open (a `%` height in a Column that
+   *  grows with its content), so it does nothing. */
+  | "percent-unresolved";
 
 export interface Diagnostic {
   code: DiagnosticCode;

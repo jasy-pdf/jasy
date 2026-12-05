@@ -1,3 +1,4 @@
+import { reportUnresolvedPercent } from "../layout/unresolved-percent.ts";
 import { readFileBytes } from "../platform/node-fs.ts";
 import { SvgParseError, svgSize, svgToIr, type SvgSize } from "../svg/index.ts";
 import {
@@ -151,7 +152,8 @@ export class SvgElement extends SizedPDFElement {
     };
   }
 
-  calculateLayout(constraints: BoxConstraints, offset: Offset, _ctx: LayoutContext): Size {
+  calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
+    reportUnresolvedPercent(this, this.specs(), constraints, ctx);
     const size = this.sizeFor(constraints);
     this.x = offset.x;
     this.y = offset.y;
@@ -164,15 +166,20 @@ export class SvgElement extends SizedPDFElement {
     return this.sizeFor(constraints);
   }
 
-  /** Its size under these constraints - the one computation both `measure` and layout use. */
-  private sizeFor(constraints: BoxConstraints): Size {
-    const specs = extentSpecs({
+  /** What it was asked for, per axis. */
+  private specs() {
+    return extentSpecs({
       ...this.sizing,
       width: this.requested.width,
       height: this.requested.height,
       widthFactor: this.widthFactor,
       heightFactor: this.heightFactor,
     });
+  }
+
+  /** Its size under these constraints - the one computation both `measure` and layout use. */
+  private sizeFor(constraints: BoxConstraints): Size {
+    const specs = this.specs();
     const resolved = resolveSize(specs.width, specs.height, this.sizing.aspectRatio, constraints);
     let w = resolved.width;
     let h = resolved.height;

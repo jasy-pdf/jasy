@@ -1,3 +1,4 @@
+import { reportUnresolvedPercent } from "../layout/unresolved-percent.ts";
 import { widthRules } from "../layout/box-constraints.ts";
 import type { RadiusSpec } from "../common/radius.ts";
 import type { GradientInput } from "../common/gradient.ts";
@@ -303,6 +304,7 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
   }
 
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
+    reportUnresolvedPercent(this, extentSpecs(this.sizeMemory), constraints, ctx);
     return this.sizeWith(constraints, ctx, offset);
   }
 
