@@ -1,9 +1,11 @@
+import { reportUnresolvedPercent } from "../../layout/unresolved-percent.ts";
 import {
   BoxConstraints,
   Offset,
   Size,
   extentSpecs,
   resolveSize,
+  percentBounds,
 } from "../../layout/box-constraints.ts";
 import { Fragmentable, FragmentResult, isFragmentable } from "../../layout/fragmentation.ts";
 import { LayoutContext, PDFElement, SizedPDFElement } from "../pdf-element.ts";
@@ -23,6 +25,7 @@ interface SizedBoxElementParams {
  * Empty, it holds the space. It draws nothing.
  */
 export class SizedBoxElement extends SizedPDFElement implements Fragmentable {
+  static override readonly displayName: string = "SizedBox";
   private readonly child?: PDFElement;
   private readonly sizing: Omit<SizedBoxElementParams, "child">;
 
@@ -33,6 +36,7 @@ export class SizedBoxElement extends SizedPDFElement implements Fragmentable {
   }
 
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
+    reportUnresolvedPercent(this, extentSpecs(this.sizing), constraints, ctx);
     const size = this.sizeWith(constraints, ctx, "layout");
     this.x = offset.x;
     this.y = offset.y;
@@ -76,6 +80,10 @@ export class SizedBoxElement extends SizedPDFElement implements Fragmentable {
 
   override relativeSizeFactor(horizontal: boolean): number | undefined {
     return horizontal ? this.sizing.widthFactor : this.sizing.heightFactor;
+  }
+
+  override percentBounds(horizontal: boolean, base: number) {
+    return percentBounds(this.sizing, horizontal, base);
   }
 
   override layoutChildren(): readonly PDFElement[] {

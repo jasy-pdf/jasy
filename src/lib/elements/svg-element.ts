@@ -1,3 +1,4 @@
+import { reportUnresolvedPercent } from "../layout/unresolved-percent.ts";
 import { readFileBytes } from "../platform/node-fs.ts";
 import { SvgParseError, svgSize, svgToIr, type SvgSize } from "../svg/index.ts";
 import {
@@ -8,6 +9,7 @@ import {
   extentSpecs,
   resolveSize,
   sizeAtOwnRatio,
+  percentBounds,
 } from "../layout/box-constraints.ts";
 import { LayoutContext, SizedPDFElement } from "./pdf-element.ts";
 import { IMAGE_FETCH_LIMITS, ImageUrlError, isImageUrl } from "./image-element.ts";
@@ -55,6 +57,7 @@ function readSource(path: string): Uint8Array {
  * renderer for a subtree built during layout), and a dead link stops the render naming it.
  */
 export class SvgElement extends SizedPDFElement {
+  static override readonly displayName: string = "Svg";
   private source?: string;
   private intrinsic?: SvgSize;
   private readonly url?: string;
@@ -150,7 +153,12 @@ export class SvgElement extends SizedPDFElement {
     };
   }
 
-  calculateLayout(constraints: BoxConstraints, offset: Offset, _ctx: LayoutContext): Size {
+  override percentBounds(horizontal: boolean, base: number) {
+    return percentBounds(this.sizing, horizontal, base);
+  }
+
+  calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
+    reportUnresolvedPercent(this, this.specs(), constraints, ctx);
     const size = this.sizeFor(constraints);
     this.x = offset.x;
     this.y = offset.y;
@@ -163,15 +171,20 @@ export class SvgElement extends SizedPDFElement {
     return this.sizeFor(constraints);
   }
 
-  /** Its size under these constraints - the one computation both `measure` and layout use. */
-  private sizeFor(constraints: BoxConstraints): Size {
-    const specs = extentSpecs({
+  /** What it was asked for, per axis. */
+  private specs() {
+    return extentSpecs({
       ...this.sizing,
       width: this.requested.width,
       height: this.requested.height,
       widthFactor: this.widthFactor,
       heightFactor: this.heightFactor,
     });
+  }
+
+  /** Its size under these constraints - the one computation both `measure` and layout use. */
+  private sizeFor(constraints: BoxConstraints): Size {
+    const specs = this.specs();
     const resolved = resolveSize(specs.width, specs.height, this.sizing.aspectRatio, constraints);
     let w = resolved.width;
     let h = resolved.height;

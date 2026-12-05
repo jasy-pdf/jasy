@@ -12,6 +12,7 @@ interface LineElementParams extends SizedElement {
 }
 
 export class LineElement extends SizedPDFElement {
+  static override readonly displayName: string = "Line";
   private color?: Color;
   private strokeWidth?: number;
   private xEnd: number;

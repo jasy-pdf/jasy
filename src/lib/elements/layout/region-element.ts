@@ -1,3 +1,4 @@
+import { reportUnresolvedPercent } from "../../layout/unresolved-percent.ts";
 import {
   BoxConstraints,
   Offset,
@@ -5,6 +6,7 @@ import {
   SizingParams,
   extentSpecs,
   resolveSize,
+  percentBounds,
 } from "../../layout/box-constraints.ts";
 import { LayoutContext, PDFElement, SizedPDFElement } from "../pdf-element.ts";
 
@@ -42,6 +44,7 @@ export class RegionReusedError extends Error {
  * offered, as a Canvas does. The Flow claims it, then hands it the piece of content that fits.
  */
 export class RegionElement extends SizedPDFElement {
+  static override readonly displayName: string = "Region";
   private requested: { width?: number; height?: number };
   private sizing: SizingParams;
   private widthFactor?: number;
@@ -91,10 +94,15 @@ export class RegionElement extends SizedPDFElement {
     return horizontal ? this.widthFactor : this.heightFactor;
   }
 
+  override percentBounds(horizontal: boolean, base: number) {
+    return percentBounds(this.sizing, horizontal, base);
+  }
+
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
     // Laid out in a Flow's template, it belongs to that page; anywhere else it has no meaning.
     if (!ctx.flowPage) throw new RegionOutsideFlowError();
     this.claim(ctx.flowPage);
+    reportUnresolvedPercent(this, this.specs(), constraints, ctx);
     const size = this.sizeFor(constraints);
     this.x = offset.x;
     this.y = offset.y;
@@ -113,15 +121,20 @@ export class RegionElement extends SizedPDFElement {
     return this.sizeFor(constraints);
   }
 
-  /** Its size under these constraints - the one computation both `measure` and layout use. */
-  private sizeFor(constraints: BoxConstraints): Size {
-    const specs = extentSpecs({
+  /** What it was asked for, per axis. */
+  private specs() {
+    return extentSpecs({
       ...this.sizing,
       width: this.requested.width,
       height: this.requested.height,
       widthFactor: this.widthFactor,
       heightFactor: this.heightFactor,
     });
+  }
+
+  /** Its size under these constraints - the one computation both `measure` and layout use. */
+  private sizeFor(constraints: BoxConstraints): Size {
+    const specs = this.specs();
     const resolved = resolveSize(specs.width, specs.height, this.sizing.aspectRatio, constraints);
     const bounds = resolved.constraints;
     return {

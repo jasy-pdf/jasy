@@ -1,3 +1,4 @@
+import { reportUnresolvedPercent } from "../layout/unresolved-percent.ts";
 import { flexibleOf, hasPercentPaddingItem } from "../layout/flex-item.ts";
 import {
   BoxConstraints,
@@ -6,6 +7,7 @@ import {
   SizingParams,
   extentSpecs,
   resolveSize,
+  percentBounds,
 } from "../layout/box-constraints.ts";
 import { FlexLayoutHelper, HORIZONTAL_AXIS, type FlexMode } from "../layout/flex-layout.ts";
 import type { MainAlign, CrossAlign } from "../layout/alignment.ts";
@@ -70,6 +72,7 @@ interface RowElementParams extends WithChildren {
 const WIDE_EPSILON = 0.01;
 
 export class RowElement extends SizedPDFElement {
+  static override readonly displayName: string = "Row";
   private children: PDFElement[];
   private gap: number;
   private main: MainAlign;
@@ -125,6 +128,10 @@ export class RowElement extends SizedPDFElement {
     return horizontal ? this.requested.widthFactor : this.requested.heightFactor;
   }
 
+  override percentBounds(horizontal: boolean, base: number) {
+    return percentBounds(this.requested, horizontal, base);
+  }
+
   override maxExtent(horizontal: boolean): number {
     return (horizontal ? this.requested.maxWidth : this.requested.maxHeight) ?? Infinity;
   }
@@ -161,6 +168,7 @@ export class RowElement extends SizedPDFElement {
     this.x = offset.x;
     this.y = offset.y;
     this.reportIgnoredBreak(ctx);
+    reportUnresolvedPercent(this, extentSpecs(this.requested), constraints, ctx);
     const size = this.sizeWith(constraints, ctx, "layout");
     this.width = size.width;
     this.height = size.height;

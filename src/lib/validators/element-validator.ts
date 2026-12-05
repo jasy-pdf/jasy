@@ -1,3 +1,4 @@
+import { elementName } from "../common/diagnostics.ts";
 import { flexibleOf } from "../layout/flex-item.ts";
 import { PDFDocumentElement } from "../elements/pdf-document-element.ts";
 import {
@@ -33,7 +34,7 @@ export class Validator {
       // empty spacer); only a NEGATIVE size is invalid.
       if ((width !== undefined && width < 0) || (height !== undefined && height < 0)) {
         throw new Error(
-          `Element ${element.constructor.name} has invalid size (width: ${width}, height: ${height})`,
+          `Element ${elementName(element)} has invalid size (width: ${width}, height: ${height})`,
         );
       }
     }
@@ -51,7 +52,7 @@ export class Validator {
     // legitimate (a hairline divider); only a NEGATIVE size is invalid.
     if (width === undefined || height === undefined || width < 0 || height < 0) {
       throw new Error(
-        `Element ${element.constructor.name} has invalid size (width: ${width}, height: ${height})`,
+        `Element ${elementName(element)} has invalid size (width: ${width}, height: ${height})`,
       );
     }
   }
@@ -79,7 +80,7 @@ export class Validator {
     if (hasChildProp<FlexiblePDFElement>(element)) {
       if (flexibleOf(element.child) !== undefined) {
         throw new Error(
-          `Flexible element ${element.constructor.name} cannot hold another flexible element`,
+          `Flexible element ${elementName(element)} cannot hold another flexible element`,
         );
       }
     }

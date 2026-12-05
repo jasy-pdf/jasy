@@ -11,6 +11,7 @@ import { BoxConstraints, Offset, Size } from "../../layout/box-constraints.ts";
  * w.r.t. pagination (it moves whole to the next page rather than splitting mid-rotation).
  */
 export class RotatedElement extends PDFElement {
+  static override readonly displayName: string = "Rotated";
   private angle: number; // degrees, clockwise as seen on the page
   private child: PDFElement;
   private x = 0;
@@ -53,6 +54,10 @@ export class RotatedElement extends PDFElement {
   // It is never split - half a rotation on each page means nothing - so a break INSIDE stays inside.
   override relativeSizeFactor(horizontal: boolean): number | undefined {
     return this.child.relativeSizeFactor(horizontal);
+  }
+
+  override percentBounds(horizontal: boolean, base: number) {
+    return this.child.percentBounds(horizontal, base);
   }
 
   override maxExtent(horizontal: boolean): number {

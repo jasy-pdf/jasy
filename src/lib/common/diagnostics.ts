@@ -25,7 +25,10 @@ export type DiagnosticCode =
   | "missing-glyphs"
   /** An image whose own size was not known at layout (a URL first built in a `PageBuilder`), so the
    *  axis it would have derived fills what it is offered instead. */
-  | "image-unsized";
+  | "image-unsized"
+  /** A `%` size or inset where the axis it resolves against is open (a `%` height in a Column that
+   *  grows with its content), so it does nothing. */
+  | "percent-unresolved";
 
 export interface Diagnostic {
   code: DiagnosticCode;
@@ -45,9 +48,6 @@ export type DiagnosticHandler = (diagnostic: Diagnostic) => void;
 type Fallback = "warn" | "silent";
 
 const EXCERPT = 40;
-
-/** Engine classes whose factory carries another name. */
-const FACTORY: Record<string, string> = { Rectangle: "Box", Container: "Column" };
 
 export class Diagnostics {
   private handler?: DiagnosticHandler;
@@ -72,14 +72,18 @@ export class Diagnostics {
   }
 }
 
+/** What an element is called in a message: its factory name, which survives a minifier. */
+export function elementName(el: object): string {
+  const named = el as { displayName?: () => string };
+  return typeof named.displayName === "function" ? named.displayName() : el.constructor.name;
+}
+
 /** The element's kind and the first text inside it, from what every element exposes. */
 function describe(about: object): { element?: string; text?: string } {
-  const name = about.constructor?.name;
-  if (!name || name === "Object") return {};
+  if (typeof (about as { displayName?: unknown }).displayName !== "function") return {};
   const text = firstText(about, 0);
-  const kind = name.replace(/Element$/, "");
   return {
-    element: FACTORY[kind] ?? kind,
+    element: elementName(about),
     ...(text ? { text: text.length > EXCERPT ? `${text.slice(0, EXCERPT - 1)}…` : text } : {}),
   };
 }
@@ -92,7 +96,7 @@ interface Walkable {
 function firstText(el: object, depth: number): string | undefined {
   if (depth > 32) return undefined;
   const node = el as Walkable;
-  if (node.constructor?.name === "TextElement") {
+  if (elementName(el) === "Text") {
     const content = node.getProps?.().content;
     const s =
       typeof content === "string"

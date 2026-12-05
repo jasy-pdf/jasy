@@ -12,6 +12,7 @@ import { Fragmentable, FragmentResult, isFragmentable } from "../../layout/fragm
 interface ExpandedElementParams extends FlexibleElement, WithChild {}
 
 export class ExpandedElement extends FlexiblePDFElement implements Fragmentable {
+  static override readonly displayName: string = "Expanded";
   private child: PDFElement;
   private x: number = 0;
   private y: number = 0;
@@ -32,6 +33,10 @@ export class ExpandedElement extends FlexiblePDFElement implements Fragmentable 
   /** And the ceiling is the child's. */
   override maxExtent(horizontal: boolean): number {
     return this.child.maxExtent(horizontal);
+  }
+
+  override percentBounds(horizontal: boolean, base: number) {
+    return this.child.percentBounds(horizontal, base);
   }
 
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
@@ -64,6 +69,9 @@ export class ExpandedElement extends FlexiblePDFElement implements Fragmentable 
       width,
       constraints.minHeight,
       constraints.hasBoundedHeight ? constraints.maxHeight : Infinity,
+      // The flex item is the child, so the line it resolves its `%` against is its own too.
+      constraints.percentWidth,
+      constraints.percentHeight,
     );
     const childSize = offset
       ? this.child.calculateLayout(childConstraints, { x: offset.x, y: offset.y }, ctx)

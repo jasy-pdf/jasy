@@ -1,3 +1,4 @@
+import { reportUnresolvedPercent } from "../layout/unresolved-percent.ts";
 import { widthRules } from "../layout/box-constraints.ts";
 import type { RadiusSpec } from "../common/radius.ts";
 import type { GradientInput } from "../common/gradient.ts";
@@ -9,6 +10,7 @@ import {
   SizingParams,
   extentSpecs,
   resolveSize,
+  percentBounds,
 } from "../layout/box-constraints.ts";
 import { stackMinIntrinsic, withDeclaredExtent } from "../layout/min-intrinsic.ts";
 import { positionedIn } from "./layout/positioned-element.ts";
@@ -83,6 +85,7 @@ interface RectangleElementParams extends SizedElement, WithChildren {
 }
 
 export class RectangleElement extends SizedPDFElement implements Fragmentable {
+  static override readonly displayName: string = "Box";
   private children: PDFElement[] = [];
   private color: Color;
   private backgroundColor?: Color | GradientInput;
@@ -251,6 +254,10 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
     return horizontal ? this.sizeMemory.widthFactor : this.sizeMemory.heightFactor;
   }
 
+  override percentBounds(horizontal: boolean, base: number) {
+    return percentBounds(this.sizeMemory, horizontal, base);
+  }
+
   override maxExtent(horizontal: boolean): number {
     return (horizontal ? this.sizeMemory.maxWidth : this.sizeMemory.maxHeight) ?? Infinity;
   }
@@ -302,6 +309,7 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
   }
 
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
+    reportUnresolvedPercent(this, extentSpecs(this.sizeMemory), constraints, ctx);
     return this.sizeWith(constraints, ctx, offset);
   }
 

@@ -23,6 +23,7 @@ import { diagnose, pageOf } from "../../common/diagnostics.ts";
  * swallowing either intent.
  */
 export class KeepTogetherElement extends ProxyElement {
+  static override readonly displayName: string = "KeepTogether";
   constructor({ child }: { child: PDFElement }) {
     super(child);
   }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { Document, Page, renderToBytes } from "../../../src/lib/index.ts";
+import { Box, Document, Expanded, Page, Row, Text, renderToBytes } from "../../../src/lib/index.ts";
 import { TextElement } from "../../../src/lib/elements/text-element.ts";
 import { deeplyNested } from "../support/deep-nesting.ts";
 
@@ -22,5 +22,22 @@ describe("layout cost does not grow with nesting depth", () => {
 
   it("depth does not change it", async () => {
     expect(await layoutsPerLeaf(8)).toBe(await layoutsPerLeaf(2));
+  });
+});
+
+describe("a wrapping Row asks each flex child's content floor once", () => {
+  // Choosing the lines tries every child against every candidate line; what its content needs does not
+  // depend on the line, so asking it per try turned linear work quadratic.
+  const intrinsicPerChild = async (n: number) => {
+    const spy = vi.spyOn(TextElement.prototype, "minIntrinsicMain");
+    const kids = Array.from({ length: n }, () => Expanded(Box([Text("some words here")])));
+    await renderToBytes(Document([Page([Row({ wrap: true }, kids)])]));
+    const calls = spy.mock.calls.length / n;
+    spy.mockRestore();
+    return calls;
+  };
+
+  it("however many children share the Row", async () => {
+    expect(await intrinsicPerChild(120)).toBe(await intrinsicPerChild(30));
   });
 });

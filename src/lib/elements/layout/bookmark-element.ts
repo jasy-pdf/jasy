@@ -9,6 +9,7 @@ import { ProxyElement } from "./proxy-element.ts";
  * only the first piece carries the entry - a chapter is listed once.
  */
 export class BookmarkElement extends ProxyElement {
+  static override readonly displayName: string = "Bookmark";
   private title: string;
   private level: number;
 

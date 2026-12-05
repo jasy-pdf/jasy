@@ -48,6 +48,7 @@ export interface TextFieldParams {
  * and emits a `formfield` IR node that becomes a Widget annotation + /AcroForm field at the seam.
  */
 export class TextFieldElement extends SizedPDFElement {
+  static override readonly displayName: string = "TextField";
   private spec: TextFieldSpec;
   private style: FieldStyle;
   private requested: { width?: number; height?: number; fontSize: number };

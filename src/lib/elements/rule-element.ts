@@ -27,6 +27,12 @@ interface Run {
  * runs, so the margin is the rule's whole extent across the line.
  */
 export class RuleElement extends SizedPDFElement {
+  override displayName(): string {
+    // A subclass is named by its own class, as everywhere else.
+    if (this.constructor !== RuleElement) return super.displayName();
+    return this.vertical ? "VerticalDivider" : "Divider";
+  }
+
   private readonly vertical: boolean;
   private readonly color: Color;
   private readonly thickness: number;

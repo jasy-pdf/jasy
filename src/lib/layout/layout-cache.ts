@@ -69,6 +69,8 @@ interface Key {
   maxWidth: number;
   minHeight: number;
   maxHeight: number;
+  percentWidth?: number;
+  percentHeight?: number;
   context: ContextKey;
 }
 
@@ -77,6 +79,8 @@ const keyOf = (c: BoxConstraints, ctx: LayoutContext, onPage: boolean): Key => (
   maxWidth: c.maxWidth,
   minHeight: c.minHeight,
   maxHeight: c.maxHeight,
+  percentWidth: c.percentWidth,
+  percentHeight: c.percentHeight,
   context: contextKeyOf(ctx, onPage),
 });
 
@@ -85,6 +89,8 @@ const sameKey = (a: Key, b: Key): boolean =>
   a.maxWidth === b.maxWidth &&
   a.minHeight === b.minHeight &&
   a.maxHeight === b.maxHeight &&
+  a.percentWidth === b.percentWidth &&
+  a.percentHeight === b.percentHeight &&
   sameContext(a.context, b.context);
 
 /**

@@ -54,8 +54,19 @@ function resolveSize(
   input: PageSizeInput | undefined,
 ): Pick<PDFPageConfig, "pageSize" | "customSize"> {
   if (input !== undefined && typeof input === "object") {
+    if (Array.isArray(input)) {
+      throw new Error(
+        `Invalid page size [${input.join(", ")}]: a custom size is { width, height } in points, or mm(width, height).`,
+      );
+    }
     const f = input.unit === "mm" ? MM_TO_PT : 1;
-    return { pageSize: PageSize.A4, customSize: [input.width * f, input.height * f] };
+    const [width, height] = [input.width * f, input.height * f];
+    if (!(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))) {
+      throw new Error(
+        `Invalid page size { width: ${input.width}, height: ${input.height} }: both must be positive numbers.`,
+      );
+    }
+    return { pageSize: PageSize.A4, customSize: [width, height] };
   }
   return { pageSize: input !== undefined ? toPageSize(input) : PageSize.A4 };
 }

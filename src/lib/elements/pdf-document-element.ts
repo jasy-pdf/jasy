@@ -9,6 +9,7 @@ interface PDFDocumentParams extends WithChildren {
   defaultTextStyle?: Partial<ResolvedTextStyle>;
 }
 export class PDFDocumentElement extends PDFElement {
+  static override readonly displayName: string = "Document";
   private children: PageElement[];
   private defaultTextStyle?: Partial<ResolvedTextStyle>;
 

@@ -9,6 +9,7 @@ import { ProxyElement } from "./proxy-element.ts";
  * to look like a link. Split across pages, every piece stays clickable.
  */
 export class LinkElement extends ProxyElement {
+  static override readonly displayName: string = "Link";
   private href?: string;
   private dest?: string;
 

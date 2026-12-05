@@ -1,3 +1,4 @@
+import { reportUnresolvedPercent } from "../layout/unresolved-percent.ts";
 import {
   BoxConstraints,
   Offset,
@@ -5,6 +6,7 @@ import {
   SizingParams,
   extentSpecs,
   resolveSize,
+  percentBounds,
 } from "../layout/box-constraints.ts";
 import type { CanvasPainter, CanvasSize } from "../canvas/painter.ts";
 import { LayoutContext, SizedPDFElement } from "./pdf-element.ts";
@@ -28,6 +30,7 @@ interface CanvasElementParams extends SizingParams {
  * resolved size: a drawing written against `size.width` works at any box.
  */
 export class CanvasElement extends SizedPDFElement {
+  static override readonly displayName: string = "Canvas";
   private paintFn: CanvasPaint;
   private alt?: string;
   private requested: { width?: number; height?: number };
@@ -57,7 +60,12 @@ export class CanvasElement extends SizedPDFElement {
     };
   }
 
-  calculateLayout(constraints: BoxConstraints, offset: Offset, _ctx: LayoutContext): Size {
+  override percentBounds(horizontal: boolean, base: number) {
+    return percentBounds(this.sizing, horizontal, base);
+  }
+
+  calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
+    reportUnresolvedPercent(this, this.specs(), constraints, ctx);
     const size = this.sizeFor(constraints);
     this.x = offset.x;
     this.y = offset.y;
@@ -70,15 +78,20 @@ export class CanvasElement extends SizedPDFElement {
     return this.sizeFor(constraints);
   }
 
-  /** Its size under these constraints - the one computation both `measure` and layout use. */
-  private sizeFor(constraints: BoxConstraints): Size {
-    const specs = extentSpecs({
+  /** What it was asked for, per axis. */
+  private specs() {
+    return extentSpecs({
       ...this.sizing,
       width: this.requested.width,
       height: this.requested.height,
       widthFactor: this.widthFactor,
       heightFactor: this.heightFactor,
     });
+  }
+
+  /** Its size under these constraints - the one computation both `measure` and layout use. */
+  private sizeFor(constraints: BoxConstraints): Size {
+    const specs = this.specs();
     const resolved = resolveSize(specs.width, specs.height, this.sizing.aspectRatio, constraints);
     const bounds = resolved.constraints;
 

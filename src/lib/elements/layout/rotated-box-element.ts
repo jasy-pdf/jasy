@@ -13,6 +13,7 @@ import { BoxConstraints, Offset, Size } from "../../layout/box-constraints.ts";
  * onto the swapped box.
  */
 export class RotatedBoxElement extends PDFElement {
+  static override readonly displayName: string = "RotatedBox";
   private turns: number; // normalized 0..3, clockwise
   private child: PDFElement;
   private x = 0;

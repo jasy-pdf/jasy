@@ -37,6 +37,7 @@ export interface CheckboxParams {
  * emits a `formfield` IR node whose checkbox spec bakes an /AP checkmark at the seam.
  */
 export class CheckboxElement extends SizedPDFElement {
+  static override readonly displayName: string = "Checkbox";
   private spec: CheckboxSpec;
   private style: FieldStyle;
   private size: number;
