@@ -79,7 +79,7 @@ export class PaddingElement extends SizedPDFElement implements Fragmentable {
   private inside(width: number, ctx: LayoutContext) {
     const [top, right, bottom, left] = resolveEdges(this.margin, this.percentBase(width, ctx));
     return {
-      width: width - left - right,
+      width: Math.max(0, width - left - right),
       ctx: insetContext(this.childContext(ctx), top + bottom),
       top,
       bottom,

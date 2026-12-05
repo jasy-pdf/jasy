@@ -5,6 +5,7 @@ import {
   Document,
   Expanded,
   LayoutBuilder,
+  Padding,
   Page,
   PageBreak,
   Row,
@@ -133,6 +134,14 @@ describe("LayoutBuilder", () => {
         built.measure(at(300), ctx);
         const packed = packChildren([Text("a"), built], 1000, 100, ctx);
         expect(packed.remainder).toEqual([built]);
+      });
+
+      it("inside a Padding wider than the region, at the width 0 it is laid out at", () => {
+        const built = Padding(
+          { left: 60, right: 60 },
+          LayoutBuilder(({ width }) => Column({ breakBefore: width < 0 }, [Text("b")])),
+        );
+        expect(packChildren([Text("a"), built], 1000, 100, ctx).remainder).toEqual([]);
       });
 
       it("and no break where it is wide", () => {
