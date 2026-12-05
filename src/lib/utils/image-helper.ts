@@ -299,11 +299,6 @@ export function readImageDimensions(buffer: Uint8Array): ImageDimensions {
 }
 
 /**
- * Converts the given image to grayscale and returns its binary data.
- * @param imagePath Path to the input image file.
- * @returns Promise that resolves with the binary data of the grayscale image.
- */
-/**
  * Decodes a PNG into raw DeviceRGB samples, Flate-compressed, ready to embed as a PDF
  * image XObject. A PNG file is NOT a valid `/FlateDecode` stream (it's a signature plus
  * chunks of filtered, zlib-compressed scanlines), so it must be decoded first. DeviceRGB has
@@ -336,35 +331,6 @@ export async function decodePngToRgbFlate(
     width,
     height,
   };
-}
-
-export async function convertImageToGrayscaleBuffer(imagePath: string): Promise<Uint8Array> {
-  // We get the image from the buffer (jimp lazily loaded - see decodePngToRgbFlate).
-  const { Jimp, JimpMime } = await import("jimp");
-  const image = await Jimp.read(imagePath);
-
-  // Get MIME type. If emtpy throw error
-  const mime = image.mime;
-  if (!mime) throw new Error("Cannot read MIME type");
-
-  // We need to check the MIME type (the exact union `getBuffer` accepts).
-  let mimeType: Parameters<typeof image.getBuffer>[0];
-  switch (mime) {
-    case JimpMime.png:
-    case JimpMime.jpeg:
-    case JimpMime.bmp:
-      mimeType = mime;
-      break;
-    default:
-      throw new Error("Unsupported MIME type");
-  }
-
-  image.greyscale();
-
-  // Convert the image back to buffer with current MIME type
-  const grayscaleBuffer = await image.getBuffer(mimeType);
-
-  return grayscaleBuffer;
 }
 
 /** The drawn size of an image in its box, and where it sits there. */

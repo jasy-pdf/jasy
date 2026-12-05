@@ -1,10 +1,5 @@
 import { pageFormats, PageSize } from "../constants/page-sizes.ts";
-import {
-  Orientation,
-  type ColorMode,
-  type DefaultFont,
-  type Margin,
-} from "../common/pdf-config.ts";
+import { Orientation, type DefaultFont, type Margin } from "../common/pdf-config.ts";
 import { BoxConstraints, Offset, Size } from "../layout/box-constraints.ts";
 import { LayoutContext, PDFElement, PositioningFrame, WithChildren } from "./pdf-element.ts";
 import { TextElement } from "./text-element.ts";
@@ -16,7 +11,6 @@ export interface PDFPageConfig {
   customSize?: [number, number];
   orientation?: Orientation;
   margin?: Margin;
-  colorMode?: ColorMode;
   defaultFont?: DefaultFont;
 }
 

@@ -1,4 +1,4 @@
-// Leaf module: type imports only, so it can never sit inside an import cycle. The page/color
+// Leaf module: type imports only, so it can never sit inside an import cycle. The page
 // enums live here because they are runtime values used across modules that DO form
 // cycles (object manager <-> document <-> elements); importing them from a cyclic
 // module snapshots them as `undefined` under some load orders.
@@ -8,11 +8,6 @@ import type { FontStyle } from "./font-style.ts";
 export enum Orientation {
   portrait = "PORTRAIT",
   landscape = "LANDSCAPE",
-}
-
-export enum ColorMode {
-  color = "COLOR",
-  grayscale = "GRAYSCALE",
 }
 
 export interface Margin {
@@ -38,7 +33,6 @@ export interface PDFConfig {
   pageSize?: PageSize;
   orientation?: Orientation;
   margin?: Margin;
-  colorMode?: ColorMode;
   defaultFont?: DefaultFont;
   metaData?: MetaData;
   /** Register the 14 standard fonts (default true). Set false for PDF/A, where every font must be

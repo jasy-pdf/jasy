@@ -40,26 +40,6 @@ export class Color {
     return Math.max(0, Math.min(255, value));
   }
 
-  /**
-   * Converts the current color to grayscale based on the perceived luminance of the color.
-   *
-   * The method uses a weighted sum to calculate the grayscale value, accounting for the
-   * human eye's sensitivity to different colors:
-   * - Red (R) contributes 30% to the overall brightness.
-   * - Green (G) contributes 59% to the overall brightness.
-   * - Blue (B) contributes 11% to the overall brightness.
-   *
-   * The resulting grayscale value is applied equally to the red, green, and blue channels,
-   * producing a shade of gray that represents the original color's perceived brightness.
-   *
-   * @returns {string} A PDF compatible color string
-   */
-  toGrayscale(): string {
-    const [r, g, b] = JSON.parse(JSON.stringify(this.toArray())); // JSON because its better to deep clone it here
-    const gray = Math.round(0.3 * r + 0.59 * g + 0.11 * b);
-    return `${(gray / 255).toFixed(3)} ${(gray / 255).toFixed(3)} ${(gray / 255).toFixed(3)}`;
-  }
-
   // Returns the color as array `[number, number, number]`
   toArray(): [number, number, number] {
     return [this.r, this.g, this.b];

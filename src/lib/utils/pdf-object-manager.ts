@@ -52,7 +52,7 @@ import { DestRegistry } from "./dest-registry.ts";
 import { AcroFormCollector } from "../forms/acroform.ts";
 // Enums come from the leaf config module (never in a cycle); the config type is
 // erased at runtime so it can come from the cyclic module safely.
-import { ColorMode, Orientation } from "../common/pdf-config.ts";
+import { Orientation } from "../common/pdf-config.ts";
 import type { PDFConfig } from "../common/pdf-config.ts";
 import type { FontMetrics } from "./font-metrics.ts";
 import { Diagnostics } from "../common/diagnostics.ts";
@@ -488,7 +488,6 @@ export class PDFObjectManager implements FontMetrics {
       },
       pageSize: PageSize.A4,
       margin: { left: 72, top: 72, bottom: 72, right: 72 },
-      colorMode: ColorMode.color,
     };
   }
 
