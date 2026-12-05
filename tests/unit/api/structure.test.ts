@@ -53,6 +53,16 @@ describe("Page factory", () => {
   it("rejects an unknown page size", () => {
     expect(() => Page({ size: "A99" }, [Text("x")])).toThrow();
   });
+
+  it("rejects a size array and a size that is not a positive number, by name", () => {
+    const size = (v: unknown) => v as { width: number; height: number };
+    expect(() => Page({ size: size([300, 400]) }, [Text("x")])).toThrow(
+      /Invalid page size \[300, 400\].*\{ width, height \}/,
+    );
+    for (const bad of [{ width: NaN, height: 400 }, { width: 300, height: -1 }, { width: 300 }]) {
+      expect(() => Page({ size: size(bad) }, [Text("x")])).toThrow(/Invalid page size \{/);
+    }
+  });
 });
 
 describe("Document factory", () => {
