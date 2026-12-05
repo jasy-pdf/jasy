@@ -16,6 +16,8 @@ import {
   Align,
   Center,
   SizedBox,
+  LayoutBuilder,
+  type LayoutSpace,
   Link,
   Anchor,
   Bookmark,
@@ -222,6 +224,18 @@ const REGISTRY: Record<string, ElementFactory> = {
     }
     return PageBuilder((info: PageInfo) => {
       const built: DescriptorChild[] = props.build(info) ?? [];
+      return built.length === 0 ? Column([]) : wrappedChild(built);
+    });
+  },
+  // The binding renders `build` in place for the width the engine asks with, as for a page-builder.
+  "layout-builder": (props) => {
+    if (typeof props.build !== "function") {
+      throw new Error(
+        "A layout-builder needs a `build` function prop (lost if the descriptor went through JSON).",
+      );
+    }
+    return LayoutBuilder((space: LayoutSpace) => {
+      const built: DescriptorChild[] = props.build(space) ?? [];
       return built.length === 0 ? Column([]) : wrappedChild(built);
     });
   },

@@ -67,12 +67,12 @@ export class RotatedElement extends PDFElement {
     return this.child.minIntrinsicMain(horizontal, ctx);
   }
 
-  override breaksBefore(): boolean {
-    return this.child.breaksBefore();
+  override breaksBefore(width: number, ctx: LayoutContext): boolean {
+    return this.child.breaksBefore(width, ctx);
   }
 
-  override breaksAfter(): boolean {
-    return this.child.breaksAfter();
+  override breaksAfter(width: number, ctx: LayoutContext): boolean {
+    return this.child.breaksAfter(width, ctx);
   }
 
   override getProps() {

@@ -116,7 +116,16 @@ describe("every engine option is a declared prop, and nothing else is", () => {
       "Center",
       "TableRow",
       "TableCell",
-    ].concat(["ColumnBreak", "Link", "Anchor", "Bookmark", "Rotated", "RotatedBox", "PageBuilder"]);
+    ].concat([
+      "ColumnBreak",
+      "Link",
+      "Anchor",
+      "Bookmark",
+      "Rotated",
+      "RotatedBox",
+      "PageBuilder",
+      "LayoutBuilder",
+    ]);
     const components = Object.entries(vue)
       .filter(([, v]) => typeof v === "object" && v !== null && "setup" in v)
       .map(([k]) => k);

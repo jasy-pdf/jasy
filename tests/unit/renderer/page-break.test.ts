@@ -8,6 +8,9 @@ import {
   Text,
   PageBreak,
   PageBuilder,
+  Padding,
+  SizedBox,
+  Expanded,
   renderToBytes,
 } from "../../../src/lib/api";
 
@@ -26,6 +29,19 @@ const wordsPerStream = (pdf: string, sentinels: string[]): string[][] =>
     .filter((ws) => ws.length > 0);
 
 describe("PageBreak", () => {
+  it("wrapped alone in Padding, SizedBox or Expanded, it is still the break", async () => {
+    for (const wrapped of [
+      Padding(10, PageBreak()),
+      SizedBox({ height: 20 }, PageBreak()),
+      Expanded(PageBreak()),
+    ]) {
+      const pdf = await render(
+        Document([Page({ margin: 40 }, [Column([Text("AAA"), wrapped, Text("BBB")])])]),
+      );
+      expect(wordsPerStream(pdf, ["AAA", "BBB"])).toEqual([["AAA"], ["BBB"]]);
+    }
+  });
+
   it("starts everything after it on a new page, even when it would have fit", async () => {
     const pdf = await render(
       Document([Page({ margin: 40 }, [Column([Text("AAA"), PageBreak(), Text("BBB")])])]),

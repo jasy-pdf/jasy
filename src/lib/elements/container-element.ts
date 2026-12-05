@@ -106,12 +106,20 @@ export class ContainerElement extends SizedPDFElement implements Fragmentable {
 
   // A break before the FIRST child is a break before this stack (CSS propagates it): the whole stack
   // moves to the next page, instead of leaving an empty piece - or an empty border - behind.
-  override breaksBefore(): boolean {
-    return this.breakBefore || (this.children[0]?.breaksBefore() ?? false);
+  override breaksBefore(width: number, ctx: LayoutContext): boolean {
+    if (this.breakBefore) return true;
+    const first = this.children[0];
+    if (!first) return false;
+    const inside = this.inside(width, ctx);
+    return first.breaksBefore(inside.width, inside.ctx);
   }
 
   override breaksAfter(): boolean {
     return this.breakAfter;
+  }
+
+  override declaresBreak(): boolean {
+    return this.breakBefore || this.breakAfter;
   }
 
   /**
@@ -125,19 +133,29 @@ export class ContainerElement extends SizedPDFElement implements Fragmentable {
    * Flex children make the container absorb the leftover space, so it never overflows -
    * in that case we don't fragment and hand the whole container back as `fitted`.
    */
-  override hasForcedBreak(): boolean {
-    return childrenForceBreak(this.children);
+  override hasForcedBreak(width: number, ctx: LayoutContext): boolean {
+    const inside = this.inside(width, ctx);
+    return childrenForceBreak(this.children, inside.width, inside.ctx);
+  }
+
+  /**
+   * Where its children are packed in a region `width` wide. The width the column is drawn at: its own
+   * rules (fixed, %, min/max) resolved against the region, the same sizing path as `measure`.
+   */
+  private inside(width: number, ctx: LayoutContext): { width: number; ctx: LayoutContext } {
+    return {
+      width: this.measure(BoxConstraints.loose(width, Infinity), ctx).width,
+      ctx: withPaddingBase(ctx, undefined),
+    };
   }
 
   fragment(maxHeight: number, width: number, ctx: LayoutContext): FragmentResult {
-    // Pack at the width the column is drawn at: its own rules (fixed, %, min/max) resolved against the
-    // region, the same sizing path as `measure`. A narrower column has taller children.
-    const ownWidth = this.measure(BoxConstraints.loose(width, Infinity), ctx).width;
+    const inside = this.inside(width, ctx);
     const { fitted, remainder, forceBreak } = packChildren(
       this.children,
       maxHeight,
-      ownWidth,
-      withPaddingBase(ctx, undefined),
+      inside.width,
+      inside.ctx,
       this.gap,
     );
     // Fits as one region with no forced cut: hand the whole container back so the page renders

@@ -360,8 +360,8 @@ export class ImageElement extends SizedPDFElement {
       severity: "warning",
       message:
         "An image's own size was not known when it was laid out - an image from a URL that is first " +
-        "built in a PageBuilder cannot be fetched before layout. Its open side fills what it is " +
-        "offered. Give it a width and a height, or create it outside the PageBuilder.",
+        "built during layout, in a PageBuilder or a LayoutBuilder, cannot be fetched before it. Its " +
+        "open side fills what it is offered. Give it a width and a height, or place it outside the builder.",
       about: this,
       page: pageOf(ctx),
     });

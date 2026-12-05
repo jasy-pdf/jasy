@@ -132,12 +132,20 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
 
   // A break before the FIRST child is a break before this stack (CSS propagates it): the whole stack
   // moves to the next page, instead of leaving an empty piece - or an empty border - behind.
-  override breaksBefore(): boolean {
-    return this.breakBefore || (this.children[0]?.breaksBefore() ?? false);
+  override breaksBefore(width: number, ctx: LayoutContext): boolean {
+    if (this.breakBefore) return true;
+    const first = this.children[0];
+    if (!first) return false;
+    const inside = this.inside(width, ctx);
+    return first.breaksBefore(inside.width, inside.ctx);
   }
 
   override breaksAfter(): boolean {
     return this.breakAfter;
+  }
+
+  override declaresBreak(): boolean {
+    return this.breakBefore || this.breakAfter;
   }
 
   /**
@@ -148,11 +156,21 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
    * filling the page. An explicit box height is intentionally overridden here - a split
    * box is sized by what it actually holds on each page.
    */
-  fragment(maxHeight: number, width: number, ctx: LayoutContext): FragmentResult {
-    // The box's own width rules (fixed, %, min/max) resolved against the region - the same sizing
-    // path as `measure`, so the content is packed at the width it will be drawn at.
+  /**
+   * Where its children are packed in a region `width` wide: inside the border of the box's own width
+   * (fixed, %, min/max resolved against the region - the same sizing path as `measure`).
+   */
+  private inside(width: number, ctx: LayoutContext): { width: number; ctx: LayoutContext } {
     const boxWidth = this.measure(BoxConstraints.loose(width, Infinity), ctx).width;
-    const innerWidth = Math.max(0, boxWidth - 2 * this.borderWidth);
+    return {
+      width: Math.max(0, boxWidth - 2 * this.borderWidth),
+      ctx: insetContext(this.paddingContext(ctx, width), 2 * this.borderWidth),
+    };
+  }
+
+  fragment(maxHeight: number, width: number, ctx: LayoutContext): FragmentResult {
+    const inside = this.inside(width, ctx);
+    const innerWidth = inside.width;
     // Border-box: the content is inset by the border on top and bottom, so a fragment
     // holding `c` of content is `c + 2*border` tall. (Derived, not a fudge factor.)
     const innerMaxHeight = maxHeight - 2 * this.borderWidth;
@@ -161,7 +179,7 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
       this.children,
       innerMaxHeight,
       innerWidth,
-      insetContext(this.paddingContext(ctx, width), 2 * this.borderWidth),
+      inside.ctx,
     );
     // Fits with no forced cut: return the whole box unchanged. A trailing forced break is the
     // exception - fall through so the box is rebuilt from the packed children (without the consumed
@@ -199,8 +217,9 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
     };
   }
 
-  override hasForcedBreak(): boolean {
-    return childrenForceBreak(this.children);
+  override hasForcedBreak(width: number, ctx: LayoutContext): boolean {
+    const inside = this.inside(width, ctx);
+    return childrenForceBreak(this.children, inside.width, inside.ctx);
   }
 
   private cloneWithChildren(

@@ -22,6 +22,7 @@ import type {
   CanvasPaint,
   ColumnWidth,
   FlowPage,
+  LayoutSpace,
   PageInfo,
   TextOverflow,
   TextRole,
@@ -574,6 +575,17 @@ export const PageBuilder = defineComponent({
   setup(_props, { slots }) {
     const { request, rendered } = renderedOnRequest<PageInfo>("PageBuilder", "slot");
     return () => h("page-builder", { build: request(slots.default) }, rendered());
+  },
+});
+
+// Content built from the width it is offered, while the document is laid out:
+// `#default="{ width }"`. Rendered again only when that width changes.
+export const LayoutBuilder = defineComponent({
+  name: "JasyLayoutBuilder",
+  inheritAttrs: false,
+  setup(_props, { slots }) {
+    const { request, rendered } = renderedOnRequest<LayoutSpace>("LayoutBuilder", "slot");
+    return () => h("layout-builder", { build: request(slots.default) }, rendered());
   },
 });
 

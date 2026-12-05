@@ -276,7 +276,7 @@ sizes an element with the SAME setup (`documentFor`, `prepareLayout`, `layoutCon
 drawn. The **firewall** for
 the Vue and React bindings is `descriptor.ts`: `Descriptor {type,props,children}` + `build()` resolves
 each node through the SAME factories (`registerElement` adds custom types). What the engine calls back
-during layout (a Flow's `page`, a `page-builder`'s `build`) is a function prop the binding renders in
+during layout (a Flow's `page`, the `build` of a `page-builder` or a `layout-builder`) is a function prop the binding renders in
 place, in its live tree. Design is locked in
 `docs/api-design.md`; the 6-page `tests/manual/showcase.ts` is the canonical example + DX check.
 ⚠️ An element module must NOT import the `"../renderer"` barrel (it duplicates element classes under

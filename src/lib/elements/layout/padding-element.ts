@@ -62,22 +62,27 @@ export class PaddingElement extends SizedPDFElement implements Fragmentable {
       return { fitted: null, remainder: this };
     }
 
-    const [marginTop, marginRight, marginBottom, marginLeft] = resolveEdges(
-      this.margin,
-      this.percentBase(width, ctx),
-    );
-    const childWidth = width - marginLeft - marginRight;
-    const childMaxHeight = maxHeight - marginTop - marginBottom;
-
+    const inside = this.inside(width, ctx);
     const split = this.child.fragment(
-      childMaxHeight,
-      childWidth,
-      insetContext(this.childContext(ctx), marginTop + marginBottom),
+      maxHeight - inside.top - inside.bottom,
+      inside.width,
+      inside.ctx,
     );
     return {
       fitted: split.fitted ? this.cloneWithChild(split.fitted) : null,
       remainder: split.remainder ? this.cloneWithChild(split.remainder) : null,
       forceBreak: split.forceBreak,
+    };
+  }
+
+  /** Where the child is laid out in a region `width` wide: inside the insets, which every piece keeps. */
+  private inside(width: number, ctx: LayoutContext) {
+    const [top, right, bottom, left] = resolveEdges(this.margin, this.percentBase(width, ctx));
+    return {
+      width: Math.max(0, width - left - right),
+      ctx: insetContext(this.childContext(ctx), top + bottom),
+      top,
+      bottom,
     };
   }
 
@@ -90,18 +95,31 @@ export class PaddingElement extends SizedPDFElement implements Fragmentable {
     return this.child.needsRegion();
   }
 
-  override hasForcedBreak(): boolean {
-    return this.child.hasForcedBreak();
+  override isPageBreak(width: number, ctx: LayoutContext): boolean {
+    const inside = this.inside(width, ctx);
+    return this.child.isPageBreak(inside.width, inside.ctx);
+  }
+
+  override isColumnBreak(width: number, ctx: LayoutContext): boolean {
+    const inside = this.inside(width, ctx);
+    return this.child.isColumnBreak(inside.width, inside.ctx);
+  }
+
+  override hasForcedBreak(width: number, ctx: LayoutContext): boolean {
+    const inside = this.inside(width, ctx);
+    return this.child.hasForcedBreak(inside.width, inside.ctx);
   }
 
   // Padding is a transparent single-child wrapper, so a break-before/after on the wrapped element must
   // still be seen by the parent packer at this boundary (otherwise it is swallowed).
-  override breaksBefore(): boolean {
-    return this.child.breaksBefore();
+  override breaksBefore(width: number, ctx: LayoutContext): boolean {
+    const inside = this.inside(width, ctx);
+    return this.child.breaksBefore(inside.width, inside.ctx);
   }
 
-  override breaksAfter(): boolean {
-    return this.child.breaksAfter();
+  override breaksAfter(width: number, ctx: LayoutContext): boolean {
+    const inside = this.inside(width, ctx);
+    return this.child.breaksAfter(inside.width, inside.ctx);
   }
 
   private cloneWithChild(child: PDFElement): PaddingElement {

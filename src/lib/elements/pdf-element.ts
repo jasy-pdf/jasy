@@ -287,14 +287,16 @@ export abstract class PDFElement {
 
   /**
    * Whether this element IS a forced page break (a `PageBreak`). The pagination packer cuts the flow
-   * at such a marker: everything before it stays, everything after starts a new page. Default: no.
+   * at such a marker: everything before it stays, everything after starts a new page. A wrapper around
+   * one IS one, as it is asked the other break questions: with the width and context it lays out in.
+   * Default: no.
    */
-  isPageBreak(): boolean {
+  isPageBreak(_width: number, _ctx: LayoutContext): boolean {
     return false;
   }
 
   /** Whether this element IS a `ColumnBreak`: the packer of a Flow's Region cuts there. Default: no. */
-  isColumnBreak(): boolean {
+  isColumnBreak(_width: number, _ctx: LayoutContext): boolean {
     return false;
   }
 
@@ -303,8 +305,12 @@ export abstract class PDFElement {
    * that merely fits by height must still be fragmented when this is true, so a break nested inside
    * it is honored rather than swallowed. Containers override this to recurse into their children.
    * Default: no.
+   *
+   * The three break questions are asked of an element placed in a region `width` wide, in `ctx`, as
+   * `fragment` is: content built at layout time knows its breaks only for the width it is built at. A
+   * wrapper asks its child with the width and context it lays the child out in.
    */
-  hasForcedBreak(): boolean {
+  hasForcedBreak(_width: number, _ctx: LayoutContext): boolean {
     return false;
   }
 
@@ -314,7 +320,7 @@ export abstract class PDFElement {
    * element is already at the top of a region (nothing before it), so it never makes an empty page.
    * Default: no.
    */
-  breaksBefore(): boolean {
+  breaksBefore(_width: number, _ctx: LayoutContext): boolean {
     return false;
   }
 
@@ -322,7 +328,15 @@ export abstract class PDFElement {
    * Whether everything AFTER this element must start a fresh page (CSS `break-after: page`). Read by the
    * parent packer once this element has been placed whole. Default: no.
    */
-  breaksAfter(): boolean {
+  breaksAfter(_width: number, _ctx: LayoutContext): boolean {
+    return false;
+  }
+
+  /**
+   * Whether this element itself carries `breakBefore` / `breakAfter` - not a child it wraps. What a
+   * diagnostic names; the packer asks `breaksBefore` / `breaksAfter`. Default: no.
+   */
+  declaresBreak(): boolean {
     return false;
   }
 
