@@ -179,7 +179,10 @@ export class FlexLayoutHelper {
     const measured = new Map<PDFElement, number>();
     const naturalMain = (child: PDFElement, base: number): number => {
       const flexible = flexibleOf(child);
-      if (flexible) return flexible.getBasis(base);
+      // A `%` min or max is a bound, not a size: it clamps what was measured, or a flex child's basis.
+      const bounds = base !== Infinity ? child.percentBounds(axis.mainHorizontal, base) : undefined;
+      const clamp = (extent: number) => (bounds ? clampInto(extent, bounds) : extent);
+      if (flexible) return clamp(flexible.getBasis(base));
       const factor = child.relativeSizeFactor(axis.mainHorizontal);
       if (factor !== undefined) return base * factor;
       let main = measured.get(child);
@@ -191,9 +194,7 @@ export class FlexLayoutHelper {
         main = axis.mainOf(child.measure(axis.measureConstraints(crossAvail, Infinity), ctx));
         measured.set(child, main);
       }
-      // A `%` min or max is a bound, not a size: it clamps what was measured.
-      const bounds = base !== Infinity ? child.percentBounds(axis.mainHorizontal, base) : undefined;
-      return bounds ? clampInto(main, bounds) : main;
+      return clamp(main);
     };
 
     /** What a line of these children would occupy, resolving every `%` against ITS gap count. */
@@ -429,7 +430,10 @@ function constraintsFor(
 ): BoxConstraints {
   const bounds = line.bounds.get(child);
   if (!bounds) return line.axis.measureConstraints(crossAvail, cap);
-  return line.axis.flexConstraints(clampInto(Math.min(bounds.natural, cap), bounds), crossAvail);
+  // A share of the leftover (a stack holding a Spacer) is grown into; any other cap only shrinks.
+  const shared = line.sharedCap.has(child) && !line.shrunkCap.has(child);
+  const extent = shared ? cap : Math.min(bounds.natural, cap);
+  return line.axis.flexConstraints(clampInto(extent, bounds), crossAvail);
 }
 
 /** A min outranks a max, as in CSS. */

@@ -14,6 +14,7 @@ import {
   type Diagnostic,
 } from "../../../src/lib/api/index.ts";
 import type { PDFElement } from "../../../src/lib/elements/pdf-element.ts";
+import { RectangleElement } from "../../../src/lib/elements/rectangle-element.ts";
 
 // A percentage resolves against the space around it. Where that space is open - a Column grows with
 // its content, a Row in a Row is as wide as it needs - the percentage does nothing, as in CSS. Say so.
@@ -68,6 +69,11 @@ describe("percent-unresolved", () => {
         Padding("5%", Text("padding in the page")),
       ),
     ).toEqual([]);
+  });
+
+  it("not for a `%` that a fixed size outranks", async () => {
+    const both = new RectangleElement({ width: 100, widthFactor: 0.5, children: [Text("fixed")] });
+    expect(await percentFindings(Row([Row([both])]))).toEqual([]);
   });
 
   it("is silent without a handler, as it was", async () => {

@@ -7,6 +7,7 @@ import {
   Image,
   Page,
   Row,
+  Spacer,
   Text,
   renderToBytes,
 } from "../../../src/lib/api/index.ts";
@@ -30,46 +31,44 @@ const rects = async (body: PDFElement) => {
   return page.filter((n): n is Rect => n.type === "rect");
 };
 const widthOf = async (body: PDFElement) => (await rects(body))[0].width;
-const CONTENT = await widthOf(Box({ background: "red" }, [Text("x")]));
+const CONTENT = await widthOf(Box({ bg: "red" }, [Text("x")]));
 
 describe("a percentage min or max across a Row", () => {
   it("a max caps the child at its share of the Row", async () => {
-    const box = () => Box({ maxWidth: "25%", background: "red" }, [Text(LONG)]);
+    const box = () => Box({ maxWidth: "25%", bg: "red" }, [Text(LONG)]);
     expect(await widthOf(Row([box()]))).toBeCloseTo(CONTENT * 0.25, 6);
   });
 
   it("a max leaves a narrower child its own size", async () => {
-    const short = await widthOf(Row([Box({ background: "red" }, [Text("hi")])]));
-    expect(await widthOf(Row([Box({ maxWidth: "25%", background: "red" }, [Text("hi")])]))).toBe(
-      short,
-    );
+    const short = await widthOf(Row([Box({ bg: "red" }, [Text("hi")])]));
+    expect(await widthOf(Row([Box({ maxWidth: "25%", bg: "red" }, [Text("hi")])]))).toBe(short);
   });
 
   it("a min widens the child to its share of the Row", async () => {
-    const box = Box({ minWidth: "50%", background: "red" }, [Text("hi")]);
+    const box = Box({ minWidth: "50%", bg: "red" }, [Text("hi")]);
     expect(await widthOf(Row([box]))).toBeCloseTo(CONTENT * 0.5, 6);
   });
 
   it("resolves against the Row minus its gaps, as a `%` width does", async () => {
-    const box = () => Box({ minWidth: "50%", background: "red" }, [Text("hi")]);
+    const box = () => Box({ minWidth: "50%", bg: "red" }, [Text("hi")]);
     const [a, b] = await rects(Row({ gap: 20 }, [box(), box()]));
     expect(a.width).toBeCloseTo((CONTENT - 20) * 0.5, 6);
     expect(b.x - (a.x + a.width)).toBeCloseTo(20, 6);
   });
 
   it("is the same answer a Column gives", async () => {
-    const box = () => Box({ maxWidth: "25%", background: "red" }, [Text(LONG)]);
+    const box = () => Box({ maxWidth: "25%", bg: "red" }, [Text(LONG)]);
     expect(await widthOf(Row([box()]))).toBeCloseTo(await widthOf(Column([box()])), 6);
   });
 
   it("a min outranks a max, as in CSS", async () => {
-    const box = Box({ minWidth: "50%", maxWidth: "25%", background: "red" }, [Text("hi")]);
+    const box = Box({ minWidth: "50%", maxWidth: "25%", bg: "red" }, [Text("hi")]);
     expect(await widthOf(Row([box]))).toBeCloseTo(CONTENT * 0.5, 6);
   });
 
   it("a min holds against a sibling that makes the Row shrink", async () => {
-    const box = Box({ minWidth: "50%", background: "red" }, [Text("hi")]);
-    const sibling = Box({ background: "blue" }, [Text(LONG + " " + LONG)]);
+    const box = Box({ minWidth: "50%", bg: "red" }, [Text("hi")]);
+    const sibling = Box({ bg: "blue" }, [Text(LONG + " " + LONG)]);
     const [a, b] = await rects(Row([box, sibling]));
     expect(a.width).toBeCloseTo(CONTENT * 0.5, 6);
     // The sibling gives up what the min holds, so the Row still fits.
@@ -77,20 +76,41 @@ describe("a percentage min or max across a Row", () => {
   });
 
   it("a wrapping Row breaks its lines by the bounded size", async () => {
-    const box = () => Box({ minWidth: "60%", background: "red" }, [Text("hi")]);
+    const box = () => Box({ minWidth: "60%", bg: "red" }, [Text("hi")]);
     const [a, b] = await rects(Row({ wrap: true }, [box(), box()]));
     expect(b.y).toBeGreaterThan(a.y);
     expect(b.x).toBeCloseTo(a.x, 6);
   });
 
   it("bounds an Expanded child's share", async () => {
-    const capped = Expanded(Box({ maxWidth: "25%", background: "red" }, [Text("hi")]));
+    const capped = Expanded(Box({ maxWidth: "25%", bg: "red" }, [Text("hi")]));
     expect(await widthOf(Row([capped]))).toBeCloseTo(CONTENT * 0.25, 6);
-    const floored = Expanded(Box({ minWidth: "50%", background: "red" }, [Text("hi")]));
+    const floored = Expanded(Box({ minWidth: "50%", bg: "red" }, [Text("hi")]));
     const [a] = await rects(
-      Row([floored, Expanded({ flex: 9 }, Box({ background: "blue" }, [Text("x")]))]),
+      Row([floored, Expanded({ flex: 9 }, Box({ bg: "blue" }, [Text("x")]))]),
     );
     expect(a.width).toBeCloseTo(CONTENT * 0.5, 6);
+  });
+
+  it("a min above 100% counts once", async () => {
+    const box = Box({ minWidth: "150%", bg: "red" }, [Text("hi")]);
+    expect(await widthOf(Row([box]))).toBeCloseTo(CONTENT * 1.5, 6);
+    const grown = Expanded(Box({ minWidth: "150%", bg: "red" }, [Text("hi")]));
+    expect(await widthOf(Row([grown]))).toBeCloseTo(CONTENT * 1.5, 6);
+  });
+
+  it("a wrapping Row breaks by an Expanded child's bound too", async () => {
+    const cell = (min: `${number}%`) => Expanded(Box({ minWidth: min, bg: "red" }, [Text("hi")]));
+    const [a, b] = await rects(Row({ wrap: true }, [cell("60%"), cell("60%")]));
+    expect(b.y).toBeGreaterThan(a.y);
+    const [c, d] = await rects(Row({ wrap: true, gap: 10 }, [cell("50%"), cell("50%")]));
+    expect(d.y).toBeCloseTo(c.y, 6);
+  });
+
+  it("a stack holding a Spacer still grows into its share", async () => {
+    const dot = () => Box({ width: 10, height: 10, bg: "red" }, []);
+    const [first, last] = await rects(Row([Row({ maxWidth: "100%" }, [dot(), Spacer(), dot()])]));
+    expect(last.x + last.width - first.x).toBeCloseTo(CONTENT, 6);
   });
 
   it("bounds an Image too", async () => {
@@ -104,7 +124,7 @@ describe("a percentage min or max across a Row", () => {
 
 describe("a percentage min or max down a Column", () => {
   it("a min height resolves against a Column of bounded height", async () => {
-    const box = Box({ minHeight: "50%", background: "red" }, [Text("hi")]);
+    const box = Box({ minHeight: "50%", bg: "red" }, [Text("hi")]);
     expect((await rects(Column({ height: 400 }, [box])))[0].height).toBeCloseTo(200, 6);
   });
 });

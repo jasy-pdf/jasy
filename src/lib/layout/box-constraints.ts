@@ -225,21 +225,22 @@ export function resolveSize(
   aspectRatio: number | undefined,
   constraints: BoxConstraints,
 ): { width?: number; height?: number; constraints: BoxConstraints } {
+  // A `%` bound on a TIGHT axis is skipped: the parent decided that extent, and a flex line decides it
+  // with the bounds already resolved against itself - resolving them again against the result would
+  // count `minWidth: "150%"` twice.
+  const tightW = constraints.minWidth === constraints.maxWidth;
+  const tightH = constraints.minHeight === constraints.maxHeight;
+  const bound = (
+    own: number | undefined,
+    factor: number | undefined,
+    tight: boolean,
+    max: number,
+  ) => resolveExtent(own, tight ? undefined : factor, max, max !== Infinity);
   const bounds = constraints.narrow(
-    resolveExtent(width.min, width.minFactor, constraints.maxWidth, constraints.hasBoundedWidth),
-    resolveExtent(width.max, width.maxFactor, constraints.maxWidth, constraints.hasBoundedWidth),
-    resolveExtent(
-      height.min,
-      height.minFactor,
-      constraints.maxHeight,
-      constraints.hasBoundedHeight,
-    ),
-    resolveExtent(
-      height.max,
-      height.maxFactor,
-      constraints.maxHeight,
-      constraints.hasBoundedHeight,
-    ),
+    bound(width.min, width.minFactor, tightW, constraints.maxWidth),
+    bound(width.max, width.maxFactor, tightW, constraints.maxWidth),
+    bound(height.min, height.minFactor, tightH, constraints.maxHeight),
+    bound(height.max, height.maxFactor, tightH, constraints.maxHeight),
   );
 
   // Against the OFFERED box, not the narrowed one: `width: "50%"` with `maxWidth: 100` in a 400pt
