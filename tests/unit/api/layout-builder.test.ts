@@ -107,6 +107,16 @@ describe("LayoutBuilder", () => {
       expect(await pages(Column([LayoutBuilder(built), Text("c")]))).toEqual([["a"], ["b", "c"]]);
     });
 
+    it("a bare PageBreak it returns", async () => {
+      expect(
+        await pages(
+          Text("a"),
+          LayoutBuilder(() => PageBreak()),
+          Text("b"),
+        ),
+      ).toEqual([["a"], ["b"]]);
+    });
+
     it("a breakBefore at the top of the page makes no empty page", async () => {
       expect(await pages(LayoutBuilder(() => Column({ breakBefore: true }, [Text("a")])))).toEqual([
         ["a"],

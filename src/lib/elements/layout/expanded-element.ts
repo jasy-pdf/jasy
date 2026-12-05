@@ -102,6 +102,14 @@ export class ExpandedElement extends FlexiblePDFElement implements Fragmentable 
   }
 
   // A break inside the flex child is a break in the flow it sits in.
+  override isPageBreak(width: number, ctx: LayoutContext): boolean {
+    return this.child.isPageBreak(width, ctx);
+  }
+
+  override isColumnBreak(width: number, ctx: LayoutContext): boolean {
+    return this.child.isColumnBreak(width, ctx);
+  }
+
   override hasForcedBreak(width: number, ctx: LayoutContext): boolean {
     return this.child.hasForcedBreak(width, ctx);
   }

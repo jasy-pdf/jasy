@@ -82,6 +82,14 @@ export class SizedBoxElement extends SizedPDFElement implements Fragmentable {
     return this.child ? [this.child] : [];
   }
 
+  override isPageBreak(width: number, ctx: LayoutContext): boolean {
+    return this.child?.isPageBreak(this.childWidth(width), ctx) ?? false;
+  }
+
+  override isColumnBreak(width: number, ctx: LayoutContext): boolean {
+    return this.child?.isColumnBreak(this.childWidth(width), ctx) ?? false;
+  }
+
   override hasForcedBreak(width: number, ctx: LayoutContext): boolean {
     return this.child?.hasForcedBreak(this.childWidth(width), ctx) ?? false;
   }

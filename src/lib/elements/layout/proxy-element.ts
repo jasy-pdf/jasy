@@ -80,12 +80,12 @@ export abstract class ProxyElement extends PDFElement implements Fragmentable {
     return this.child.needsRegion();
   }
 
-  override isPageBreak(): boolean {
-    return this.child.isPageBreak();
+  override isPageBreak(width: number, ctx: LayoutContext): boolean {
+    return this.child.isPageBreak(width, this.childContext(ctx));
   }
 
-  override isColumnBreak(): boolean {
-    return this.child.isColumnBreak();
+  override isColumnBreak(width: number, ctx: LayoutContext): boolean {
+    return this.child.isColumnBreak(width, this.childContext(ctx));
   }
 
   override hasForcedBreak(width: number, ctx: LayoutContext): boolean {

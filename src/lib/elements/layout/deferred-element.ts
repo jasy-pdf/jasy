@@ -56,6 +56,14 @@ export class DeferredElement extends PDFElement implements Fragmentable {
   }
 
   // Its breaks are those of what it builds at the width it is asked about, as a wrapper's are its child's.
+  override isPageBreak(width: number, ctx: LayoutContext): boolean {
+    return this.subtree(ctx, width).isPageBreak(width, ctx);
+  }
+
+  override isColumnBreak(width: number, ctx: LayoutContext): boolean {
+    return this.subtree(ctx, width).isColumnBreak(width, ctx);
+  }
+
   override hasForcedBreak(width: number, ctx: LayoutContext): boolean {
     return this.subtree(ctx, width).hasForcedBreak(width, ctx);
   }

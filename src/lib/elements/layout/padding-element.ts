@@ -95,6 +95,16 @@ export class PaddingElement extends SizedPDFElement implements Fragmentable {
     return this.child.needsRegion();
   }
 
+  override isPageBreak(width: number, ctx: LayoutContext): boolean {
+    const inside = this.inside(width, ctx);
+    return this.child.isPageBreak(inside.width, inside.ctx);
+  }
+
+  override isColumnBreak(width: number, ctx: LayoutContext): boolean {
+    const inside = this.inside(width, ctx);
+    return this.child.isColumnBreak(inside.width, inside.ctx);
+  }
+
   override hasForcedBreak(width: number, ctx: LayoutContext): boolean {
     const inside = this.inside(width, ctx);
     return this.child.hasForcedBreak(inside.width, inside.ctx);

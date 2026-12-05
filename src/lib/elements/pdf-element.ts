@@ -287,14 +287,16 @@ export abstract class PDFElement {
 
   /**
    * Whether this element IS a forced page break (a `PageBreak`). The pagination packer cuts the flow
-   * at such a marker: everything before it stays, everything after starts a new page. Default: no.
+   * at such a marker: everything before it stays, everything after starts a new page. A wrapper around
+   * one IS one, as it is asked the other break questions: with the width and context it lays out in.
+   * Default: no.
    */
-  isPageBreak(): boolean {
+  isPageBreak(_width: number, _ctx: LayoutContext): boolean {
     return false;
   }
 
   /** Whether this element IS a `ColumnBreak`: the packer of a Flow's Region cuts there. Default: no. */
-  isColumnBreak(): boolean {
+  isColumnBreak(_width: number, _ctx: LayoutContext): boolean {
     return false;
   }
 

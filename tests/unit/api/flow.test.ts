@@ -2,7 +2,16 @@
 // Every Region boundary is a real break boundary; on its last page the Flow shrinks to what it used.
 import { describe, it, expect, vi } from "vitest";
 import { Document, Page, renderToBytes } from "../../../src/lib/api/index.ts";
-import { Box, Column, Expanded, Row, Spacer, keepTogether } from "../../../src/lib/api/layout.ts";
+import {
+  Box,
+  Column,
+  Expanded,
+  LayoutBuilder,
+  Padding,
+  Row,
+  Spacer,
+  keepTogether,
+} from "../../../src/lib/api/layout.ts";
 import { Canvas } from "../../../src/lib/api/content.ts";
 import { PageBuilder } from "../../../src/lib/api/page-builder.ts";
 import { Text } from "../../../src/lib/api/text.ts";
@@ -368,6 +377,15 @@ describe("Flow - templates", () => {
 });
 
 describe("ColumnBreak", () => {
+  it("wrapped alone in a Padding or built by a LayoutBuilder, it is still the break", async () => {
+    for (const wrapped of [Padding(5, ColumnBreak()), LayoutBuilder(() => ColumnBreak())]) {
+      const pages = await render([
+        Flow({ template: twoColumns }, [...lines(0, 3), wrapped, ...lines(3, 5)]),
+      ]);
+      expect(find(pages[0]!, "L3").x).toBe(RIGHT);
+    }
+  });
+
   it("continues in the next Region", async () => {
     const pages = await render([
       Flow({ template: twoColumns }, [...lines(0, 3), ColumnBreak(), ...lines(3, 5)]),
