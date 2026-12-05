@@ -7,22 +7,18 @@ describe("Color Class", () => {
     expect(color.toArray()).toEqual([100, 150, 200]);
   });
 
-  it("should clamp RGB values to 0 if below 0", () => {
-    const consoleSpy = vi.spyOn(console, "warn");
-    const color = new Color(-50, 50, 255);
-    expect(color.toArray()).toEqual([0, 50, 255]);
-    expect(consoleSpy).toHaveBeenCalledWith(
-      "Warning: r value -50 is out of range (0-255). Clamping to valid range.",
-    );
+  it("clamps a channel beyond 0-255 as CSS does, without a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(new Color(-50, 50, 255).toArray()).toEqual([0, 50, 255]);
+    expect(new Color(100, 300, 255).toArray()).toEqual([100, 255, 255]);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
-  it("should clamp RGB values to 255 if above 255", () => {
-    const consoleSpy = vi.spyOn(console, "warn");
-    const color = new Color(100, 300, 255);
-    expect(color.toArray()).toEqual([100, 255, 255]);
-    expect(consoleSpy).toHaveBeenCalledWith(
-      "Warning: g value 300 is out of range (0-255). Clamping to valid range.",
-    );
+  it("names a channel or an alpha that is no number", () => {
+    expect(() => new Color(NaN, 0, 0)).toThrow(/Invalid color: red is NaN/);
+    expect(() => new Color(0, Infinity, 0)).toThrow(/Invalid color: green is Infinity/);
+    expect(() => new Color(0, 0, 0, NaN)).toThrow(/Invalid color: alpha is NaN/);
   });
 
   it("should return a PDF-compatible color string", () => {

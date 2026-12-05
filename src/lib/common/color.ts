@@ -7,9 +7,10 @@ export class Color {
   private alpha: number;
 
   constructor(r: number, g: number, b: number, alpha: number = 1) {
-    this.r = this.clampColorValue(r, "r");
-    this.g = this.clampColorValue(g, "g");
-    this.b = this.clampColorValue(b, "b");
+    this.r = channel(r, "red");
+    this.g = channel(g, "green");
+    this.b = channel(b, "blue");
+    if (!Number.isFinite(alpha)) throw new Error(`Invalid color: alpha is ${alpha}.`);
     this.alpha = Math.max(0, Math.min(1, alpha));
   }
 
@@ -23,23 +24,6 @@ export class Color {
     return this.alpha < 1;
   }
 
-  /**
-   * Ensures that the color value is between 0 and 255. If the value is outside of this range,
-   * it is clamped to the nearest valid value (0 or 255), and a warning is logged.
-   *
-   * @param value The color value to be clamped.
-   * @param channel The color channel being adjusted ('r', 'g', or 'b').
-   * @returns The clamped value between 0 and 255.
-   */
-  private clampColorValue(value: number, channel: string): number {
-    if (value < 0 || value > 255) {
-      console.warn(
-        `Warning: ${channel} value ${value} is out of range (0-255). Clamping to valid range.`,
-      );
-    }
-    return Math.max(0, Math.min(255, value));
-  }
-
   // Returns the color as array `[number, number, number]`
   toArray(): [number, number, number] {
     return [this.r, this.g, this.b];
@@ -50,4 +34,10 @@ export class Color {
     const [r, g, b] = this.toArray();
     return `${(r / 255).toFixed(3)} ${(g / 255).toFixed(3)} ${(b / 255).toFixed(3)}`;
   }
+}
+
+/** Beyond 0-255 is clamped, as CSS clamps `rgb(300, 0, 0)` to full red; no number at all is a bug. */
+function channel(value: number, name: string): number {
+  if (!Number.isFinite(value)) throw new Error(`Invalid color: ${name} is ${value}.`);
+  return Math.max(0, Math.min(255, value));
 }
