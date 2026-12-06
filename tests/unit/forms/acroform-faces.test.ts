@@ -21,6 +21,7 @@ import {
   buildColorTtf,
   buildColorV1Ttf,
   buildEmojiSequenceTtf,
+  buildLigatureTtf,
 } from "../utils/ttf-fixture.ts";
 
 // A field's baked face draws what the `Text` beside it draws: the inherited fallback stack for what its
@@ -154,6 +155,17 @@ describe("a field face falls back across the inherited font stack", () => {
       { fonts: { ...fonts, Dash: buildAstralTtf(0x2d, 333), Soft: buildAstralTtf(0xad, 333) } },
     );
     expect(face(bytes, "t").content).not.toMatch(/<0000>/); // no .notdef drawn for the hyphen
+  });
+
+  it("drops a single line's soft hyphen before picking fonts, so it never cuts a ligature", async () => {
+    // "Lig" ligates AB but lacks U+00AD, which "Soft" has: removed first, AB stays one shaped run.
+    const bytes = await renderToBytes(
+      Document({ font: ["Lig", "Soft"] }, [
+        Page([Column([TextField({ name: "t", value: "A\u00adB" })])]),
+      ]),
+      { fonts: { Lig: buildLigatureTtf(), Soft: buildAstralTtf(0xad, 333) } },
+    );
+    expect(face(bytes, "t").content).toMatch(/<0004> Tj/);
   });
 
   it("the /DA keeps naming the one font a viewer types with", async () => {

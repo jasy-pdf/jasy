@@ -164,7 +164,10 @@ export function coverFieldSpans(
   multiline = false,
 ): { spans: TextSegment[]; dropped: number[] } {
   const [primary, ...fallback] = fonts.faces;
-  const shown = shownText(text, multiline);
+  // On one line a soft hyphen is never drawn, so it goes before fonts are picked: a run it was given
+  // would cut its neighbors apart, and a ligature across it with them.
+  const lines = shownText(text, multiline);
+  const shown = multiline ? lines : softHyphens(lines, primary!.family, primary!.style, om, false);
   const runs = splitByFont(
     shown,
     primary!.family,
