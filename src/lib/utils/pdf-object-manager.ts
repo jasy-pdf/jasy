@@ -44,7 +44,8 @@ import { getArrayBuffer, isWindows1252 } from "./utf8-to-windows1252-encoder.ts"
 import { encodePdfText, isPlainPdfText } from "../text/pdf-text-string.ts";
 import type { SecurityHandler } from "../crypto/security-handler.ts";
 import type { Gradient } from "../ir/display-list.ts";
-import { extGStateDict, gradientObjects, type ObjectSink } from "./gradient-shading.ts";
+import type { ObjectSink } from "./gradient-shading.ts";
+import { PaintRegistry } from "./paint-registry.ts";
 import { isEmojiByDefault, isEmojiCodePoint } from "../text/emoji-codepoints.ts";
 import { emojiSequenceAt } from "../text/emoji-clusters.ts";
 import type { FontVerticals } from "../text/line-metrics.ts";
@@ -74,7 +75,7 @@ export type EmojiDrawing =
   | { font: TTFParser; glyph: number }
   | { image: { url: string; format: string } };
 
-interface FontIndexes {
+export interface FontIndexes {
   fontIndex: number;
   resourceIndex: number;
   fontStyle: FontStyle;
@@ -103,30 +104,6 @@ class ImageManager {
 }
 
 /** Graphics-state objects for transparency, deduped by their (fill, stroke) alpha pair. */
-class ExtGStateManager {
-  // alpha-pair key -> { resource name, indirect-object number }
-  private states = new Map<string, { name: string; objectNumber: number }>();
-
-  get(key: string) {
-    return this.states.get(key);
-  }
-
-  add(key: string, name: string, objectNumber: number) {
-    this.states.set(key, { name, objectNumber });
-  }
-
-  size(): number {
-    return this.states.size;
-  }
-
-  /** name -> object number, for the page `/Resources /ExtGState` dict. */
-  getAll(): Map<string, number> {
-    const out = new Map<string, number>();
-    this.states.forEach((value) => out.set(value.name, value.objectNumber));
-    return out;
-  }
-}
-
 class FontManager {
   private fonts: Map<string, FontIndexes> = new Map();
 
@@ -207,8 +184,6 @@ export class PDFObjectManager implements FontMetrics {
   private parentObjectNumber: number = 0;
   private fonts: FontManager = new FontManager(); // Stores the fonts
   private images: ImageManager = new ImageManager(); // Stores the images (object numbers and names)
-  private extGStates: ExtGStateManager = new ExtGStateManager(); // Transparency states
-  private shadings = new Map<string, number>(); // gradient resource name -> object number
   private emojiFontName?: string; // doc-level color-emoji fallback font (Document({ emoji }))
   private emojiImage?: { url: string; format: string }; // ... or a CDN/image emoji source instead
   private emojiLigatures = new WeakMap<TTFParser, Map<string, number | null>>();
@@ -702,54 +677,39 @@ endstream`;
     this.encryptObjNum = this.addObject(`<< ${this.security.encryptDict()} >>`);
   }
 
-  // Registers (or reuses) a transparency graphics state and returns its resource name
-  // (e.g. "GS1"). `fillAlpha` -> /ca, `strokeAlpha` -> /CA. Deduped by the alpha pair.
-  registerExtGState(fillAlpha: number, strokeAlpha: number): string {
-    const ca = fillAlpha.toFixed(3);
-    const CA = strokeAlpha.toFixed(3);
-    const key = `${ca}:${CA}`;
-
-    const existing = this.extGStates.get(key);
-    if (existing) return existing.name;
-
-    const name = `GS${this.extGStates.size() + 1}`;
-    const objectNumber = this.addObject(extGStateDict(ca, CA));
-    this.extGStates.add(key, name, objectNumber);
-    return name;
-  }
-
-  // Returns all registered transparency states (name -> object number) for the page
-  getAllExtGStatesRaw(): Map<string, number> {
-    return this.extGStates.getAll();
-  }
-
-  /**
-   * Registers a gradient as a PDF shading and returns its resource name (e.g. "Sh1"), plus the
-   * transparency state that gives it its opacity, if it has one (`gradientObjects`). Not deduped: each
-   * carries page-absolute coordinates, so two calls rarely match.
-   */
-  registerGradient(g: Gradient): { shading: string; gs?: string } {
-    const { shading: objectNumber, alpha, smask } = gradientObjects(g, this.sink);
-    const shading = `Sh${this.shadings.size + 1}`;
-    this.shadings.set(shading, objectNumber);
-    if (smask === undefined)
-      return alpha !== undefined && alpha < 1
-        ? { shading, gs: this.registerExtGState(alpha, 1) }
-        : { shading };
-    const name = `GS${this.extGStates.size() + 1}`;
-    this.extGStates.add(`smask:${smask}`, name, smask);
-    return { shading, gs: name };
-  }
-
-  /** Where a shading's objects go: this document's object list. */
   private readonly sink: ObjectSink = {
     add: (content) => this.addObject(content),
     stream: (dict, data) => this.addObject(this.stream(dict, data)),
   };
+  // The transparency states and gradient shadings the pages paint with.
+  private readonly paint = new PaintRegistry(this.sink);
+
+  // A transparency graphics state's resource name (e.g. "GS1"), deduped by the alpha pair.
+  registerExtGState(fillAlpha: number, strokeAlpha: number): string {
+    return this.paint.registerExtGState(fillAlpha, strokeAlpha);
+  }
+
+  // Returns all registered transparency states (name -> object number) for the page
+  getAllExtGStatesRaw(): Map<string, number> {
+    return this.paint.extGStates();
+  }
+
+  /** A gradient's shading resource name (e.g. "Sh1"), plus the state that gives it its opacity. */
+  registerGradient(g: Gradient): { shading: string; gs?: string } {
+    return this.paint.registerGradient(g);
+  }
 
   // Returns all registered gradient shadings (name -> object number) for the page /Resources.
   getAllShadingsRaw(): Map<string, number> {
-    return this.shadings;
+    return this.paint.shadingObjects();
+  }
+
+  /**
+   * Where objects go: this document's object list. A form field face paints its emoji through a
+   * `PaintRegistry` of its own over it, so the face names its resources itself.
+   */
+  objectSink(): ObjectSink {
+    return this.sink;
   }
 
   // Registers a font
