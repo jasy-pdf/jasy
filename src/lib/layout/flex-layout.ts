@@ -15,6 +15,7 @@ const sameConstraints = (a: BoxConstraints, b: BoxConstraints) =>
 
 import type { CrossAlign, MainAlign } from "./alignment.ts";
 import { Diagnostics } from "../common/diagnostics.ts";
+import { FlowRegionsEmptyError } from "../elements/layout/flow-element.ts";
 
 /**
  * Maps the abstract MAIN/CROSS axes onto concrete width/height + x/y, so one flex
@@ -662,18 +663,27 @@ function shareLeftover(line: FlexLine, remaining: number): number {
   }
   // One that needs less than an even share (a Flow whose content ends early) takes what it needs and
   // leaves the rest to the others, as CSS freezes a flex item held at its limit. What each needs is asked
-  // with all of the room, so none is measured into less than it could have - and only asked: a probe
-  // that moved the line's totals would leave them at the size it never gets.
-  const ask = (child: PDFElement, cap: number, ctx = line.ctx) => {
-    line.sharedCap.set(child, cap);
-    return axis.mainOf(child.measure(constraintsFor(line, child, line.crossAvail, cap), ctx));
-  };
-  // What it took is a need only if it still takes that when given just that: a Region of "50%" takes
-  // half of what it is given. Only asked, so it says and throws nothing.
+  // with all of the room, so none is measured into less than it could have. Asking says nothing and
+  // moves none of the line's totals: what a trial size reports, or leaves behind, is not the layout.
   const silent = new Diagnostics();
   silent.setHandler(() => {});
-  const holds = (child: PDFElement, cap: number) =>
-    ask(child, cap, { ...line.ctx, onOverflow: "ignore", diagnostics: silent }) >= cap - 1e-6;
+  const ask = (child: PDFElement, cap: number): number => {
+    line.sharedCap.set(child, cap);
+    const constraints = constraintsFor(line, child, line.crossAvail, cap);
+    return axis.mainOf(
+      child.measure(constraints, { ...line.ctx, onOverflow: "ignore", diagnostics: silent }),
+    );
+  };
+  // What it took is a need only if it still takes that when given just that: a Region of "50%" takes
+  // half of what it is given, and a Flow nested in it may then have no room at all.
+  const holds = (child: PDFElement, cap: number): boolean => {
+    try {
+      return ask(child, cap) >= cap - 1e-6;
+    } catch (error) {
+      if (error instanceof FlowRegionsEmptyError) return false;
+      throw error;
+    }
+  };
   const basis = new Map(sharing.map((child) => [child, used(child)]));
   const need = new Map<PDFElement, number>();
   for (const child of sharing) {

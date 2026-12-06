@@ -107,6 +107,52 @@ describe("Flow", () => {
     expect(page!.map((r) => r.text)).toEqual(["L0"]);
   });
 
+  it("two Flows in a box with a height: a Flow inside a `%` Region is only asked, never thrown at", async () => {
+    const inner = Flow(
+      { template: () => Column([Canvas({ width: 50, height: 30 }, () => {}), Expanded(Region())]) },
+      [Box({ height: 20, bg: "red" }, [])],
+    );
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow({ template: () => Region({ height: "50%" }) }, [inner]),
+            Flow({ template: () => Region() }, lines(0, 1)),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toEqual(["L0"]);
+  });
+
+  it("two Flows in a box with a height: what only a trial size would report is not reported", async () => {
+    // Given the full 200pt, the square takes 200 and leaves its Region too narrow for a word; finally
+    // it is about 105, and every word fits.
+    const words = Array.from({ length: 18 }, () => "abcdefghijkl").join(" ");
+    const found: Diagnostic[] = [];
+    await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow(
+              {
+                template: () =>
+                  Row([Canvas({ height: "100%", aspectRatio: 1 }, () => {}), Expanded(Region())]),
+              },
+              [Text(words, mono)],
+            ),
+            Flow({ template: () => Region() }, lines(0, 9)),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+  });
+
   it("between other content, it continues on the next page and what follows comes after it", async () => {
     const pages = await render([
       Text("before", mono),
