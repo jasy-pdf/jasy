@@ -851,16 +851,18 @@ function ellipsizeLine(
   for (let i = 0; i < segs.length - 1; i++) prefix += widthOf(segs[i]);
   const last = segs[segs.length - 1];
   const run = runStyleOf(last, defaults);
+  const dots: TextSegment = { ...last, content: ELLIPSIS };
   // An emoji sequence is a span of its own and one picture: the dots go after it in a span of their
-  // own when they fit - never into it, where they would break it apart. Else it is dropped like a word,
-  // its space along, and the text before it ends in the dots.
-  if (metrics.drawsAsOneEmoji?.(last.content, run.font.fontFamily, run.font.fontStyle)) {
-    const dots: TextSegment = { ...last, content: ELLIPSIS };
-    if (prefix + widthOf(last) + widthOf(dots) <= maxWidth) {
-      segs.push(dots);
-      line.width = prefix + widthOf(last) + widthOf(dots);
-      return;
-    }
+  // own when they fit - never into it, where they would break it apart.
+  const emoji = metrics.drawsAsOneEmoji?.(last.content, run.font.fontFamily, run.font.fontStyle);
+  if (emoji && prefix + widthOf(last) + widthOf(dots) <= maxWidth) {
+    segs.push(dots);
+    line.width = prefix + widthOf(last) + widthOf(dots);
+    return;
+  }
+  // Not even the dots fit after the spans before it: this span is dropped like a word, its space along,
+  // and the one before ends in the dots.
+  if (emoji || (segs.length > 1 && prefix + widthOf(dots) > maxWidth)) {
     segs.pop();
     while (segs.length > 0 && segs[segs.length - 1].content.trimEnd() === "") segs.pop();
     if (segs.length === 0) {

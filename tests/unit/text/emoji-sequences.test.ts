@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderPdf, Document, Page, measure } from "../../../src/lib/api/structure.ts";
-import { Text } from "../../../src/lib/api/text.ts";
+import { Text, span } from "../../../src/lib/api/text.ts";
 import { Box } from "../../../src/lib/api/layout.ts";
 import { PDFObjectManager } from "../../../src/lib/utils/pdf-object-manager.ts";
 import { FontStyle } from "../../../src/lib/common/font-style.ts";
@@ -218,6 +218,23 @@ describe("emoji sequences - one glyph through every path", () => {
       expect(right - left).toBeLessThanOrEqual(box + 1e-6);
     }
     expect(runs(nodes).map((r) => r.text)).toContain("...");
+  });
+
+  it("the dots shorten every span before them as far as needed, not only the last", async () => {
+    // Dots in the wide span do not fit after "AB": that span goes too, and "AB" ends in the dots.
+    const box = 700;
+    const nodes = await drawn(
+      Box({ width: box }, [
+        Text([span("AB"), span("i ", { letterSpacing: 200 }), span("🇩🇪 🇩🇪")], {
+          size: 100,
+          maxLines: 1,
+          overflow: "ellipsis",
+        }),
+      ]),
+    );
+    expect(paths(nodes)).toHaveLength(0);
+    expect(runs(nodes).map((r) => r.text)).toEqual(["AB..."]);
+    expect(await width(Text("AB...", { size: 100 }))).toBeLessThanOrEqual(box);
   });
 
   it("breakWord's floor is the widest sequence, not its widest part", () => {
