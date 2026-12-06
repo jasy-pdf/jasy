@@ -1,3 +1,4 @@
+import { cuttableUnits } from "./emoji-clusters.ts";
 import type { FontStyle } from "../common/font-style.ts";
 import type { FontMetrics } from "../utils/font-metrics.ts";
 import { runAdvance, SOFT_HYPHEN } from "./advance.ts";
@@ -88,13 +89,13 @@ export function sourceLength(source: string, prefix: string): number | null {
   return i;
 }
 
-/** The longest prefix that fits, split anywhere. Code points, so an astral character stays whole. */
+/** The longest prefix that fits, split anywhere: between code points, never inside an emoji sequence. */
 function longestPrefix(
   word: string,
   room: number,
   width: (s: string) => number,
 ): { text: string; taken: string; rest: string } | null {
-  const chars = [...word];
+  const chars = cuttableUnits(word);
   let taken = "";
   let count = 0;
   for (const char of chars) {

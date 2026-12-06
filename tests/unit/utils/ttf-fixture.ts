@@ -466,6 +466,130 @@ function colorFontShell(colr: Buffer, codePoint: number): Buffer {
   ]);
 }
 
+// A color emoji font with four SEQUENCES ligated under ccmp and script DFLT, as Twemoji does: the flag
+// 🇩🇪, 👨‍👩 and the keycaps 1️⃣ and *️⃣ all become glyph 1 (a COLR base of two layers, advance 1000). The parts on
+// their own are plain, uncolored squares of advance 600 (ZWJ, VS16 and the keycap mark 0), so a test can
+// tell one glyph from its pieces by width and by ink.
+// `vs16: false` leaves VS16 out of the font, as Noto does: its keycaps ligate without it.
+export function buildEmojiSequenceTtf(
+  script = "DFLT",
+  feature = "ccmp",
+  vs16 = true,
+  kernParts = 0, // a legacy `kern` pair 🇩-🇪 in font units, the parts of the flag
+): Buffer {
+  const head = Buffer.alloc(54);
+  head.writeUInt16BE(1000, 18);
+
+  // .notdef, base, square, curve, 🇩, 🇪, 👨, 👩, ZWJ, 1, VS16, keycap, *
+  const advances = [0, 1000, 1000, 1000, 600, 600, 600, 600, 0, 600, 0, 0, 600];
+  const maxp = Buffer.alloc(6);
+  maxp.writeUInt16BE(advances.length, 4);
+  const hhea = Buffer.alloc(36);
+  hhea.writeUInt16BE(advances.length, 34);
+  const hmtx = Buffer.alloc(advances.length * 4);
+  advances.forEach((a, i) => hmtx.writeUInt16BE(a, i * 4));
+
+  const loca = Buffer.alloc((advances.length + 1) * 2);
+  // Glyph i spans loca[i]..loca[i+1]: the four parts, the 1 and the * each get their own square.
+  const glyf = Buffer.concat([squareGlyf(), quadGlyf(), ...Array.from({ length: 6 }, squareGlyf)]);
+  [0, 0, 0, 34, 64, 98, 132, 166, 200, 200, 234, 234, 234, 268].forEach((b, i) =>
+    loca.writeUInt16BE(b / 2, i * 2),
+  );
+
+  // cmap format 12, sorted groups.
+  const groups: [number, number, number][] = [
+    [0x2a, 0x2a, 12],
+    [0x31, 0x31, 9],
+    [0x200d, 0x200d, 8],
+    [0x20e3, 0x20e3, 11],
+    ...(vs16 ? [[0xfe0f, 0xfe0f, 10] as [number, number, number]] : []),
+    [0x1f1e9, 0x1f1ea, 4],
+    [0x1f468, 0x1f469, 6],
+  ];
+  const sub = Buffer.alloc(16 + groups.length * 12);
+  sub.writeUInt16BE(12, 0);
+  sub.writeUInt32BE(sub.length, 4);
+  sub.writeUInt32BE(groups.length, 12);
+  groups.forEach(([lo, hi, glyph], i) => {
+    sub.writeUInt32BE(lo, 16 + i * 12);
+    sub.writeUInt32BE(hi, 20 + i * 12);
+    sub.writeUInt32BE(glyph, 24 + i * 12);
+  });
+  const cmapHeader = Buffer.alloc(12);
+  cmapHeader.writeUInt16BE(1, 2);
+  cmapHeader.writeUInt16BE(3, 4);
+  cmapHeader.writeUInt16BE(10, 6);
+  cmapHeader.writeUInt32BE(12, 8);
+  const cmap = Buffer.concat([cmapHeader, sub]);
+
+  // 🇩 + 🇪, 👨 + ZWJ + 👩, 1 + VS16 + keycap and * + VS16 + keycap -> 1.
+  const gsub = buildGsub(
+    [{ tag: feature, lookups: [0] }],
+    [
+      {
+        type: 4,
+        subtables: [
+          ligature(coverage1([4, 6, 9, 12]), [
+            [[1, 5]],
+            [[1, 8, 7]],
+            ...Array(2).fill([[1, ...(vs16 ? [10] : []), 11]]),
+          ]),
+        ],
+      },
+    ],
+    false,
+    script,
+  );
+
+  // COLR v0: base glyph 1 -> layers {2, palette 0}, {3, palette 1}.
+  const colr = Buffer.alloc(28);
+  colr.writeUInt16BE(1, 2);
+  colr.writeUInt32BE(14, 4);
+  colr.writeUInt32BE(20, 8);
+  colr.writeUInt16BE(2, 12);
+  colr.writeUInt16BE(1, 14);
+  colr.writeUInt16BE(0, 16);
+  colr.writeUInt16BE(2, 18);
+  colr.writeUInt16BE(2, 20);
+  colr.writeUInt16BE(0, 22);
+  colr.writeUInt16BE(3, 24);
+  colr.writeUInt16BE(1, 26);
+
+  const cpal = Buffer.alloc(22);
+  cpal.writeUInt16BE(2, 2);
+  cpal.writeUInt16BE(1, 4);
+  cpal.writeUInt16BE(2, 6);
+  cpal.writeUInt32BE(14, 8);
+  [0x00, 0x00, 0xff, 0xff].forEach((byte, i) => cpal.writeUInt8(byte, 14 + i));
+  [0xff, 0x00, 0x00, 0xff].forEach((byte, i) => cpal.writeUInt8(byte, 18 + i));
+
+  return assembleTtf([
+    ["head", head],
+    ["maxp", maxp],
+    ["hhea", hhea],
+    ["hmtx", hmtx],
+    ["cmap", cmap],
+    ["loca", loca],
+    ["glyf", glyf],
+    ["GSUB", Buffer.from(gsub)],
+    ["COLR", colr],
+    ["CPAL", cpal],
+    ...(kernParts ? [["kern", kernPair(4, 5, kernParts)] as [string, Buffer]] : []),
+  ]);
+}
+
+function kernPair(left: number, right: number, value: number): Buffer {
+  const kern = Buffer.alloc(24);
+  kern.writeUInt16BE(1, 2); // nTables
+  kern.writeUInt16BE(20, 6); // subtable length
+  kern.writeUInt16BE(0x0001, 8); // horizontal, format 0
+  kern.writeUInt16BE(1, 10); // nPairs
+  kern.writeUInt16BE(left, 18);
+  kern.writeUInt16BE(right, 20);
+  kern.writeInt16BE(value, 22);
+  return kern;
+}
+
 // A metric-only TTF whose cmap has TWO Unicode subtables: a (3,1) format-4 for the BMP (maps 'A'
 // -> glyph 1) and a (3,10) format-12 for astral code points (maps `astral` -> glyph 2). Guards that
 // the parser reads BOTH subtables, not just the first - otherwise astral chars resolve to .notdef.

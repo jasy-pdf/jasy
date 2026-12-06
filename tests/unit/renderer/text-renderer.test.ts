@@ -31,6 +31,8 @@ describe("TextRenderer", () => {
       isCustomFont: vi.fn().mockReturnValue(false),
       getColorFont: vi.fn().mockReturnValue(undefined),
       getEmojiFont: vi.fn().mockReturnValue(undefined),
+      emojiSequence: () => undefined,
+      drawsAsOneEmoji: () => false,
       getEmojiImageSource: vi.fn().mockReturnValue(undefined),
       ...testMetrics({
         getStringWidth: vi.fn().mockReturnValue(10),
@@ -76,6 +78,8 @@ describe("TextRenderer", () => {
       isCustomFont: vi.fn().mockReturnValue(false),
       getColorFont: vi.fn().mockReturnValue(undefined),
       getEmojiFont: vi.fn().mockReturnValue(undefined),
+      emojiSequence: () => undefined,
+      drawsAsOneEmoji: () => false,
       getEmojiImageSource: vi.fn().mockReturnValue(undefined),
       ...testMetrics({
         getStringWidth: vi.fn().mockReturnValue(10),
@@ -118,6 +122,8 @@ describe("TextRenderer", () => {
       isCustomFont: vi.fn().mockReturnValue(false),
       getColorFont: vi.fn().mockReturnValue(undefined),
       getEmojiFont: vi.fn().mockReturnValue(undefined),
+      emojiSequence: () => undefined,
+      drawsAsOneEmoji: () => false,
       getEmojiImageSource: vi.fn().mockReturnValue(undefined),
       ...testMetrics({
         getStringWidth: vi.fn((t: string) => t.length * 5),
@@ -163,6 +169,8 @@ describe("TextRenderer", () => {
       isCustomFont: vi.fn().mockReturnValue(false),
       getColorFont: vi.fn().mockReturnValue(undefined),
       getEmojiFont: vi.fn().mockReturnValue(undefined),
+      emojiSequence: () => undefined,
+      drawsAsOneEmoji: () => false,
       getEmojiImageSource: vi.fn().mockReturnValue(undefined),
       ...testMetrics({
         getStringWidth: vi.fn((t: string) => t.length * 5),
@@ -205,6 +213,8 @@ describe("TextRenderer", () => {
       isCustomFont: vi.fn().mockReturnValue(false),
       getColorFont: vi.fn().mockReturnValue(undefined),
       getEmojiFont: vi.fn().mockReturnValue(undefined),
+      emojiSequence: () => undefined,
+      drawsAsOneEmoji: () => false,
       getEmojiImageSource: vi.fn().mockReturnValue(undefined),
       ...testMetrics({
         getStringWidth: vi.fn().mockReturnValue(0),
@@ -264,6 +274,8 @@ describe("TextRenderer", () => {
       isCustomFont: vi.fn().mockReturnValue(false),
       getColorFont: vi.fn().mockReturnValue(undefined),
       getEmojiFont: vi.fn().mockReturnValue(undefined),
+      emojiSequence: () => undefined,
+      drawsAsOneEmoji: () => false,
       getEmojiImageSource: vi.fn().mockReturnValue(undefined),
       ...testMetrics({
         getStringWidth: vi.fn((content, fontFamily, fontSize) => {
@@ -326,6 +338,8 @@ describe("TextRenderer", () => {
       isCustomFont: vi.fn().mockReturnValue(false),
       getColorFont: vi.fn().mockReturnValue(undefined),
       getEmojiFont: vi.fn().mockReturnValue(undefined),
+      emojiSequence: () => undefined,
+      drawsAsOneEmoji: () => false,
       getEmojiImageSource: vi.fn().mockReturnValue(undefined),
       ...testMetrics({
         getStringWidth: vi.fn().mockReturnValue(25), // the width of each segment: 50

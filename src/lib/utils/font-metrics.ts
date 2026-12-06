@@ -58,6 +58,10 @@ export interface FontMetrics {
    *  is missing from that font on purpose, so glyph coverage must not touch it. */
   rendersAsEmoji?(codePoint: number, fontFamily: string, fontStyle: FontStyle): boolean;
 
+  /** Whether the document draws `text`, one emoji sequence of several code points (a flag, a skin
+   *  tone, a ZWJ family), as ONE emoji. Layout then keeps it a span of its own. */
+  drawsAsOneEmoji?(text: string, fontFamily: string, fontStyle: FontStyle): boolean;
+
   /** Told when a code point had to be removed because no font could draw it - `about` is the element
    *  it was removed from. Optional: a metrics object used only for measuring (a test double) has
    *  nothing to report to. */

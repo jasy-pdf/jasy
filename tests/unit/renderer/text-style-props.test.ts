@@ -21,6 +21,8 @@ const om = () =>
     getColorFont: () => undefined,
     getEmojiSource: () => undefined,
     getEmojiFont: () => undefined,
+    emojiSequence: () => undefined,
+    drawsAsOneEmoji: () => false,
     getEmojiImageSource: () => undefined,
   }) as unknown as PDFObjectManager;
 
@@ -294,6 +296,8 @@ describe("font fallback", () => {
       getColorFont: () => undefined,
       getEmojiSource: () => undefined,
       getEmojiFont: () => undefined,
+      emojiSequence: () => undefined,
+      drawsAsOneEmoji: () => false,
       getEmojiImageSource: () => undefined,
     }) as unknown as PDFObjectManager;
 
@@ -352,6 +356,8 @@ describe("a span brings its own font stack", () => {
       getColorFont: () => undefined,
       getEmojiSource: () => undefined,
       getEmojiFont: () => undefined,
+      emojiSequence: () => undefined,
+      drawsAsOneEmoji: () => false,
       getEmojiImageSource: () => undefined,
     } as unknown as PDFObjectManager;
     el.calculateLayout(BoxConstraints.tight(400, 400), { x: 0, y: 0 }, context(manager));
