@@ -174,6 +174,12 @@ describe("emoji sequences - one glyph through every path", () => {
     expect(om.getStringWidth("🇩🇪", "Emoji", 100, FontStyle.Normal)).toBeCloseTo(100, 6);
   });
 
+  it("a run the font rejects whole still draws a sequence inside it as one", async () => {
+    // `1️` starts a joined run no font ligates; the 👨‍👩 after its joiner is still one glyph.
+    const nodes = await drawn(Text("1\ufe0f\u200d👨\u200d👩", { size: 100 }));
+    expect(paths(nodes)).toHaveLength(2);
+  });
+
   it("a sequence the font ligates only in part is not drawn as one", () => {
     const om = new PDFObjectManager();
     om.registerCustomFont("Emoji", buildEmojiSequenceTtf());

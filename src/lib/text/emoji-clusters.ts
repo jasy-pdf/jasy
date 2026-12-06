@@ -92,7 +92,9 @@ export function splitAtEmojiSequences(
       i += len;
       start = i;
     } else {
-      i += len > 0 ? len : text.codePointAt(i)! > 0xffff ? 2 : 1;
+      // One code point on, not past a rejected run: a sequence inside it may still be one glyph, as the
+      // font fallback walks it too.
+      i += text.codePointAt(i)! > 0xffff ? 2 : 1;
     }
   }
   if (pieces.length === 0) return undefined;
