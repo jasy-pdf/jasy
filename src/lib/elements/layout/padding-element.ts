@@ -13,6 +13,7 @@ import {
   FragmentResult,
   insetContext,
   isFragmentable,
+  splitSliced,
 } from "../../layout/fragmentation.ts";
 import { resolveEdges, type EdgeSpecs } from "../../layout/insets.ts";
 import type { DecorationBreak } from "../rectangle-element.ts";
@@ -71,16 +72,14 @@ export class PaddingElement extends SizedPDFElement implements Fragmentable {
 
     const inside = this.inside(width, ctx);
     const child = this.child;
-    const split = (bottom: number) =>
-      child.fragment(maxHeight - inside.top - bottom, inside.width, inside.ctx);
-    let parts = split(inside.bottom);
-    // Sliced, a piece that splits has no bottom inset, so it holds down to the cut - unless then it
-    // would hold all of it: a box that ends here ends in its padding.
+    const split = (bottomOpen: boolean) =>
+      child.fragment(
+        maxHeight - inside.top - (bottomOpen ? 0 : inside.bottom),
+        inside.width,
+        inside.ctx,
+      );
     const slice = this.decorationBreak === "slice";
-    if (slice && parts.remainder && inside.bottom > 0) {
-      const open = split(0);
-      if (open.remainder) parts = open;
-    }
+    const parts = slice && inside.bottom > 0 ? splitSliced(split) : split(false);
     const cut = slice && parts.remainder !== null;
     const [top, right, bottom, left] = this.margin;
     return {

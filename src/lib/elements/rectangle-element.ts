@@ -22,6 +22,7 @@ import {
   insetContext,
   packChildren,
   packedUnchanged,
+  splitSliced,
 } from "../layout/fragmentation.ts";
 import {
   LayoutContext,
@@ -206,17 +207,16 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
     const innerWidth = inside.width;
     // Border-box: the content is inset by the border on top and bottom, so a fragment
     // holding `c` of content is `c + top + bottom` tall. (Derived, not a fudge factor.)
-    const pack = (bottom: number) =>
-      packChildren(this.children, maxHeight - this.insetTop - bottom, innerWidth, inside.ctx);
-    let packed = pack(this.insetBottom);
-    // Sliced, a piece that splits has no bottom border: it holds what fits down to the cut, unless
-    // then it would hold all of it - a box that ends here ends in its border.
+    const pack = (bottomOpen: boolean) =>
+      packChildren(
+        this.children,
+        maxHeight - this.insetTop - (bottomOpen ? 0 : this.insetBottom),
+        innerWidth,
+        inside.ctx,
+      );
     const slice = this.decorationBreak === "slice";
-    if (slice && packed.remainder.length > 0) {
-      const open = pack(0);
-      if (open.remainder.length > 0) packed = open;
-    }
-    const { fitted, remainder, forceBreak } = packed;
+    const { fitted, remainder, forceBreak } =
+      slice && this.insetBottom > 0 ? splitSliced(pack) : pack(false);
     // Fits with no forced cut: return the whole box unchanged. A trailing forced break is the
     // exception - fall through so the box is rebuilt from the packed children (without the consumed
     // break marker), rather than handing back the original that still holds it.

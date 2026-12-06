@@ -97,6 +97,22 @@ export function reportClipped(about: PDFElement, detail: string, ctx: LayoutCont
 }
 
 /**
+ * The split of a `"slice"` box: open at the bottom, so its piece holds what fits down to the cut - unless
+ * then nothing is left over, and the box ends here in its own bottom edge (`split(false)`). The open try
+ * comes first: when the box splits it is the only one, so nested boxes do not multiply the work. An open
+ * try is dropped only when it held everything, so the closed one meets every block it met, with less room.
+ */
+export function splitSliced<T extends { remainder: unknown }>(
+  split: (bottomOpen: boolean) => T,
+): T {
+  const open = split(true);
+  return hasRest(open) ? open : split(false);
+}
+
+const hasRest = (r: { remainder: unknown }) =>
+  Array.isArray(r.remainder) ? r.remainder.length > 0 : r.remainder !== null;
+
+/**
  * True if packing `children` will hit a forced cut INSIDE them: a child that IS a break, contains one
  * deeper in its subtree, or asks to break before/after itself. A flow container reports this from
  * `hasForcedBreak` so its parent fragments it (runs `packChildren`) instead of placing it whole and
