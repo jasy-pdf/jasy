@@ -86,6 +86,12 @@ describe("emoji presentation - text by default stays in the text font", () => {
     }
   });
 
+  it("a digit with VS16 is the emoji, the digit beside it text", async () => {
+    const nodes = await drawn(0x31, "1\ufe0f 1");
+    expect(paths(nodes)).not.toHaveLength(0);
+    expect(runs(nodes).map((r) => [r.text, r.fontFamily])).toEqual([[" 1", "Helvetica"]]);
+  });
+
   it("reads the table to its edges", () => {
     for (const [first, last] of EMOJI_PRESENTATION) {
       expect([first, last].map(isEmojiByDefault)).toEqual([true, true]);

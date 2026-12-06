@@ -27,8 +27,10 @@ function elementEnd(text: string, i: number): number {
     return next !== undefined && isRegionalIndicator(next) ? j + 2 : j;
   }
   if (isKeycapBase(cp)) {
-    if (text.codePointAt(j) === VS16) j++;
-    return text.codePointAt(j) === KEYCAP ? j + 1 : -1;
+    // A VS16 form on its own too (1️), as Unicode lists it; without one, only a keycap makes it emoji.
+    const vs16 = text.codePointAt(j) === VS16;
+    if (vs16) j++;
+    return text.codePointAt(j) === KEYCAP ? j + 1 : vs16 ? j : -1;
   }
   // Below ©, only the keycap bases above are emoji: plain Latin text stops here.
   if (cp < 0xa9 || !isEmojiCodePoint(cp) || cp === VS16) return -1;

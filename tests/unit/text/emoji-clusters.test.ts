@@ -17,6 +17,7 @@ describe("an emoji sequence comes back whole", () => {
     ["a VS16 form", "❤️"],
     ["a keycap", "1️⃣"],
     ["a keycap without VS16", "#⃣"],
+    ["a keycap base in its VS16 form", "1\ufe0f"],
     ["a tag flag", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"],
     ["eye in speech bubble", "👁️‍🗨️"],
   ])("%s", (_, s) => whole(s));
