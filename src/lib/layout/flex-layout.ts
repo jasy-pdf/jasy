@@ -661,12 +661,15 @@ function shareLeftover(line: FlexLine, remaining: number): number {
   }
   // One that needs less than an even share (a Flow whose content ends early) takes what it needs and
   // leaves the rest to the others, as CSS freezes a flex item held at its limit. What each needs is asked
-  // with all of the room, so none is measured into less than it could have.
+  // with all of the room, so none is measured into less than it could have - and only asked: a probe
+  // that moved the line's totals would leave them at the size it never gets.
   const basis = new Map(sharing.map((child) => [child, used(child)]));
   const need = new Map<PDFElement, number>();
   for (const child of sharing) {
-    grow(child, basis.get(child)! + pot);
-    need.set(child, used(child) - basis.get(child)!);
+    const cap = basis.get(child)! + pot;
+    line.sharedCap.set(child, cap);
+    const probe = child.measure(constraintsFor(line, child, line.crossAvail, cap), line.ctx);
+    need.set(child, axis.mainOf(probe) - basis.get(child)!);
   }
   const byNeed = [...sharing].sort((a, b) => need.get(a)! - need.get(b)!);
   byNeed.forEach((child, i) => {
