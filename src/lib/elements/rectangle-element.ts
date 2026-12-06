@@ -182,14 +182,6 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
   }
 
   /**
-   * Splits the bordered box across pages (box-decoration-break: clone - every fragment
-   * gets its own full border). The children stack is packed into the space left after
-   * reserving the border on top and bottom; each fragment then shrink-wraps its own
-   * content (explicit height = content + 2*border) so the border hugs the text instead of
-   * filling the page. An explicit box height is intentionally overridden here - a split
-   * box is sized by what it actually holds on each page.
-   */
-  /**
    * Where its children are packed in a region `width` wide: inside the border of the box's own width
    * (fixed, %, min/max resolved against the region - the same sizing path as `measure`).
    */
@@ -201,6 +193,14 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
     };
   }
 
+  /**
+   * Splits the bordered box across pages. The children stack is packed into the space left after
+   * reserving the border on top and bottom. `"clone"`: every fragment gets its own full border and
+   * shrink-wraps its own content (content + 2*border), so the border hugs the text instead of filling
+   * the page. `"slice"`: a fragment is open where it was cut - no border there, and down to the cut.
+   * An explicit box height is intentionally overridden here - a split box is sized by what it actually
+   * holds on each page.
+   */
   fragment(maxHeight: number, width: number, ctx: LayoutContext): FragmentResult {
     const inside = this.inside(width, ctx);
     const innerWidth = inside.width;
