@@ -87,6 +87,26 @@ describe("Flow", () => {
     expect(find(page!, "B0").y - find(page!, "A0").y).toBeCloseTo(10.55, 1);
   });
 
+  it("two Flows in a box with a height: one with a `%` Region keeps the room the `%` is of", async () => {
+    // It draws half of what it is given; given only that half, its Region would hold a quarter.
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow({ template: () => Region({ height: "50%" }) }, [
+              Box({ height: 50, bg: "red" }, []),
+            ]),
+            Flow({ template: () => Region() }, lines(0, 1)),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toEqual(["L0"]);
+  });
+
   it("between other content, it continues on the next page and what follows comes after it", async () => {
     const pages = await render([
       Text("before", mono),
