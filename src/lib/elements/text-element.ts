@@ -10,7 +10,7 @@ import type { FontMetrics } from "../utils/font-metrics.ts";
 import { BoxConstraints, Offset, Size } from "../layout/box-constraints.ts";
 import type { Direction } from "../text/bidi.ts";
 import { splitByFont } from "../text/font-fallback.ts";
-import { splitAtEmojiSequences } from "../text/emoji-clusters.ts";
+import { cuttableUnits, splitAtEmojiSequences } from "../text/emoji-clusters.ts";
 import { runAdvance } from "../text/advance.ts";
 import { Fragmentable, FragmentResult } from "../layout/fragmentation.ts";
 import {
@@ -669,7 +669,7 @@ export class TextElement extends SizedPDFElement implements Fragmentable {
       // Split on the same boundaries the breaker uses - a hard break ends a line too, and so may a
       // hyphen inside a word. A run that may split its words may split them anywhere.
       let pieces: string[];
-      if (run.splitting.breakWord) pieces = [...text];
+      if (run.splitting.breakWord) pieces = cuttableUnits(text);
       else {
         pieces = [];
         let at = 0;

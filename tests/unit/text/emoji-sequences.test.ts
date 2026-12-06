@@ -7,6 +7,7 @@ import { FontStyle } from "../../../src/lib/common/font-style.ts";
 import type { IRNode, TextRun } from "../../../src/lib/ir/display-list.ts";
 import { buildEmojiSequenceTtf } from "../utils/ttf-fixture.ts";
 import { drawnNodes } from "../support/drawn.ts";
+import { BoxConstraints } from "../../../src/lib/layout/box-constraints.ts";
 
 // The fixture ligates 🇩🇪 and 👨‍👩 to ONE color glyph (two layers, advance one em); their parts alone
 // are plain glyphs of 0.6 em. One drawn sequence = exactly two paths.
@@ -187,5 +188,54 @@ describe("emoji sequences - one glyph through every path", () => {
       om.getInkSpansInBand(text, 100, "Emoji", FontStyle.Normal, 50, 40);
     expect(ink("🇩🇪")).toEqual([]);
     expect(ink("🇪🇩").length).toBeGreaterThan(0);
+  });
+
+  it("a sequence no font draws as one still finds each part's font in the stack", async () => {
+    const missing = vi.fn();
+    const pages = await drawnNodes(() =>
+      renderPdf(Document([Page([Text("#️⃣", { size: 100, font: ["Emoji", "Helvetica"] })])]), {
+        fonts,
+        onMissingGlyphs: missing,
+      }),
+    );
+    expect(missing).not.toHaveBeenCalled();
+    expect(runs(pages.flat()).map((r) => [r.text, r.fontFamily])).toContainEqual([
+      "#",
+      "Helvetica",
+    ]);
+  });
+
+  it("dropping a sequence for the dots keeps the line inside its box", async () => {
+    // Spaced wide, the dots are wider than the flag they replace: what stays before them shrinks.
+    const style = { size: 100, letterSpacing: 60 };
+    const box = 380;
+    const nodes = await drawn(
+      Box({ width: box }, [Text("A 🇩🇪 🇩🇪", { ...style, maxLines: 1, overflow: "ellipsis" })]),
+    );
+    const left = Math.min(...runs(nodes).map((r) => r.x));
+    for (const r of runs(nodes)) {
+      const right = r.x + (await width(Text(r.text, style)));
+      expect(right - left).toBeLessThanOrEqual(box + 1e-6);
+    }
+    expect(runs(nodes).map((r) => r.text)).toContain("...");
+  });
+
+  it("breakWord's floor is the widest sequence, not its widest part", () => {
+    const om = new PDFObjectManager();
+    om.registerCustomFont("Emoji", buildEmojiSequenceTtf());
+    const ctx = { metrics: om, pageConfig: { width: 595, height: 842, margin: 0 } } as never;
+    const text = Text("🇩🇪🇩🇪", { size: 100, font: "Emoji", breakWord: true });
+    text.calculateLayout(BoxConstraints.loose(595, Infinity), { x: 0, y: 0 }, ctx);
+    expect(text.minIntrinsicMain(true, ctx)).toBeCloseTo(100, 6);
+  });
+
+  it("a sequence's parts may kern, its one glyph does not", async () => {
+    const kerned = { Emoji: buildEmojiSequenceTtf("DFLT", "ccmp", true, -100) };
+    // The pair lives in the emoji font, so the run must be set in it to be kerned at all.
+    const style = { size: 100, font: "Emoji" };
+    const w = async (text: string) =>
+      (await measure(Text(text, style), { document: doc(), fonts: kerned })).width;
+    expect(await w("🇩🇪")).toBeCloseTo(100, 6);
+    expect(await w("🇪🇩🇩🇪")).toBeCloseTo(220, 6);
   });
 });

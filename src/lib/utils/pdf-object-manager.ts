@@ -1325,6 +1325,8 @@ endstream`;
   getKernPairs(text: string, fontFamily: string, fontStyle: FontStyle, ligatures = true): number[] {
     const chars = [...text];
     if (chars.length < 2) return [];
+    // One emoji glyph has no inner pairs; its parts may kern, but they are never drawn.
+    if (this.emojiSequence(text, fontFamily, fontStyle)) return [];
     // A shaped run kerns over its SHAPED glyphs, not its characters: after shaping there may be fewer
     // glyphs than code points (a ligature), and the pairs that matter are the ones actually drawn.
     // `getKerning` is keyed by glyph id anyway, so this is the same lookup - and the backend now emits

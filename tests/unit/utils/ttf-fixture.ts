@@ -471,7 +471,12 @@ function colorFontShell(colr: Buffer, codePoint: number): Buffer {
 // their own are plain, uncolored squares of advance 600 (ZWJ, VS16 and the keycap mark 0), so a test can
 // tell one glyph from its pieces by width and by ink.
 // `vs16: false` leaves VS16 out of the font, as Noto does: its keycaps ligate without it.
-export function buildEmojiSequenceTtf(script = "DFLT", feature = "ccmp", vs16 = true): Buffer {
+export function buildEmojiSequenceTtf(
+  script = "DFLT",
+  feature = "ccmp",
+  vs16 = true,
+  kernParts = 0, // a legacy `kern` pair 🇩-🇪 in font units, the parts of the flag
+): Buffer {
   const head = Buffer.alloc(54);
   head.writeUInt16BE(1000, 18);
 
@@ -569,7 +574,20 @@ export function buildEmojiSequenceTtf(script = "DFLT", feature = "ccmp", vs16 = 
     ["GSUB", Buffer.from(gsub)],
     ["COLR", colr],
     ["CPAL", cpal],
+    ...(kernParts ? [["kern", kernPair(4, 5, kernParts)] as [string, Buffer]] : []),
   ]);
+}
+
+function kernPair(left: number, right: number, value: number): Buffer {
+  const kern = Buffer.alloc(24);
+  kern.writeUInt16BE(1, 2); // nTables
+  kern.writeUInt16BE(20, 6); // subtable length
+  kern.writeUInt16BE(0x0001, 8); // horizontal, format 0
+  kern.writeUInt16BE(1, 10); // nPairs
+  kern.writeUInt16BE(left, 18);
+  kern.writeUInt16BE(right, 20);
+  kern.writeInt16BE(value, 22);
+  return kern;
 }
 
 // A metric-only TTF whose cmap has TWO Unicode subtables: a (3,1) format-4 for the BMP (maps 'A'
