@@ -2,7 +2,9 @@ import { preloadStandardFonts } from "../utils/afm-parser.ts";
 import { PdfDocument } from "./document.ts";
 import { readAcroForm, type ReadField } from "./acroform-reader.ts";
 import { bakeAppearance, bakeButtonStates, fontMetrics, readLook } from "./appearance.ts";
-import { helvFieldFont } from "./field-font.ts";
+import { FontStyle } from "../common/font-style.ts";
+import { helvFieldFont, writerSink } from "./field-font.ts";
+import { PaintRegistry } from "../utils/paint-registry.ts";
 import { formatCodePoint } from "../text/glyph-coverage.ts";
 import { getArrayBuffer } from "../utils/utf8-to-windows1252-encoder.ts";
 import { latin1FromBytes } from "../utils/bytes.ts";
@@ -287,7 +289,9 @@ async function drawMissing(
       field.value,
       field.values,
       fontMetrics(),
-      helvFieldFont(writer),
+      { style: FontStyle.Normal, faces: [helvFieldFont(writer)] },
+      // Helvetica without an emoji font draws no emoji, so nothing is painted with it.
+      new PaintRegistry(writerSink(doc, writer)),
     );
     if (face === undefined) return undefined;
     if (face.dropped.length > 0) {

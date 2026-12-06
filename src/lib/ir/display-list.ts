@@ -256,8 +256,9 @@ export interface FormFieldNode {
   style: FieldStyle;
   /** Accessible tagging only: the `/Form` structure element the widget belongs to. */
   structKey?: number;
-  /** The font the field's text inherits; its baked appearance draws in it when it is embedded. */
-  font?: { family: string; style: FontStyle };
+  /** The font the field's text inherits; its baked appearance draws in it when it is embedded, and
+   *  in the embedded fonts of its fallback stack what it lacks. */
+  font?: { family: string; style: FontStyle; fallback?: string[] };
 }
 
 /**

@@ -6,9 +6,11 @@ import { DEFAULT_TEXT_STYLE } from "../../text/text-style.ts";
 export interface FieldFont {
   family: string;
   style: FontStyle;
+  /** The rest of the family stack, as a `Text` inherits it. */
+  fallback: string[];
 }
 
 export function inheritedFieldFont(ctx: LayoutContext): FieldFont {
   const ts = ctx.textStyle ?? DEFAULT_TEXT_STYLE;
-  return { family: ts.fontFamily, style: ts.fontStyle };
+  return { family: ts.fontFamily, style: ts.fontStyle, fallback: ts.fontFallback };
 }

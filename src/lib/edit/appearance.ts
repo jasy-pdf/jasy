@@ -2,24 +2,27 @@ import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import { FontStyle } from "../common/font-style.ts";
 import {
   checkboxOff,
-  coverFieldText,
   checkboxOn,
   fieldDrawSize,
   listBoxFace,
   radioOff,
   radioOn,
   textFieldFace,
-  wrapFieldValue,
-  type FieldLine,
 } from "../forms/appearance.ts";
+import {
+  coverFieldSpans,
+  fieldLine,
+  fieldLines,
+  type FaceFonts,
+  type FieldLine,
+} from "../forms/field-text.ts";
+import type { PaintResources } from "../renderer/pdf-backend.ts";
 import type { FieldAlign, FieldStyle } from "../forms/field.ts";
 import { Color } from "../common/color.ts";
 import type { PdfDocument } from "./document.ts";
 import type { ReadField } from "./acroform-reader.ts";
 import { get, isDict, isString, numberOf, type PdfObject } from "./objects.ts";
 import { latin1FromBytes } from "../utils/bytes.ts";
-
-import type { FieldFont } from "./field-font.ts";
 
 /**
  * Re-drawing a field's appearance after its value changed.
@@ -149,8 +152,9 @@ function drawSize(look: WidgetLook, capHeight: number): number {
 
 /**
  * The content stream for a text or choice field showing `value`, and the BBox it is drawn in, plus the
- * code points the font could not draw (left out of the drawing). Returns `undefined` for a kind we do
- * not draw (a button keeps its own state pictures).
+ * code points no font could draw (left out of the drawing) and the families it drew in. `fonts` are
+ * the field's own font and its fallback, `paint` what its emoji paint with. Returns `undefined` for a
+ * kind we do not draw (a button keeps its own state pictures).
  */
 export function bakeAppearance(
   look: WidgetLook,
@@ -158,47 +162,58 @@ export function bakeAppearance(
   value: string | undefined,
   values: string[] | undefined,
   metrics: PDFObjectManager,
-  font: Pick<FieldFont, "family" | "style" | "face">,
-): { content: string; bbox: [number, number, number, number]; dropped: number[] } | undefined {
+  fonts: FaceFonts,
+  paint: PaintResources,
+):
+  | {
+      content: string;
+      bbox: [number, number, number, number];
+      dropped: number[];
+      families: Set<string>;
+    }
+  | undefined {
   if (field.type !== "Tx" && field.type !== "Ch") return undefined;
   const om = metrics;
+  const font = fonts.faces[0]!;
   const dropped: number[] = [];
-  const cover = (text: string, multiline = false) => {
-    const covered = coverFieldText(text, font.family, font.style, om, multiline);
+  const spans = (text: string, multiline = false) => {
+    const covered = coverFieldSpans(text, fonts, om, multiline);
     dropped.push(...covered.dropped);
-    return covered.text;
+    return covered.spans;
   };
   const { capHeight } = om.getFontDecoration(font.family, font.style);
   const size = drawSize(look, capHeight);
   const innerWidth = Math.max(1, look.width - 2 * (2 + look.style.borderWidth));
-  const measure = (t: string): FieldLine => ({
-    text: t,
-    width: om.getStringWidth(t, font.family, size, font.style),
-  });
 
   let content: string;
+  let lines: FieldLine[];
   // The combo flag says dropdown or list box; a tall dropdown is still a dropdown.
   if (field.type === "Ch" && field.options && (field.flags & FF_COMBO) === 0) {
     // A list box draws every option, with the selected ones highlighted.
     const chosen = new Set(values ?? (value !== undefined ? [value] : []));
-    const rows = field.options.map((o) => ({
-      ...measure(cover(o.label)),
+    lines = field.options.map((o) => ({
+      ...fieldLine(spans(o.label), fonts, size, om),
       selected: chosen.has(o.value),
     }));
-    content = listBoxFace(look.width, look.height, look.style, rows, capHeight, size, font.face);
+    content = listBoxFace(
+      look.width,
+      look.height,
+      look.style,
+      lines,
+      capHeight,
+      size,
+      font.face,
+      paint,
+    );
   } else {
     // A choice stores an EXPORT value but shows its label - "DE" in /V, "Germany" on screen.
     const display =
       field.type === "Ch" ? (field.options?.find((o) => o.value === value)?.label ?? value) : value;
-    const shown = cover(
+    const shown = spans(
       look.password ? "•".repeat([...(display ?? "")].length) : (display ?? ""),
       look.multiline,
     );
-    const lines = shown
-      ? wrapFieldValue(shown, font.family, size, font.style, innerWidth, om, look.multiline).map(
-          measure,
-        )
-      : [];
+    lines = fieldLines(shown, fonts, size, innerWidth, om, look.multiline);
     content = textFieldFace(
       look.width,
       look.height,
@@ -208,10 +223,13 @@ export function bakeAppearance(
       size,
       font.face,
       look.multiline,
+      paint,
       look.align,
     );
   }
-  return { content, bbox: [0, 0, look.width, look.height], dropped };
+  const families = new Set([font.family]);
+  for (const line of lines) for (const p of line.pieces) if (p.font) families.add(p.font.family);
+  return { content, bbox: [0, 0, look.width, look.height], dropped, families };
 }
 
 /**

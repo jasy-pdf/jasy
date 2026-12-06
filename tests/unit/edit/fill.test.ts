@@ -4,7 +4,13 @@ import { fillForm, FillError } from "../../../src/lib/edit/fill.ts";
 import { PdfDocument } from "../../../src/lib/edit/document.ts";
 import { readAcroForm } from "../../../src/lib/edit/acroform-reader.ts";
 import { get, textStringOf, type PdfObject } from "../../../src/lib/edit/objects.ts";
-import { buildAstralTtf, buildLigatureTtf } from "../utils/ttf-fixture.ts";
+import {
+  buildAstralTtf,
+  buildColorTtf,
+  buildColorV1Ttf,
+  buildLigatureTtf,
+} from "../utils/ttf-fixture.ts";
+import { FontFormatError } from "../../../src/lib/utils/ttf-parser.ts";
 import {
   Column,
   Document,
@@ -961,5 +967,119 @@ describe("fillForm - a ligature the fill draws copies out right", () => {
     expect(map).toMatch(/<0004> <00410042>/);
     // Appended: the stream it had stays byte for byte, the new section goes before `endcmap`.
     expect(map.startsWith(before.slice(0, before.lastIndexOf("endcmap")))).toBe(true);
+  });
+});
+
+describe("fillForm - a font stack and color emoji, as `Text` draws them", () => {
+  const latin = new Uint8Array(buildAstralTtf(0x41)); // "A" only
+  const cjk = new Uint8Array(buildAstralTtf(0x65e5)); // 日 only
+  const emoji = new Uint8Array(buildColorTtf(0x1f600));
+
+  /** The filled face of `name`: its content, and the names in its /Resources. */
+  const filledFace = (bytes: Uint8Array, name: string) => {
+    const { doc, field } = readBack(bytes);
+    const widget = doc.getObject(field(name)!.widgets[0].num!);
+    const ap = doc.resolve(get(doc.resolve(get(widget, "AP")), "N"));
+    const resources = doc.resolve(get(ap, "Resources"));
+    const keys = (key: string) => {
+      const dict = doc.resolve(get(resources, key)) as { map?: Map<string, unknown> };
+      return dict?.map ? [...dict.map.keys()] : [];
+    };
+    return {
+      content: new TextDecoder("latin1").decode(doc.streamData(ap as never)),
+      fonts: keys("Font"),
+      shadings: keys("Shading"),
+      da: textStringOf(doc.resolve(get(widget, "DA"))),
+    };
+  };
+
+  it("draws what the first font lacks in the next, and only the first goes into /DA and /DR", async () => {
+    const { bytes, warnings } = await fillForm(
+      fixture("jasy-form"),
+      { full_name: "A日" },
+      { font: [latin, cjk] },
+    );
+    expect(warnings).toEqual([]);
+    const face = filledFace(bytes, "full_name");
+    expect(face.fonts).toEqual(["JasyF", "JasyFB1"]);
+    expect(face.content).toMatch(
+      /Tm <0001> Tj\n\/JasyFB1 [\d.]+ Tf 1 0 0 1 [\d.]+ [\d.]+ Tm <0001> Tj/,
+    );
+    expect(face.da).toMatch(/^\/JasyF /);
+    const { doc } = readBack(bytes);
+    const dr = doc.resolve(
+      get(doc.resolve(get(doc.resolve(get(doc.catalog, "AcroForm")), "DR")), "Font"),
+    );
+    const names = [...(dr as { map: Map<string, unknown> }).map.keys()];
+    expect(names).toContain("JasyF");
+    expect(names).not.toContain("JasyFB1");
+  });
+
+  it("embeds a fallback nothing is drawn in nowhere", async () => {
+    const original = fixture("jasy-form");
+    const { bytes } = await fillForm(original, { full_name: "AA" }, { font: [latin, cjk] });
+    const added = new TextDecoder("latin1").decode(bytes.subarray(original.length));
+    expect(added.match(/\/Subtype \/Type0/g)).toHaveLength(1);
+    expect(filledFace(bytes, "full_name").fonts).toEqual(["JasyF"]);
+  });
+
+  it("names them all when none of them draws a character", async () => {
+    const { warnings } = await fillForm(
+      fixture("jasy-form"),
+      { full_name: "A日B" },
+      { font: [latin, cjk] },
+    );
+    expect(warnings.join("\n")).toMatch(/the fonts given to fillForm cannot draw U\+0042/);
+  });
+
+  it("draws an emoji from the emoji font, and flattens it onto the page", async () => {
+    const { bytes, warnings } = await fillForm(
+      fixture("jasy-form"),
+      { full_name: "Ada \u{1F600}" },
+      { emoji },
+    );
+    expect(warnings).toEqual([]);
+    expect(filledFace(bytes, "full_name").content).toMatch(/ET\n1.000 0.000 0.000 rg\n/);
+    const flat = await fillForm(
+      fixture("jasy-form"),
+      { full_name: "Ada \u{1F600}" },
+      { emoji, flatten: true },
+    );
+    expect(flat.flattened).toContain("full_name");
+    expect(flat.warnings).toEqual([]);
+  });
+
+  it("a gradient emoji in an encrypted document: its shading written, the file still opens", async () => {
+    const original = await encryptedForm();
+    const { bytes } = await fillForm(
+      original,
+      { full_name: "\u{1F600}" },
+      // Stops of different alpha: a sampled color function and a soft-mask group, both STREAMS.
+      { password: "secret", emoji: new Uint8Array(buildColorV1Ttf(0x1f600, 0.5)) },
+    );
+    const doc = await PdfDocument.open(bytes, { password: "secret" });
+    const field = readAcroForm(doc)!.fields[0];
+    const ap = doc.resolve(get(doc.resolve(get(doc.getObject(field.widgets[0].num!), "AP")), "N"));
+    const shading = doc.resolve(get(doc.resolve(get(ap, "Resources")), "Shading"));
+    const sh1 = doc.resolve(get(shading, "Sh1"));
+    expect(get(sh1, "ShadingType")).toBe(2);
+    const fn = doc.resolve(get(sh1, "Function"));
+    expect(doc.streamData(fn as never)).toHaveLength(256 * 3); // the samples, deciphered and inflated
+    expect(new TextDecoder("latin1").decode(doc.streamData(ap as never))).toMatch(/\/Sh1 sh/);
+  });
+
+  it("refuses an emoji font without color glyphs, by name", async () => {
+    await expect(
+      fillForm(fixture("jasy-form"), { full_name: "x" }, { emoji: latin }),
+    ).rejects.toThrow(FontFormatError);
+  });
+
+  it("a viewer that draws the value draws no emoji, so the emoji font is not read", async () => {
+    const { bytes } = await fillForm(
+      fixture("jasy-form"),
+      { full_name: "\u{1F600}" },
+      { emoji: latin, fieldAppearances: false },
+    );
+    expect(readBack(bytes).field("full_name")?.value).toBe("\u{1F600}");
   });
 });
