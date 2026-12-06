@@ -1,5 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
-import { Box, Column, Document, Page, renderToBytes } from "../../../src/lib/api/index.ts";
+import {
+  Box,
+  Column,
+  Document,
+  Page,
+  PageBreak,
+  Text,
+  renderToBytes,
+} from "../../../src/lib/api/index.ts";
 import type { BoxOptions } from "../../../src/lib/api/layout.ts";
 import type { ClipPush, IRNode, Line, Rect } from "../../../src/lib/ir/display-list.ts";
 import { Color } from "../../../src/lib/common/color.ts";
@@ -144,6 +152,16 @@ describe('decorationBreak: "slice"', () => {
     }
     await draw(body);
     expect(calls.mock.calls.length).toBeLessThan(100);
+    calls.mockRestore();
+  });
+
+  it("nested around content that fits and ends in a page break, each box packs it once", async () => {
+    const calls = vi.spyOn(ContainerElement.prototype, "fragment");
+    let body: PDFElement = Column([block(20), PageBreak()]);
+    for (let i = 0; i < 6; i++) body = Box({ decorationBreak: "slice", ...framed }, [body]);
+    const pages = await draw(Column([body, Text("next")]));
+    expect(pages).toHaveLength(2);
+    expect(calls.mock.calls.length).toBeLessThan(20);
     calls.mockRestore();
   });
 

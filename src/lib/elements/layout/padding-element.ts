@@ -79,7 +79,10 @@ export class PaddingElement extends SizedPDFElement implements Fragmentable {
         inside.ctx,
       );
     const slice = this.decorationBreak === "slice";
-    const parts = slice && inside.bottom > 0 ? splitSliced(split) : split(false);
+    const fitsClosed = () =>
+      child.measure(BoxConstraints.loose(inside.width, Infinity), inside.ctx).height <=
+      maxHeight - inside.top - inside.bottom;
+    const parts = slice && inside.bottom > 0 ? splitSliced(split, fitsClosed) : split(false);
     const cut = slice && parts.remainder !== null;
     const [top, right, bottom, left] = this.margin;
     return {

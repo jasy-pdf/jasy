@@ -214,9 +214,18 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
         innerWidth,
         inside.ctx,
       );
+    const childCtx = this.paddingContext(ctx, width);
+    const contentHeight = (kids: PDFElement[]): number =>
+      kids.reduce(
+        (sum, child) =>
+          sum + child.measure(BoxConstraints.loose(innerWidth, Infinity), childCtx).height,
+        0,
+      );
+    const fitsClosed = () =>
+      contentHeight(this.children) <= maxHeight - this.insetTop - this.insetBottom;
     const slice = this.decorationBreak === "slice";
     const { fitted, remainder, forceBreak } =
-      slice && this.insetBottom > 0 ? splitSliced(pack) : pack(false);
+      slice && this.insetBottom > 0 ? splitSliced(pack, fitsClosed) : pack(false);
     // Fits with no forced cut: return the whole box unchanged. A trailing forced break is the
     // exception - fall through so the box is rebuilt from the packed children (without the consumed
     // break marker), rather than handing back the original that still holds it.
@@ -229,14 +238,6 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
     }
     // Nothing fit below the content above: move on whole, not as an empty bordered box.
     if (fitted.length === 0 && !forceBreak) return { fitted: null, remainder: this };
-
-    const childCtx = this.paddingContext(ctx, width);
-    const contentHeight = (kids: PDFElement[]): number =>
-      kids.reduce(
-        (sum, child) =>
-          sum + child.measure(BoxConstraints.loose(innerWidth, Infinity), childCtx).height,
-        0,
-      );
 
     const cut = slice && remainder.length > 0;
     const fittedOpen = { top: this.open.top, bottom: cut || this.open.bottom };
