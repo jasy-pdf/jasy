@@ -8,6 +8,7 @@ import type { IRNode, TextRun } from "../../../src/lib/ir/display-list.ts";
 import { buildEmojiSequenceTtf } from "../utils/ttf-fixture.ts";
 import { drawnNodes } from "../support/drawn.ts";
 import { BoxConstraints } from "../../../src/lib/layout/box-constraints.ts";
+import { splitByFont } from "../../../src/lib/text/font-fallback.ts";
 
 // The fixture ligates 🇩🇪 and 👨‍👩 to ONE color glyph (two layers, advance one em); their parts alone
 // are plain glyphs of 0.6 em. One drawn sequence = exactly two paths.
@@ -190,6 +191,14 @@ describe("emoji sequences - one glyph through every path", () => {
       }),
     );
     expect(paths(pages.flat())).toHaveLength(0);
+  });
+
+  it("rejected flags all in one family stay one run, however many", () => {
+    // 🇩🇩 is no flag the font draws; split only where a run began inside one, never per flag.
+    const om = new PDFObjectManager();
+    om.registerCustomFont("Emoji", buildEmojiSequenceTtf());
+    const text = "\u{1F1E9}\u{1F1E9}".repeat(1000);
+    expect(splitByFont(text, "Emoji", ["Helvetica"], FontStyle.Normal, om)).toBeUndefined();
   });
 
   it("a sequence the font ligates only in part is not drawn as one", () => {
