@@ -677,9 +677,10 @@ function shareLeftover(line: FlexLine, remaining: number): number {
     }
   };
   // A need is what it took of an offer and still takes when given just that: a Region of "50%" takes
-  // half of what it is given. One that takes all of the room shows no need there; it is asked again at
-  // an even share, as more height can leave it less width. One that cannot be asked at all leaves the
-  // whole line shared evenly, as before any of this.
+  // half of what it is given. It is asked with all of the room and with an even share, and needs the
+  // less of the two, as more height can leave it less width. Shared out from the smallest need up, one
+  // that held its content in an even share is given at least what it held it in. One that cannot be
+  // asked at all leaves the whole line shared evenly, as before any of this.
   const basis = new Map(sharing.map((child) => [child, used(child)]));
   const needAt = (child: PDFElement, offer: number): number => {
     const from = basis.get(child)!;
@@ -695,7 +696,8 @@ function shareLeftover(line: FlexLine, remaining: number): number {
       return weight;
     }
     const all = needAt(child, pot);
-    need.set(child, all !== Infinity ? all : needAt(child, pot / sharing.length));
+    const even = needAt(child, pot / sharing.length);
+    need.set(child, even < all - 1e-6 ? even : all);
   }
   const byNeed = [...sharing].sort((a, b) => need.get(a)! - need.get(b)!);
   byNeed.forEach((child, i) => {

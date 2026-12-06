@@ -208,6 +208,37 @@ describe("Flow", () => {
     expect(page!.map((r) => r.text)).toEqual(["A0", "A1", "A2"]);
   });
 
+  it("three Flows in a box with a height: the room one held its content in is never cut", async () => {
+    // At an even 66.7 the Region is about 193 wide: three blocks of 20. Given all 200, it is 68 wide and
+    // needs 192; at the 170 left after the others, 90 wide, three blocks of 80 would not fit.
+    const block = (text: string) =>
+      LayoutBuilder(({ width }) =>
+        Box({ height: width < 70 ? 64 : width < 180 ? 80 : 20 }, [Text(text, mono)]),
+      );
+    const small = () => Flow({ template: () => Region() }, [Box({ height: 15 }, [])]);
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow(
+              {
+                template: () =>
+                  Row([Canvas({ height: "100%", aspectRatio: 1 }, () => {}), Expanded(Region())]),
+              },
+              [block("A0"), block("A1"), block("A2")],
+            ),
+            small(),
+            small(),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toEqual(["A0", "A1", "A2"]);
+  });
+
   it("between other content, it continues on the next page and what follows comes after it", async () => {
     const pages = await render([
       Text("before", mono),
