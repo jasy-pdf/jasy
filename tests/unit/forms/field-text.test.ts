@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { coverFieldText } from "../../../src/lib/forms/appearance.ts";
+import { coverFieldText } from "../../../src/lib/forms/field-text.ts";
 import { FontStyle } from "../../../src/lib/common/font-style.ts";
 import { testMetrics } from "../support/metrics.ts";
 

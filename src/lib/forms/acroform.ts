@@ -1,15 +1,13 @@
 import type { FontStyle } from "../common/font-style.ts";
-import type { PDFObjectManager } from "../utils/pdf-object-manager.ts";
+import type { FontIndexes, PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import type { FormFieldNode } from "../ir/display-list.ts";
 
 import { NORMAL_STYLE, escName, num2, pdfColor } from "./pdf.ts";
 import {
-  type FieldLine,
   type FaceFont,
   HELV,
   checkboxOff,
   checkboxOn,
-  coverFieldText,
   listBoxFace,
   pushButtonFace,
   radioOff,
@@ -17,8 +15,17 @@ import {
   signatureFace,
   fieldDrawSize,
   textFieldFace,
-  wrapFieldValue,
 } from "./appearance.ts";
+import {
+  type FaceFonts,
+  type FieldLine,
+  coverFieldSpans,
+  coverFieldText,
+  fieldLine,
+  fieldLines,
+} from "./field-text.ts";
+import { PaintRegistry } from "../utils/paint-registry.ts";
+import type { TextSegment } from "../elements/text-element.ts";
 import type { ButtonAction, ChoiceSpec, FieldAlign, FieldStyle, FormFieldSpec } from "./field.ts";
 
 // AcroForm field flags (/Ff), by 1-based bit position per the PDF spec.
@@ -50,15 +57,17 @@ function boxChrome(node: FormFieldNode, extraMK = ""): string {
 
 /** The annotation flags (/F). Bit 2 = Hidden, bit 3 = Print. A widget prints by default; `hidden`
  *  removes it from screen AND print, `print: false` keeps it on screen only. */
-/** The font a baked appearance draws in, with what measuring needs and the stream's /Resources. */
+/** The fonts a baked appearance draws in: its own first, then the inherited fallback stack. */
 interface AppearanceFont {
   family: string;
   style: FontStyle;
   face: FaceFont;
-  resources: string;
-  /** The text as this font can draw it: what it lacks is replaced or removed and reported, as in `Text`.
-   *  Its line breaks stay only in a multiline field. */
-  cover(text: string, multiline?: boolean): string;
+  fonts: FaceFonts;
+  /** The `/Font` resource entry of each family, written only once a face draws in it. */
+  entry(family: string): string;
+  /** What the face draws of `text`, as spans per font; what no font draws is removed and reported, as
+   *  in `Text`. Its line breaks stay only in a multiline field. */
+  spans(text: string, multiline?: boolean): TextSegment[];
 }
 
 /** A widget in the structure tree (accessible tagging) names its slot in the ParentTree. */
@@ -296,43 +305,81 @@ export class AcroFormCollector {
    * EMBEDDED, else the standard Helvetica. PDF/A and PDF/UA require every font that draws to be
    * embedded, and a document that embeds its fonts means that. The /DA keeps naming Helvetica - it is
    * what a viewer redraws with once someone types, and a subset font could not draw the new characters.
-   * Measuring and drawing both take the font from here.
+   * What it lacks comes from the embedded fonts of the inherited fallback stack, and color emoji from
+   * the document's emoji font, as in a `Text` beside it. Measuring and drawing both take the fonts
+   * from here.
    */
   private faceFont(node: FormFieldNode, om: PDFObjectManager): AppearanceFont {
-    // A glyph the font lacks would draw as .notdef (PDF/A forbids it) or, in Helvetica, as "?".
-    const cover = (family: string, style: FontStyle) => (text: string, multiline?: boolean) => {
-      const { text: drawable, dropped } = coverFieldText(text, family, style, om, multiline);
-      if (dropped.length > 0) om.reportMissingGlyph?.(dropped);
-      return drawable;
-    };
     const inherited = node.font;
-    if (inherited && om.isCustomFont(inherited.family, inherited.style)) {
-      const { family, style } = inherited;
-      const resource = om.getCustomFontResource(family, style)!;
-      return {
-        family,
-        style,
-        // Drawn SHAPED (ligatures, joining forms) - the shaping `getStringWidth` measures with.
-        face: {
-          res: `F${resource.fontIndex}`,
-          encode: (text) => `<${om.encodeCustomText(family, text, style)}>`,
+    const embedded = (family: string, style: FontStyle) => {
+      let resource: FontIndexes | undefined;
+      // Emitted on first use: a fallback no field draws in stays out of the file.
+      const once = () => (resource ??= om.getCustomFontResource(family, style)!);
+      const face: FaceFont = {
+        get res() {
+          return `F${once().fontIndex}`;
         },
-        resources: `/Font << /F${resource.fontIndex} ${resource.resourceIndex} 0 R >>`,
-        cover: cover(family, style),
+        // Drawn SHAPED (ligatures, joining forms) - the shaping `getStringWidth` measures with.
+        encode: (text) => `<${om.encodeCustomText(family, text, style)}>`,
       };
-    }
+      return { face, entry: () => `/F${once().fontIndex} ${once().resourceIndex} 0 R` };
+    };
+    const own =
+      inherited && om.isCustomFont(inherited.family, inherited.style)
+        ? {
+            family: inherited.family,
+            style: inherited.style,
+            ...embedded(inherited.family, inherited.style),
+          }
+        : {
+            family: "Helvetica",
+            style: NORMAL_STYLE,
+            face: HELV,
+            entry: () => `/Helv ${this.helv(om)} 0 R`,
+          };
+    own.entry(); // the face's own font is in every face, drawn in or not
+    const style = inherited?.style ?? NORMAL_STYLE;
+    const fallback = (inherited?.fallback ?? [])
+      .filter((family) => family !== own.family && om.isCustomFont(family, style))
+      .map((family) => ({ family, style, ...embedded(family, style) }));
+    const faces = [own, ...fallback];
+    const fonts: FaceFonts = { style, faces };
     return {
-      family: "Helvetica",
-      style: NORMAL_STYLE,
-      face: HELV,
-      resources: `/Font << /Helv ${this.helv(om)} 0 R >>`,
-      cover: cover("Helvetica", NORMAL_STYLE),
+      family: own.family,
+      style: own.style,
+      face: own.face,
+      fonts,
+      entry: (family) => faces.find((f) => f.family === family)!.entry(),
+      spans: (text, multiline) => {
+        // A glyph no font has would draw as .notdef (PDF/A forbids it) or, in Helvetica, as "?".
+        const { spans, dropped } = coverFieldSpans(text, fonts, om, multiline);
+        if (dropped.length > 0) om.reportMissingGlyph?.(dropped);
+        return spans;
+      },
     };
   }
 
-  /** Measure one line for the appearance generator. */
-  private line(om: PDFObjectManager, font: AppearanceFont, text: string, size: number): FieldLine {
-    return { text, width: om.getStringWidth(text, font.family, size, font.style) };
+  /**
+   * A face as a Form XObject: `draw` paints it, with transparency states and shadings of its own for
+   * any emoji; its `/Font` resources are the face's own font and each fallback a line drew in.
+   */
+  private appearance(
+    node: FormFieldNode,
+    om: PDFObjectManager,
+    font: AppearanceFont,
+    lines: FieldLine[],
+    draw: (paint: PaintRegistry) => string,
+  ): number {
+    const paint = new PaintRegistry(om.objectSink());
+    const content = draw(paint);
+    const families = new Set([font.family]);
+    for (const line of lines) for (const p of line.pieces) if (p.font) families.add(p.font.family);
+    const fonts = [...families].map((family) => font.entry(family)).join(" ");
+    return om.addFormXObject(
+      `[0 0 ${num2(node.width)} ${num2(node.height)}]`,
+      content,
+      `/Font << ${fonts} >>${paint.resources()}`,
+    );
   }
 
   /** Bake a text field's value into an appearance stream; returns the XObject number. */
@@ -343,40 +390,26 @@ export class AcroFormCollector {
     const { capHeight } = om.getFontDecoration(font.family, font.style);
     const size = this.drawSize(node.style, node.height, capHeight);
     // A password field shows the mask, never the characters - the value still lives in /V.
-    const value = font.cover(
+    const spans = font.spans(
       f.password ? "•".repeat([...(f.value ?? "")].length) : (f.value ?? ""),
       f.multiline,
     );
     const innerWidth = Math.max(1, node.width - 2 * (2 + node.style.borderWidth));
-
-    let lines: FieldLine[] = [];
-    if (value) {
-      const texts = wrapFieldValue(
-        value,
-        font.family,
+    const multiline = f.multiline ?? false;
+    const lines = fieldLines(spans, font.fonts, size, innerWidth, om, multiline);
+    return this.appearance(node, om, font, lines, (paint) =>
+      textFieldFace(
+        node.width,
+        node.height,
+        node.style,
+        lines,
+        capHeight,
         size,
-        font.style,
-        innerWidth,
-        om,
-        f.multiline ?? false,
-      );
-      lines = texts.map((t) => this.line(om, font, t, size));
-    }
-    const face = textFieldFace(
-      node.width,
-      node.height,
-      node.style,
-      lines,
-      capHeight,
-      size,
-      font.face,
-      f.multiline ?? false,
-      f.align,
-    );
-    return om.addFormXObject(
-      `[0 0 ${num2(node.width)} ${num2(node.height)}]`,
-      face,
-      font.resources,
+        font.face,
+        multiline,
+        paint,
+        f.align,
+      ),
     );
   }
 
@@ -389,31 +422,33 @@ export class AcroFormCollector {
     const { capHeight } = om.getFontDecoration(font.family, font.style);
     const size = this.drawSize(node.style, node.height, capHeight);
     const shown = (v: string) => f.options.find((o) => o.value === v)?.label ?? v;
+    const line = (text: string) => fieldLine(font.spans(text), font.fonts, size, om);
     const chosen = choiceSelection(f);
     const selected = new Set(chosen);
 
-    let face: string;
     if (f.combo) {
-      const current = chosen.length
-        ? [this.line(om, font, font.cover(shown(chosen[0])), size)]
-        : [];
-      face = textFieldFace(
-        node.width,
-        node.height,
-        node.style,
-        current,
-        capHeight,
-        size,
-        font.face,
-        false,
-        f.align,
+      const current = chosen.length ? [line(shown(chosen[0]))] : [];
+      return this.appearance(node, om, font, current, (paint) =>
+        textFieldFace(
+          node.width,
+          node.height,
+          node.style,
+          current,
+          capHeight,
+          size,
+          font.face,
+          false,
+          paint,
+          f.align,
+        ),
       );
-    } else {
-      const rows = f.options.map((o) => ({
-        ...this.line(om, font, font.cover(o.label ?? o.value), size),
-        selected: selected.has(o.value),
-      }));
-      face = listBoxFace(
+    }
+    const rows = f.options.map((o) => ({
+      ...line(o.label ?? o.value),
+      selected: selected.has(o.value),
+    }));
+    return this.appearance(node, om, font, rows, (paint) =>
+      listBoxFace(
         node.width,
         node.height,
         node.style,
@@ -421,13 +456,9 @@ export class AcroFormCollector {
         capHeight,
         size,
         font.face,
+        paint,
         f.align,
-      );
-    }
-    return om.addFormXObject(
-      `[0 0 ${num2(node.width)} ${num2(node.height)}]`,
-      face,
-      font.resources,
+      ),
     );
   }
 
@@ -516,23 +547,20 @@ export class AcroFormCollector {
     const { capHeight } = om.getFontDecoration(font.family, font.style);
     // `fontSize: 0` means auto-size, here as everywhere: resolve it before measuring or drawing.
     const size = this.drawSize(node.style, node.height, capHeight);
-    const caption = font.cover(f.label);
-    const width = om.getStringWidth(caption, font.family, size, font.style);
+    const spans = font.spans(f.label);
+    const caption = spans.length ? fieldLine(spans, font.fonts, size, om) : undefined;
     const da = this.daFont(node, [f.label], om);
-    const face = pushButtonFace(
-      node.width,
-      node.height,
-      node.style,
-      caption,
-      width,
-      capHeight,
-      font.face,
-      size,
-    );
-    const apRef = om.addFormXObject(
-      `[0 0 ${num2(node.width)} ${num2(node.height)}]`,
-      face,
-      font.resources,
+    const apRef = this.appearance(node, om, font, caption ? [caption] : [], (paint) =>
+      pushButtonFace(
+        node.width,
+        node.height,
+        node.style,
+        caption,
+        capHeight,
+        font.face,
+        size,
+        paint,
+      ),
     );
 
     const parts = [`/Type /Annot /Subtype /Widget /FT /Btn`, `/T ${om.pdfString(f.name)}`];
@@ -597,14 +625,12 @@ export class AcroFormCollector {
     if (f.kind !== "signature") throw new Error("buildSignatureWidget: not a signature");
     this.hasSignature = true;
     const font = this.faceFont(node, om);
-    const label = font.cover(f.label ?? "");
+    const spans = font.spans(f.label ?? "");
     const { capHeight } = om.getFontDecoration(font.family, font.style);
     const size = this.drawSize(node.style, node.height, capHeight);
-    const labelWidth = label ? om.getStringWidth(label, font.family, size, font.style) : 0;
-    const apRef = om.addFormXObject(
-      `[0 0 ${num2(node.width)} ${num2(node.height)}]`,
-      signatureFace(node.width, node.height, node.style, label, labelWidth, font.face, size),
-      font.resources,
+    const label = spans.length ? fieldLine(spans, font.fonts, size, om) : undefined;
+    const apRef = this.appearance(node, om, font, label ? [label] : [], (paint) =>
+      signatureFace(node.width, node.height, node.style, label, font.face, size, paint),
     );
 
     const parts = [`/Type /Annot /Subtype /Widget /FT /Sig`, `/T ${om.pdfString(f.name)}`];

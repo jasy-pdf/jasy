@@ -18,6 +18,7 @@ import { serialize } from "./writer.ts";
 import { endcmapAt, readToUnicode } from "./to-unicode.ts";
 import { bytesFromLatin1, latin1FromBytes } from "../utils/bytes.ts";
 import type { IncrementalWriter } from "./writer.ts";
+import type { ObjectSink } from "../utils/gradient-shading.ts";
 
 /** The font a filled field's value is measured and drawn in. */
 export interface FieldFont {
@@ -34,9 +35,39 @@ export interface FieldFont {
 }
 
 /** A stream we write, compressed and - in an encrypted document - enciphered. */
-async function newStream(doc: PdfDocument, extra: string, data: Uint8Array) {
+export async function newStream(doc: PdfDocument, extra: string, data: Uint8Array) {
   const z = zlibSync(data);
   return { dict: `${extra}/Filter /FlateDecode`, data: (await doc.encryptForWrite(z)) ?? z };
+}
+
+/**
+ * Where the objects of an update go when they are made synchronously - a face's emoji shadings: plain
+ * objects straight away, a stream as a placeholder filled in, compressed and enciphered, by `flush`.
+ */
+export function writerSink(
+  doc: PdfDocument,
+  writer: IncrementalWriter,
+): ObjectSink & { flush(): Promise<void> } {
+  const pending: Array<Promise<void>> = [];
+  return {
+    add: (content) => writer.add(content),
+    stream: (dict, data) => {
+      const num = writer.add("<< >>");
+      const written = newStream(doc, `${dict} `, data).then((stream) => writer.update(num, stream));
+      // `flush` reports a failure; until then it must not surface as an unhandled rejection.
+      written.catch(() => {});
+      pending.push(written);
+      return num;
+    },
+    flush: async () => {
+      await Promise.all(pending.splice(0));
+    },
+  };
+}
+
+/** A font file as handed in, TrueType, WOFF or WOFF2, as the TrueType it holds. */
+export async function sfntOf(bytes: Uint8Array): Promise<Uint8Array> {
+  return isWoff2(bytes) ? await woff2ToSfnt(bytes) : isWoff(bytes) ? woffToSfnt(bytes) : bytes;
 }
 
 /** The standard Helvetica: what a field is drawn in when `fillForm` is given no font. */
@@ -49,23 +80,19 @@ export const helvFieldFont = (writer: IncrementalWriter): FieldFont => ({
   resource: async () => `/Helv ${writer.helv()} 0 R`,
 });
 
-/** The name the face is registered under for measuring, and its /BaseFont. */
-const FAMILY = "JasyFieldFont";
-
 /**
- * A font handed to `fillForm`, embedded WHOLE rather than as a subset: it also goes into the form's `/DR`
- * and the field's `/DA`, so the viewer draws with it whatever is typed into the field later - and a
- * subset holds only the glyphs of today's value. Its objects are written once, on first use.
+ * A font handed to `fillForm`, embedded WHOLE rather than as a subset: the first also goes into the
+ * form's `/DR` and the field's `/DA`, so the viewer draws with it whatever is typed into the field later -
+ * and a subset holds only the glyphs of today's value. Its objects are written once, on first use.
  */
 export class EmbeddedFieldFont implements FieldFont {
-  readonly name = "the font given to fillForm";
-  readonly family = FAMILY;
   readonly style = FontStyle.Normal;
   readonly face: FaceFont;
   private type0?: Promise<number>;
   private toUnicode?: number;
 
-  /** The font file as handed in: TrueType, WOFF or WOFF2. */
+  /** The font file as handed in: TrueType, WOFF or WOFF2. `family` is what it is measured under and
+   *  its /BaseFont; `name` how a warning names it. */
   static async load(
     bytes: Uint8Array,
     doc: PdfDocument,
@@ -73,13 +100,11 @@ export class EmbeddedFieldFont implements FieldFont {
     metrics: PDFObjectManager,
     res: string,
     str: (s: string) => Promise<string>,
+    family = "JasyFieldFont",
+    name = "the font given to fillForm",
   ): Promise<EmbeddedFieldFont> {
-    const sfnt = isWoff2(bytes)
-      ? await woff2ToSfnt(bytes)
-      : isWoff(bytes)
-        ? woffToSfnt(bytes)
-        : bytes;
-    return new EmbeddedFieldFont(doc, writer, new TTFParser(sfnt), metrics, res, str);
+    const ttf = new TTFParser(await sfntOf(bytes));
+    return new EmbeddedFieldFont(doc, writer, ttf, metrics, res, str, family, name);
   }
 
   private constructor(
@@ -91,9 +116,11 @@ export class EmbeddedFieldFont implements FieldFont {
     readonly res: string,
     /** A string as this file writes it, enciphered when the document is. */
     private readonly str: (s: string) => Promise<string>,
+    readonly family: string,
+    readonly name: string,
   ) {
-    metrics.registerCustomFont(FAMILY, ttf.getData());
-    this.face = { res, encode: (text) => `<${metrics.encodeCustomText(FAMILY, text)}>` };
+    metrics.registerCustomFont(family, ttf.getData());
+    this.face = { res, encode: (text) => `<${metrics.encodeCustomText(family, text)}>` };
   }
 
   /** Whether a field was drawn in it, so its objects exist and `/DR` has to name it. */
@@ -117,7 +144,7 @@ export class EmbeddedFieldFont implements FieldFont {
   /** Write its ToUnicode, once every field is drawn: a ligature glyph the fill drew is in it then. */
   async finish(): Promise<void> {
     if (this.toUnicode === undefined) return;
-    const map = toUnicodeCMap(this.ttf, "all", this.metrics.shapedGlyphs(FAMILY));
+    const map = toUnicodeCMap(this.ttf, "all", this.metrics.shapedGlyphs(this.family));
     this.writer.update(this.toUnicode, await newStream(this.doc, "", map));
   }
 
@@ -127,16 +154,16 @@ export class EmbeddedFieldFont implements FieldFont {
     const fontFile = this.writer.add(
       await newStream(this.doc, `/Length1 ${program.length} `, program),
     );
-    const descriptor = this.writer.add(fontDescriptor(FAMILY, this.ttf, fontFile));
+    const descriptor = this.writer.add(fontDescriptor(this.family, this.ttf, fontFile));
     const strings = new Map([
       ["Adobe", await this.str("Adobe")],
       ["Identity", await this.str("Identity")],
     ]);
     const cid = this.writer.add(
-      cidFont(FAMILY, this.ttf, descriptor, "all", (s) => strings.get(s)!),
+      cidFont(this.family, this.ttf, descriptor, "all", (s) => strings.get(s)!),
     );
     this.toUnicode = this.writer.add("<< >>"); // filled by finish()
-    return this.writer.add(type0Font(FAMILY, cid, this.toUnicode));
+    return this.writer.add(type0Font(this.family, cid, this.toUnicode));
   }
 }
 

@@ -3,6 +3,8 @@ import {
   Radii,
   clampRadii,
   isRounded,
+  type Gradient,
+  type Path,
   type PathCommand,
   type StrokeStyle,
 } from "../ir/display-list.ts";
@@ -10,6 +12,12 @@ import { Color } from "../common/color.ts";
 import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import type { PageStructContext } from "../utils/struct-tree.ts";
 import { ORIENTATION_MATRIX } from "../utils/image-helper.ts";
+
+/** The resources a path paints with: transparency states and gradient shadings, by resource name. */
+export interface PaintResources {
+  registerExtGState(fillAlpha: number, strokeAlpha: number): string;
+  registerGradient(g: Gradient): { shading: string; gs?: string };
+}
 
 /**
  * PDF backend - turns display-list primitives into content-stream operators.
@@ -310,9 +318,13 @@ export class PdfBackend {
    * alphas are fully opaque. Opaque draws emit nothing here, so output stays
    * byte-identical until transparency is actually used.
    */
-  private static alphaPrefix(om: PDFObjectManager, fillAlpha: number, strokeAlpha: number): string {
+  private static alphaPrefix(
+    paint: PaintResources,
+    fillAlpha: number,
+    strokeAlpha: number,
+  ): string {
     if (fillAlpha >= 1 && strokeAlpha >= 1) return "";
-    return `/${om.registerExtGState(fillAlpha, strokeAlpha)} gs\n`;
+    return `/${paint.registerExtGState(fillAlpha, strokeAlpha)} gs\n`;
   }
 
   /** The `gs` operator selecting a registered transparency state, or `""` for none. */
@@ -353,6 +365,54 @@ export class PdfBackend {
       `${f(x)} ${f(y + bl.y - bl.y * k)} ${f(x + bl.x - bl.x * k)} ${f(y)} ${f(x + bl.x)} ${f(y)} c\n` +
       `h`
     );
+  }
+
+  /**
+   * A vector path - a color-glyph layer (fill only) or an SVG shape (fill and/or stroke). Needs only
+   * the transparency states and shadings it paints with, so a form field's face draws its emoji here
+   * too, into resources of its own.
+   */
+  static serializePath(node: Path, paint: PaintResources): string {
+    // A vector path: a color-glyph layer (fill only) or an SVG shape (fill and/or stroke). Emit
+    // the subpath ops once, then pick the painting operator from what the node actually carries.
+    const path = PdfBackend.pathOps(node.commands);
+    // The even-odd variants of the fill and clip operators are the same letter plus a star.
+    const star = node.fillRule === "evenodd" ? "*" : "";
+    const stroke = node.stroke;
+
+    if (node.fill !== undefined && !(node.fill instanceof Color)) {
+      // Gradient: clip to the path (W n keeps it as the clip without painting it), then paint
+      // the registered shading across that clip. The q/Q isolates the clip.
+      // A stroke cannot share that q/Q: the clip would cut the outline in half, because a stroke
+      // straddles the edge. So it is drawn afterwards, over the same path.
+      const { shading, gs } = paint.registerGradient(node.fill);
+      const filled = `q\n${PdfBackend.gsOp(gs)}${path}W${star} n\n/${shading} sh\nQ\n`;
+      if (!stroke) return filled;
+      const gsStroke = PdfBackend.alphaPrefix(paint, 1, stroke.color.getAlpha());
+      return `${filled}q\n${gsStroke}${PdfBackend.strokeState(stroke)}${path}S\nQ\n`;
+    }
+
+    // No fill and no stroke: a shape that paints nothing. Emitting the path without an operator
+    // would leave it pending in the content stream and swallow whatever is drawn next.
+    if (node.fill === undefined && !stroke) return "";
+
+    if (stroke) {
+      // A stroked path always gets its own q/Q. Unlike a rect it can set `J`, `j`, `M` and `d`,
+      // and those would otherwise stay on for every later stroke on the page - a dash pattern
+      // leaking into the next table rule. Existing IR carries no stroke, so nothing moves.
+      const op = node.fill !== undefined ? `B${star}` : "S";
+      const color = node.fill !== undefined ? `${node.fill.toPDFColorString()} rg\n` : "";
+      const gs = PdfBackend.alphaPrefix(
+        paint,
+        node.fill !== undefined ? node.fill.getAlpha() : 1,
+        stroke.color.getAlpha(),
+      );
+      return `q\n${gs}${color}${PdfBackend.strokeState(stroke)}${path}${op}\nQ\n`;
+    }
+
+    const body = `${node.fill!.toPDFColorString()} rg\n${path}f${star}\n`;
+    const gs = PdfBackend.alphaPrefix(paint, node.fill!.getAlpha(), 1);
+    return gs ? `q\n${gs}${body}Q\n` : body;
   }
 
   /**
@@ -522,48 +582,8 @@ export class PdfBackend {
           : `${node.x} ${node.y} ${node.width} ${node.height} re`;
         return `q\n${path}\nW n\n`;
       }
-      case "path": {
-        // A vector path: a color-glyph layer (fill only) or an SVG shape (fill and/or stroke). Emit
-        // the subpath ops once, then pick the painting operator from what the node actually carries.
-        const path = PdfBackend.pathOps(node.commands);
-        // The even-odd variants of the fill and clip operators are the same letter plus a star.
-        const star = node.fillRule === "evenodd" ? "*" : "";
-        const stroke = node.stroke;
-
-        if (node.fill !== undefined && !(node.fill instanceof Color)) {
-          // Gradient: clip to the path (W n keeps it as the clip without painting it), then paint
-          // the registered shading across that clip. The q/Q isolates the clip.
-          // A stroke cannot share that q/Q: the clip would cut the outline in half, because a stroke
-          // straddles the edge. So it is drawn afterwards, over the same path.
-          const { shading, gs } = om.registerGradient(node.fill);
-          const filled = `q\n${PdfBackend.gsOp(gs)}${path}W${star} n\n/${shading} sh\nQ\n`;
-          if (!stroke) return filled;
-          const gsStroke = PdfBackend.alphaPrefix(om, 1, stroke.color.getAlpha());
-          return `${filled}q\n${gsStroke}${PdfBackend.strokeState(stroke)}${path}S\nQ\n`;
-        }
-
-        // No fill and no stroke: a shape that paints nothing. Emitting the path without an operator
-        // would leave it pending in the content stream and swallow whatever is drawn next.
-        if (node.fill === undefined && !stroke) return "";
-
-        if (stroke) {
-          // A stroked path always gets its own q/Q. Unlike a rect it can set `J`, `j`, `M` and `d`,
-          // and those would otherwise stay on for every later stroke on the page - a dash pattern
-          // leaking into the next table rule. Existing IR carries no stroke, so nothing moves.
-          const paint = node.fill !== undefined ? `B${star}` : "S";
-          const color = node.fill !== undefined ? `${node.fill.toPDFColorString()} rg\n` : "";
-          const gs = PdfBackend.alphaPrefix(
-            om,
-            node.fill !== undefined ? node.fill.getAlpha() : 1,
-            stroke.color.getAlpha(),
-          );
-          return `q\n${gs}${color}${PdfBackend.strokeState(stroke)}${path}${paint}\nQ\n`;
-        }
-
-        const body = `${node.fill!.toPDFColorString()} rg\n${path}f${star}\n`;
-        const gs = PdfBackend.alphaPrefix(om, node.fill!.getAlpha(), 1);
-        return gs ? `q\n${gs}${body}Q\n` : body;
-      }
+      case "path":
+        return PdfBackend.serializePath(node, om);
       case "clip-path-push": {
         // `W n` sets the clip from the current path without painting it; the q is closed by clip-pop.
         const star = node.fillRule === "evenodd" ? "*" : "";

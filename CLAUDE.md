@@ -577,7 +577,8 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
 7. `manual-test` has machine-specific paths.
 8. **`fillForm` uses a field's own font only when it is a whole embedded TrueType** (Type0,
    Identity-H, untagged) - what jasy writes. A subset, a Type1 or a simple TrueType falls back to
-   Helvetica (or `font`). Field faces draw ONE font: no fallback chain, no colour emoji.
+   Helvetica (or `font`). A face falls back across the embedded fonts of its stack and draws color
+   emoji from a FONT (`forms/field-text.ts`), never from an image source; the viewer types in the `/DA` font only.
 
 ## Roadmap, packages, repo
 

@@ -13,9 +13,18 @@ import {
   OwnFieldFonts,
   freeFontName,
   helvFieldFont,
+  sfntOf,
+  writerSink,
   type FieldFont,
 } from "./field-font.ts";
+import { FontStyle } from "../common/font-style.ts";
+import { FontFormatError } from "../utils/ttf-parser.ts";
+import { PaintRegistry } from "../utils/paint-registry.ts";
+import type { ObjectSink } from "../utils/gradient-shading.ts";
 import { preloadStandardFonts } from "../utils/afm-parser.ts";
+
+/** The family a fill's color emoji font is measured under. */
+const EMOJI_FAMILY = "JasyFieldEmoji";
 
 /**
  * Filling the form of an EXISTING PDF.
@@ -67,8 +76,16 @@ export interface FillOptions {
    * cannot draw - CJK, Cyrillic, Greek. It is embedded WHOLE, not as a subset, and the filled fields name
    * it in their `/DA`: what is typed into them later is drawn in it too. A large font makes the file
    * large by its size.
+   *
+   * A list is a fallback stack, as `Text({ font: [...] })`: the first is the one above, the others
+   * draw, in order, what it lacks - in the filled picture only, since a viewer types in one font.
    */
-  font?: Uint8Array;
+  font?: Uint8Array | readonly Uint8Array[];
+  /**
+   * A color emoji font (COLR/CPAL, as `Document({ emoji })`) the filled values draw their emoji from.
+   * Only the filled picture shows them: a viewer redraws a field it types into in the `/DA` font.
+   */
+  emoji?: Uint8Array;
 }
 
 export interface FillResult {
@@ -151,13 +168,18 @@ async function bakeFor(
   change: { v?: string; text?: string; texts?: string[] },
   metrics: PDFObjectManager,
   fontFor: (da: string | undefined) => FieldFont,
+  fallback: FieldFont[],
+  sink: ObjectSink,
   warnings: string[],
   flattening: boolean,
 ): Promise<{ ap: number; da?: string } | undefined> {
   const look = readLook(doc, doc.getObject(widgetNum), field);
   if (look === undefined || look.width <= 0 || look.height <= 0) return undefined;
   const font = fontFor(look.da);
-  const face = bakeAppearance(look, field, change.text, change.texts, metrics, font);
+  const faces = [font, ...fallback];
+  const fonts = { style: FontStyle.Normal, faces };
+  const paint = new PaintRegistry(sink);
+  const face = bakeAppearance(look, field, change.text, change.texts, metrics, fonts, paint);
   if (face === undefined) return undefined;
   if (face.dropped.length > 0) {
     const chars = [...new Set(face.dropped)].map(formatCodePoint).join(" ");
@@ -176,8 +198,10 @@ async function bakeFor(
   const bbox = face.bbox.map((n: number) => Number(n.toFixed(2))).join(" ");
   const encoded = new Uint8Array(getArrayBuffer(face.content));
   const plain = (await doc.encryptForWrite(encoded)) ?? encoded;
+  const drawnIn = faces.filter((f) => f === font || face.families.has(f.family));
+  const fontEntries = (await Promise.all(drawnIn.map((f) => f.resource()))).join(" ");
   const ap = writer.add({
-    dict: `/Type /XObject /Subtype /Form /BBox [${bbox}] /Resources << /Font << ${await font.resource()} >> >>`,
+    dict: `/Type /XObject /Subtype /Form /BBox [${bbox}] /Resources << /Font << ${fontEntries} >>${paint.resources()} >>`,
     // Windows-1252, NOT UTF-8: /Helv is a WinAnsiEncoding font, so an "ä" is one byte 0xE4 (an embedded
     // font's glyph ids are hex, plain ASCII). In an encrypted document the stream is enciphered too.
     data: plain,
@@ -432,9 +456,15 @@ export async function fillForm(
 
   const writer = new IncrementalWriter(doc);
   const bake = options.fieldAppearances !== false;
+  const fontFiles =
+    options.font === undefined
+      ? []
+      : options.font instanceof Uint8Array
+        ? [options.font]
+        : [...options.font];
   // One metrics instance for the whole fill, not one per field and not one at module scope.
   // A font handed in is measured even when the viewer draws: it goes into /DA and /DR either way.
-  const metrics = bake || options.font ? fontMetrics() : undefined;
+  const metrics = bake || fontFiles.length > 0 ? fontMetrics() : undefined;
   const acroRef = get(doc.catalog, "AcroForm");
   const acro = doc.resolve(acroRef);
   const dr = doc.resolve(get(acro, "DR"));
@@ -443,21 +473,38 @@ export async function fillForm(
     const cipher = doc.isEncrypted ? await doc.encryptForWrite(encodePdfText(text)) : undefined;
     return cipher ? hex(cipher) : pdfText(text);
   };
-  const embedded =
-    options.font && metrics
-      ? await EmbeddedFieldFont.load(
-          options.font,
-          doc,
-          writer,
-          metrics,
-          freeFontName(doc, drFonts),
-          written,
-        )
-      : undefined;
+  const named = fontFiles.length > 1 ? "the fonts given to fillForm" : "the font given to fillForm";
+  // Only the first goes into /DR; the others are named in the pictures that draw in them.
+  const [embedded, ...fallback] = metrics
+    ? await Promise.all(
+        fontFiles.map((bytes, i) =>
+          EmbeddedFieldFont.load(
+            bytes,
+            doc,
+            writer,
+            metrics,
+            i === 0 ? freeFontName(doc, drFonts) : `JasyFB${i}`,
+            written,
+            i === 0 ? "JasyFieldFont" : `JasyFieldFont${i + 1}`,
+            named,
+          ),
+        ),
+      )
+    : [];
+  if (options.emoji && metrics && bake) {
+    metrics.registerCustomFont(EMOJI_FAMILY, await sfntOf(options.emoji));
+    if (!metrics.getColorFont(EMOJI_FAMILY))
+      throw new FontFormatError(
+        "fillForm: `emoji` is not a color font (it has no COLR/CPAL table)",
+      );
+    metrics.setEmojiFont(EMOJI_FAMILY);
+  }
   // The font handed in, else the one a field names when the file holds it whole, else Helvetica.
   const helv = helvFieldFont(writer);
   const own = metrics ? new OwnFieldFonts(doc, writer, metrics, drFonts) : undefined;
   const fontFor = (da: string | undefined): FieldFont => embedded ?? own?.for(da) ?? helv;
+  // The objects a filled face's emoji paint with.
+  const sink = writerSink(doc, writer);
   // Only collected when a flatten follows in this same pass; see `FreshAppearances` for why it exists.
   const fresh = options.flatten ? new Map<number, PdfRef>() : undefined;
   // A widget we could not draw has no picture at all, so the viewer must be asked after all.
@@ -521,6 +568,8 @@ export async function fillForm(
                 change,
                 metrics,
                 fontFor,
+                fallback,
+                sink,
                 warnings,
                 options.flatten === true,
               )
@@ -582,7 +631,8 @@ export async function fillForm(
   // With a flatten following there is nothing left to answer it for, and that pass rewrites the same
   // /AcroForm dictionary anyway.
   // Every field is drawn: the fonts drawn in can list the ligature glyphs that took.
-  await embedded?.finish();
+  await sink.flush();
+  for (const font of [embedded, ...fallback]) await font?.finish();
   await own?.finish();
   const needAppearances = bake && !someBakeFailed ? "false" : "true";
   const formChanges: Record<string, string | undefined> = { NeedAppearances: needAppearances };

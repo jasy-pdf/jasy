@@ -1,9 +1,10 @@
 import type { FieldAlign, FieldStyle } from "./field.ts";
 import { escPdf, num2, pdfColor } from "./pdf.ts";
-import { wrapStringIntoLines } from "../text/line-breaker.ts";
-import type { FontMetrics } from "../utils/font-metrics.ts";
-import type { FontStyle } from "../common/font-style.ts";
-import { coverText, type CoverageResult } from "../text/glyph-coverage.ts";
+import { PdfBackend, type PaintResources } from "../renderer/pdf-backend.ts";
+import { colorGlyphNodes } from "../renderer/color-glyph.ts";
+import type { FieldLine, FieldPiece } from "./field-text.ts";
+
+type EmojiPiece = Extract<FieldPiece, { emoji: object }>;
 
 /**
  * The font an appearance draws its text in: its resource name inside the appearance stream's own
@@ -13,41 +14,6 @@ import { coverText, type CoverageResult } from "../text/glyph-coverage.ts";
 export interface FaceFont {
   res: string;
   encode(text: string): string;
-}
-
-/**
- * The part of a field's text its font can draw, and the code points it cannot. A field face draws every
- * character as a glyph - a space too, which `coverText` leaves to the line breaker - so a font without
- * one would draw a .notdef there. A line break (CR, CRLF or LF) stays one in a multiline field and is a
- * SPACE in any other, as `wrapFieldValue` draws it - checked as a space. A soft hyphen is never drawn as
- * itself: invisible on one line, as in a browser's input, and on several a break that draws "-" - so
- * only where the font has a "-" (losing it loses a break opportunity, nothing visible).
- */
-export function coverFieldText(
-  text: string,
-  family: string,
-  style: FontStyle,
-  metrics: FontMetrics,
-  multiline = false,
-): CoverageResult {
-  const lines = multiline ? text.replace(/\r\n?/g, "\n") : text.replace(/\r\n?|\n/g, " ");
-  const softHyphens = multiline && metrics.hasGlyph(0x2d, family, style);
-  const covered = coverText(
-    softHyphens ? lines : lines.replace(/\u00AD/g, ""),
-    family,
-    style,
-    metrics,
-    false,
-  );
-  const lacks = (cp: number) => cp === 0x20 && !metrics.hasGlyph(cp, family, style);
-  if (![...covered.text].some((c) => lacks(c.codePointAt(0)!))) return covered;
-  const dropped = [...covered.dropped];
-  let drawable = "";
-  for (const c of covered.text) {
-    if (lacks(c.codePointAt(0)!)) dropped.push(c.codePointAt(0)!);
-    else drawable += c;
-  }
-  return { text: drawable, dropped };
 }
 
 /** The standard Helvetica (`/Helv`) a field's /DA names: WinAnsi literal strings. */
@@ -127,43 +93,52 @@ export function radioOn(w: number, h: number, style: FieldStyle): string {
 
 /**
  * A push button's face: the box plus its caption, centred. The caller measures the caption (this module
- * stays free of font metrics and the writer) and passes `captionWidth` in points and `capHeight` as an em
- * fraction; the baseline is placed so the CAPITALS sit optically centred, not the em box. `font` is
- * what the caption is drawn in.
+ * stays free of font metrics and the writer) and passes `capHeight` as an em fraction; the baseline is
+ * placed so the CAPITALS sit optically centred, not the em box. `font` is the face's own font.
  */
 export function pushButtonFace(
   w: number,
   h: number,
   style: FieldStyle,
-  caption: string,
-  captionWidth: number,
+  caption: FieldLine | undefined,
   capHeight: number,
   font: FaceFont,
   size: number,
+  paint: PaintResources,
 ): string {
   // Baseline placed so the CAPITALS sit optically centred in the box, not the em square.
   const y = (h - capHeight * size) / 2;
-  const caption_ = caption ? centredText(w, h, style, caption, captionWidth, y, font, size) : "";
+  const caption_ = caption ? centredText(w, h, style, caption, y, font, size, paint) : "";
   return `${box(w, h, style)}\n${caption_}`;
 }
 
-/** One centred, clipped text run inside a field box. Clipping means an over-long caption is cut at the
+/** One centred, clipped line inside a field box. Clipping means an over-long caption is cut at the
  *  border instead of bleeding across the page. Shared by the push button and the signature placeholder. */
 function centredText(
   w: number,
   h: number,
   style: FieldStyle,
-  text: string,
-  textWidth: number,
+  line: FieldLine,
   baselineY: number,
   font: FaceFont,
   size: number,
+  paint: PaintResources,
 ): string {
-  return (
-    `q 0 0 ${num2(w)} ${num2(h)} re W n ` +
-    `BT /${font.res} ${num2(size)} Tf ${pdfColor(style.color)} rg ` +
-    `${num2((w - textWidth) / 2)} ${num2(baselineY)} Td ${font.encode(text)} Tj ET Q`
+  let at = 0; // where the last `Td` put the pen
+  const ops = inLineOrder(
+    [{ pieces: line.pieces, x: (w - line.width) / 2, y: baselineY }],
+    " ",
+    (x, y, first) => {
+      const move = first ? `${num2(x)} ${num2(y)} Td` : `${num2(x - at)} 0 Td`;
+      at = x;
+      return move;
+    },
+    style,
+    size,
+    font,
+    paint,
   );
+  return `q 0 0 ${num2(w)} ${num2(h)} re W n ${ops} Q`;
 }
 
 /**
@@ -175,10 +150,10 @@ export function signatureFace(
   w: number,
   h: number,
   style: FieldStyle,
-  label: string,
-  labelWidth: number,
+  label: FieldLine | undefined,
   font: FaceFont,
   size: number,
+  paint: PaintResources,
 ): string {
   const ruleY = h * 0.3;
   const inset = w * 0.08;
@@ -186,7 +161,7 @@ export function signatureFace(
   const rule =
     `${pdfColor(stroke)} RG ${num2(Math.max(0.5, style.borderWidth * 0.75))} w ` +
     `${num2(inset)} ${num2(ruleY)} m ${num2(w - inset)} ${num2(ruleY)} l S`;
-  const hint = label ? centredText(w, h, style, label, labelWidth, ruleY + 6, font, size) : "";
+  const hint = label ? centredText(w, h, style, label, ruleY + 6, font, size, paint) : "";
   return `${box(w, h, style)}\n${rule}\n${hint}`;
 }
 
@@ -196,36 +171,6 @@ const FIELD_PAD = 2;
 // A list box highlights its selected rows. Viewers each pick their own colour; once we bake the
 // appearance WE decide, and this light blue is the familiar selection tint.
 const SELECTION_TINT = "0.60 0.75 0.95";
-
-/** One pre-measured line of field text. The caller owns wrapping + measuring, so this module stays free
- *  of font metrics (and can be reused verbatim when filling an existing PDF). */
-/**
- * A field value split into the lines it is DRAWN as.
- *
- * An explicit line break in the value is a line break, and only then does width wrapping apply within
- * each paragraph. Wrapping on width alone ran the paragraphs together - a multi-line field showed
- * "first lineSecond line" - and it did so on BOTH paths, creating a field and filling one, which is why
- * this lives here rather than in either of them.
- */
-export function wrapFieldValue(
-  value: string,
-  fontFamily: string,
-  fontSize: number,
-  fontStyle: FontStyle,
-  maxWidth: number,
-  metrics: FontMetrics,
-  multiline: boolean,
-): string[] {
-  if (!multiline) return [value.replace(/\r\n?|\n/g, " ")];
-  // CR, LF and CRLF all mean one break (PDF 7.3.4.2 says the same about a literal string).
-  return value
-    .split(/\r\n?|\n/)
-    .flatMap((para) =>
-      para === ""
-        ? [""]
-        : wrapStringIntoLines(para, fontFamily, fontSize, fontStyle, maxWidth, metrics),
-    );
-}
 
 /**
  * The size a field draws its value at. `0` in `/DA` is the PDF convention for "auto, fit the box", and
@@ -241,13 +186,6 @@ export function fieldDrawSize(
   if (fontSize > 0) return fontSize;
   const available = height - 2 * (2 + borderWidth);
   return Math.max(4, Math.min(12, (available * 0.7) / (capHeight || 0.7)));
-}
-
-export interface FieldLine {
-  text: string;
-  width: number;
-  /** List box only: draw a selection highlight behind this row. */
-  selected?: boolean;
 }
 
 /** Where a line of `width` starts, given the box, its padding and the requested alignment. */
@@ -267,15 +205,86 @@ function alignX(boxWidth: number, pad: number, width: number, align: FieldAlign 
  * measured still equals drawn.
  */
 function textBlock(
-  lines: Array<{ text: string; x: number; y: number }>,
+  lines: Array<{ pieces: FieldPiece[]; x: number; y: number }>,
   style: FieldStyle,
   size: number,
   font: FaceFont,
+  paint: PaintResources,
 ): string {
-  const runs = lines
-    .map((l) => `1 0 0 1 ${num2(l.x)} ${num2(l.y)} Tm ${font.encode(l.text)} Tj`)
-    .join("\n");
-  return `BT /${font.res} ${num2(size)} Tf ${pdfColor(style.color)} rg\n${runs}\nET`;
+  const tm = (x: number, y: number) => `1 0 0 1 ${num2(x)} ${num2(y)} Tm`;
+  return inLineOrder(lines, "\n", tm, style, size, font, paint);
+}
+
+/**
+ * Lines of pieces painted in the order they read: text in `BT … ET` blocks and a color emoji between
+ * two of them, so a glyph that overlaps its neighbor is covered by it as on the page. `place` positions
+ * a text piece; `first` says it opens a block, whose text matrix starts over.
+ */
+function inLineOrder(
+  lines: Array<{ pieces: FieldPiece[]; x: number; y: number }>,
+  sep: string,
+  place: (x: number, y: number, first: boolean) => string,
+  style: FieldStyle,
+  size: number,
+  font: FaceFont,
+  paint: PaintResources,
+): string {
+  const blocks: string[] = [];
+  let current = font.res;
+  let opened = current; // the font the open block starts in
+  let runs: string[] = [];
+  let emoji = "";
+  const endText = () => {
+    if (runs.length === 0) return;
+    const head = `BT /${opened} ${num2(size)} Tf ${pdfColor(style.color)} rg`;
+    blocks.push(`${head}${sep}${runs.join(sep)}${sep}ET`);
+    runs = [];
+  };
+  const endEmoji = () => {
+    if (emoji) blocks.push(emoji.trimEnd());
+    emoji = "";
+  };
+  for (const line of lines) {
+    let x = line.x;
+    for (const piece of line.pieces) {
+      if (piece.emoji) {
+        endText();
+        emoji += emojiOps(piece, x, line.y, size, style, paint);
+      } else {
+        endEmoji();
+        if (runs.length === 0) opened = current;
+        const res = piece.font.face.res;
+        const tf = res === current ? "" : `/${res} ${num2(size)} Tf `;
+        current = res;
+        const glyphs = piece.font.face.encode(piece.text);
+        runs.push(`${tf}${place(x, line.y, runs.length === 0)} ${glyphs} Tj`);
+      }
+      x += piece.width;
+    }
+  }
+  endText();
+  endEmoji();
+  return blocks.join(sep);
+}
+
+/**
+ * A color emoji, its pen at `x` on the baseline `y` of the field's own space: the layers `Text` draws,
+ * painted with resources the face carries itself.
+ */
+function emojiOps(
+  piece: EmojiPiece,
+  x: number,
+  y: number,
+  size: number,
+  style: FieldStyle,
+  paint: PaintResources,
+): string {
+  const { font, glyph } = piece.emoji;
+  // Laid out top-down against a page of height 0, so the flip lands it at `y`, upright.
+  const nodes = colorGlyphNodes(font, font.getColorGlyph(glyph) ?? [], x, -y, size, style.color);
+  return PdfBackend.flipY(nodes, 0)
+    .map((node) => (node.type === "path" ? PdfBackend.serializePath(node, paint) : ""))
+    .join("");
 }
 
 /** Everything a field draws is clipped to its own box, so a long value is cut at the frame rather than
@@ -298,6 +307,7 @@ export function textFieldFace(
   size: number,
   font: FaceFont,
   multiline: boolean,
+  paint: PaintResources,
   align: FieldAlign = "left",
 ): string {
   const face = box(w, h, style);
@@ -305,13 +315,13 @@ export function textFieldFace(
   const pad = FIELD_PAD + style.borderWidth;
   const lineHeight = size * 1.15;
   const placed = lines.map((l, i) => ({
-    text: l.text,
+    pieces: l.pieces,
     x: alignX(w, pad, l.width, align),
     // Multi-line: the first line's capitals start one cap-height below the top inset, then step down.
     // Single line: centre the capitals in the box.
     y: multiline ? h - pad - capHeight * size - i * lineHeight : (h - capHeight * size) / 2,
   }));
-  return `${face}\n${clipped(w, h, textBlock(placed, style, size, font))}`;
+  return `${face}\n${clipped(w, h, textBlock(placed, style, size, font, paint))}`;
 }
 
 /**
@@ -326,6 +336,7 @@ export function listBoxFace(
   capHeight: number,
   size: number,
   font: FaceFont,
+  paint: PaintResources,
   align: FieldAlign = "left",
 ): string {
   const pad = FIELD_PAD + style.borderWidth;
@@ -341,11 +352,13 @@ export function listBoxFace(
     .filter(Boolean)
     .join("\n");
   const placed = lines.map((l, i) => ({
-    text: l.text,
+    pieces: l.pieces,
     x: alignX(w, pad, l.width, align),
     // Baseline inside the row: lift it off the row bottom by the slack under the capitals.
     y: rowTop(i) + (lineHeight - capHeight * size) / 2,
   }));
-  const inner = [highlights, textBlock(placed, style, size, font)].filter(Boolean).join("\n");
+  const inner = [highlights, textBlock(placed, style, size, font, paint)]
+    .filter(Boolean)
+    .join("\n");
   return `${box(w, h, style)}\n${clipped(w, h, inner)}`;
 }

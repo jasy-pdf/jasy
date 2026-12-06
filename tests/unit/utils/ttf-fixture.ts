@@ -303,7 +303,8 @@ export function buildColorTtf(codePoint = 0x1f600): Buffer {
 // A COLR v1 color font: base glyph 1 (at `codePoint`) is a PaintColrLayers of two PaintGlyphs -
 // glyph 2 filled SOLID (palette 0, red), glyph 3 filled with a LINEAR GRADIENT (palette 0 -> 1,
 // red -> blue). Exercises the v1 paint-graph walk end to end.
-export function buildColorV1Ttf(codePoint = 0x1f600): Buffer {
+// `stop1Alpha` below 1 makes the gradient's stops differ in alpha (a soft mask, sampled colors).
+export function buildColorV1Ttf(codePoint = 0x1f600, stop1Alpha = 1): Buffer {
   const colr = Buffer.alloc(110);
   const u24 = (v: number, o: number): void => {
     colr.writeUInt8((v >> 16) & 0xff, o);
@@ -363,7 +364,7 @@ export function buildColorV1Ttf(codePoint = 0x1f600): Buffer {
   colr.writeInt16BE(16384, 102); // stop0 alpha 1.0
   colr.writeInt16BE(16384, 104); // stop1 offset 1.0
   colr.writeUInt16BE(1, 106); // stop1 paletteIndex
-  colr.writeInt16BE(16384, 108); // stop1 alpha 1.0
+  colr.writeInt16BE(Math.round(stop1Alpha * 16384), 108); // stop1 alpha
 
   return colorFontShell(colr, codePoint);
 }

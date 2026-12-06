@@ -4,10 +4,9 @@ import { HorizontalAlignment } from "../elements/pdf-element.ts";
 import { VERTICAL_TEXT_SHIFT, TextElement, TextSegment } from "../elements/text-element.ts";
 import { FontStyle } from "../common/font-style.ts";
 import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
-import type { GlyphPathCommand, Paint, TTFParser, ColorGlyphLayer } from "../utils/ttf-parser.ts";
-import type { Affine } from "../common/affine.ts";
-import { IRNode, TextRun, PathCommand, Gradient, Line, Link } from "../ir/display-list.ts";
+import { IRNode, TextRun, Line, Link } from "../ir/display-list.ts";
 import { emojiImageNode } from "./emoji-image.ts";
+import { colorGlyphNodes } from "./color-glyph.ts";
 import {
   MAX_SPACE_SHRINK,
   breakSegmentsIntoLines,
@@ -26,7 +25,6 @@ import {
   strikethroughStroke,
   underlineStroke,
 } from "../text/text-decoration.ts";
-import { quadToCubic } from "../vector/path.ts";
 
 /** One link as a reader meets it: its annotation rects (one per line) and the runs it covers. */
 interface LinkGroup {
@@ -156,7 +154,7 @@ export class TextRenderer {
         return node ? [node] : [];
       }
       const layers = sequence.font.getColorGlyph(sequence.glyph)!;
-      return TextRenderer._colorGlyphNodes(sequence.font, layers, run.x, run);
+      return colorGlyphNodes(sequence.font, layers, run.x, run.y, run.fontSize, run.color);
     }
     // A SHAPED run cannot be split here: the sub-runs are cut by code point, while `glyphs` is a
     // drawn-order list in which a ligature is one glyph for several code points - so no sub-run could
@@ -196,7 +194,7 @@ export class TextRenderer {
       if (source && source !== "image") {
         flushPending();
         const layers = source.getColorGlyph(source.getGlyphIndex(cp))!;
-        nodes.push(...TextRenderer._colorGlyphNodes(source, layers, cursorX, run));
+        nodes.push(...colorGlyphNodes(source, layers, cursorX, run.y, run.fontSize, run.color));
       } else if (source === "image" && imageSource) {
         // Image emoji source: fetch + embed a 1em square. The emoji breaks the text run either way;
         // a failed fetch (offline/404) leaves a blank em gap (advance already applied) rather than
@@ -213,124 +211,6 @@ export class TextRenderer {
     }
     flushPending();
     return nodes;
-  }
-
-  /** One color glyph as filled paths, one per layer, its pen at `x` on the run's baseline. */
-  private static _colorGlyphNodes(
-    source: TTFParser,
-    layers: ColorGlyphLayer[],
-    x: number,
-    run: TextRun,
-  ): IRNode[] {
-    const nodes: IRNode[] = [];
-    const scale = run.fontSize / source.unitsPerEm;
-    for (const layer of layers) {
-      const commands = TextRenderer._glyphToPath(
-        source.getGlyphPath(layer.glyphId),
-        x,
-        run.y,
-        scale,
-        layer.transform,
-      );
-      if (commands.length === 0) continue; // an empty layer outline draws nothing
-      const paint = layer.paint;
-      let fill;
-      if (paint.type === "solid") {
-        const c = paint.color;
-        fill = c ? new Color(c.r, c.g, c.b, c.a / 255) : run.color; // null -> foreground
-      } else {
-        fill = TextRenderer._toGradient(paint, x, run.y, scale, run.color, layer.transform);
-      }
-      nodes.push({ type: "path", commands, fill });
-    }
-    return nodes;
-  }
-
-  // Maps a glyph outline (font units, y-up) to absolute IR path commands at the pen origin, scaling
-  // by `scale` and flipping the axis into the engine's top-left space (the seam flips it once more
-  // to PDF space). TrueType quadratics become cubics: C1 = P0 + 2/3(C-P0), C2 = P1 + 2/3(C-P1).
-  private static _glyphToPath(
-    cmds: GlyphPathCommand[],
-    originX: number,
-    baselineY: number,
-    scale: number,
-    transform?: Affine,
-  ): PathCommand[] {
-    // Apply the layer's affine (font units) first, then scale to points, position at the pen origin
-    // and flip into engine space. `mapX`/`mapY` take BOTH glyph coords because an affine mixes them.
-    const [a, b, c, d, e, f] = transform ?? [1, 0, 0, 1, 0, 0];
-    const mapX = (gx: number, gy: number): number => originX + (a * gx + c * gy + e) * scale;
-    const mapY = (gx: number, gy: number): number => baselineY - (b * gx + d * gy + f) * scale;
-    const out: PathCommand[] = [];
-    let curX = 0;
-    let curY = 0;
-    for (const cmd of cmds) {
-      if (cmd.type === "M") {
-        curX = mapX(cmd.x, cmd.y);
-        curY = mapY(cmd.x, cmd.y);
-        out.push({ op: "m", x: curX, y: curY });
-      } else if (cmd.type === "L") {
-        curX = mapX(cmd.x, cmd.y);
-        curY = mapY(cmd.x, cmd.y);
-        out.push({ op: "l", x: curX, y: curY });
-      } else if (cmd.type === "Q") {
-        const endX = mapX(cmd.x, cmd.y);
-        const endY = mapY(cmd.x, cmd.y);
-        out.push(quadToCubic(curX, curY, mapX(cmd.cx, cmd.cy), mapY(cmd.cx, cmd.cy), endX, endY));
-        curX = endX;
-        curY = endY;
-      } else {
-        out.push({ op: "z" });
-      }
-    }
-    return out;
-  }
-
-  // Maps a COLR v1 gradient paint (font-unit coordinates) into an IR `Gradient` positioned at the
-  // pen origin, using the SAME scale + baseline flip as the glyph outline so the gradient axis lines
-  // up with the shape. Radii scale uniformly (the em scale is uniform). A null stop color (the COLR
-  // "use foreground" sentinel) becomes the text color.
-  private static _toGradient(
-    paint: Exclude<Paint, { type: "solid" }>,
-    originX: number,
-    baselineY: number,
-    scale: number,
-    foreground: Color,
-    transform?: Affine,
-  ): Gradient {
-    const [a, b, c, d, e, f] = transform ?? [1, 0, 0, 1, 0, 0];
-    const mapX = (gx: number, gy: number): number => originX + (a * gx + c * gy + e) * scale;
-    const mapY = (gx: number, gy: number): number => baselineY - (b * gx + d * gy + f) * scale;
-    // A radius has no single value under a general affine (a circle can shear into an ellipse); use
-    // the affine's geometric-mean scale sqrt(|det|) times the em scale - exact for uniform scaling.
-    const radiusScale = scale * Math.sqrt(Math.abs(a * d - b * c));
-    const stops = paint.stops.map((s) => ({
-      offset: s.offset,
-      color: s.color ? new Color(s.color.r, s.color.g, s.color.b, s.color.a / 255) : foreground,
-    }));
-
-    if (paint.type === "linearGradient") {
-      return {
-        type: "linear",
-        x0: mapX(paint.p0[0], paint.p0[1]),
-        y0: mapY(paint.p0[0], paint.p0[1]),
-        x1: mapX(paint.p1[0], paint.p1[1]),
-        y1: mapY(paint.p1[0], paint.p1[1]),
-        stops,
-        extend: paint.extend,
-      };
-    }
-    return {
-      type: "radial",
-      x0: mapX(paint.c0[0], paint.c0[1]),
-      y0: mapY(paint.c0[0], paint.c0[1]),
-      r0: paint.c0[2] * radiusScale,
-      x1: mapX(paint.c1[0], paint.c1[1]),
-      y1: mapY(paint.c1[0], paint.c1[1]),
-      r1: paint.c1[2] * radiusScale,
-      stops,
-      extend: paint.extend,
-    };
   }
 
   // Lay the content out into absolutely-positioned text runs. Glyph positions match
