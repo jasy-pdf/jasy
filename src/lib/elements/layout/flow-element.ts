@@ -1,4 +1,4 @@
-import { BoxConstraints, Offset, Size } from "../../layout/box-constraints.ts";
+import { BoxConstraints, NoRoomError, Offset, Size } from "../../layout/box-constraints.ts";
 import { reportClipped, type FragmentResult } from "../../layout/fragmentation.ts";
 import { Diagnostics, pageOf } from "../../common/diagnostics.ts";
 import { ContainerElement } from "../container-element.ts";
@@ -26,7 +26,7 @@ export class FlowWithoutRegionError extends Error {
 }
 
 /** A template that leaves every Region without room, where the Flow cannot move on to find more. */
-export class FlowRegionsEmptyError extends Error {
+export class FlowRegionsEmptyError extends NoRoomError {
   constructor(width: number, height: number) {
     super(
       `@jasy/pdf: a Flow's template leaves its Regions no room in ${Math.round(width)} x ` +
@@ -214,14 +214,21 @@ export class FlowElement extends SizedPDFElement {
     return size;
   }
 
-  /** Unbounded, it has no height of its own (a parent that bounds it asks again); bounded, it fills. */
+  /**
+   * Unbounded, it has no height of its own (a parent that bounds it asks again); bounded, it fills.
+   * Measuring lays the template out, so it is done silently: what a size only asked about would
+   * report is not the layout.
+   */
   protected override computeSize(constraints: BoxConstraints, ctx: LayoutContext): Size {
     if (!constraints.hasBoundedHeight || !constraints.hasBoundedWidth) {
       return { width: constraints.hasBoundedWidth ? constraints.maxWidth : 0, height: 0 };
     }
-    return this.fill(constraints.maxHeight, constraints.maxWidth, ctx, false).piece.measure(
+    const silent = new Diagnostics();
+    silent.setHandler(() => {});
+    const asked = { ...ctx, onOverflow: "ignore" as const, diagnostics: silent };
+    return this.fill(constraints.maxHeight, constraints.maxWidth, asked, false).piece.measure(
       constraints,
-      ctx,
+      asked,
     );
   }
 

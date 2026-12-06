@@ -1,6 +1,6 @@
 import { alignSelfOf, flexibleOf, flexShrinkOf, orderOf } from "./flex-item.ts";
 import { PDFElement, LayoutContext, type FlexiblePDFElement } from "../elements/pdf-element.ts";
-import { BoxConstraints, Offset, Size } from "./box-constraints.ts";
+import { BoxConstraints, NoRoomError, Offset, Size } from "./box-constraints.ts";
 
 /** `layout` places every child (one `calculateLayout` each); `measure` only sizes, with no side effects. */
 export type FlexMode = "layout" | "measure";
@@ -14,8 +14,6 @@ const sameConstraints = (a: BoxConstraints, b: BoxConstraints) =>
   a.percentHeight === b.percentHeight;
 
 import type { CrossAlign, MainAlign } from "./alignment.ts";
-import { Diagnostics } from "../common/diagnostics.ts";
-import { FlowRegionsEmptyError } from "../elements/layout/flow-element.ts";
 
 /**
  * Maps the abstract MAIN/CROSS axes onto concrete width/height + x/y, so one flex
@@ -661,25 +659,20 @@ function shareLeftover(line: FlexLine, remaining: number): number {
     grow(sharing[0]!, used(sharing[0]!) + pot);
     return weight;
   }
-  // One that needs less than an even share (a Flow whose content ends early) takes what it needs and
+  // One that needs less than an even share (content that ends early) takes what it needs and
   // leaves the rest to the others, as CSS freezes a flex item held at its limit. What each needs is asked
-  // with all of the room, so none is measured into less than it could have. Asking says nothing and
-  // moves none of the line's totals: what a trial size reports, or leaves behind, is not the layout.
-  const silent = new Diagnostics();
-  silent.setHandler(() => {});
+  // with all of the room, so none is measured into less than it could have. Asking moves none of the
+  // line's totals.
   const ask = (child: PDFElement, cap: number): number => {
     line.sharedCap.set(child, cap);
-    const constraints = constraintsFor(line, child, line.crossAvail, cap);
-    return axis.mainOf(
-      child.measure(constraints, { ...line.ctx, onOverflow: "ignore", diagnostics: silent }),
-    );
+    return axis.mainOf(child.measure(constraintsFor(line, child, line.crossAvail, cap), line.ctx));
   };
-  // A trial size no Region of a nested Flow fits (more height can leave less width) answers nothing.
+  // A trial size it cannot be laid out in at all (more height can leave less width) answers nothing.
   const tried = (child: PDFElement, cap: number): number | undefined => {
     try {
       return ask(child, cap);
     } catch (error) {
-      if (error instanceof FlowRegionsEmptyError) return undefined;
+      if (error instanceof NoRoomError) return undefined;
       throw error;
     }
   };
