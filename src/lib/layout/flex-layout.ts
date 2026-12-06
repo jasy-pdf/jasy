@@ -674,21 +674,32 @@ function shareLeftover(line: FlexLine, remaining: number): number {
       child.measure(constraints, { ...line.ctx, onOverflow: "ignore", diagnostics: silent }),
     );
   };
-  // What it took is a need only if it still takes that when given just that: a Region of "50%" takes
-  // half of what it is given, and a Flow nested in it may then have no room at all.
-  const holds = (child: PDFElement, cap: number): boolean => {
+  // A trial size no Region of a nested Flow fits (more height can leave less width) answers nothing.
+  const tried = (child: PDFElement, cap: number): number | undefined => {
     try {
-      return ask(child, cap) >= cap - 1e-6;
+      return ask(child, cap);
     } catch (error) {
-      if (error instanceof FlowRegionsEmptyError) return false;
+      if (error instanceof FlowRegionsEmptyError) return undefined;
       throw error;
     }
   };
+  // What it took is a need only if it still takes that when given just that: a Region of "50%" takes
+  // half of what it is given. One that cannot be asked at all leaves the whole line shared evenly, as
+  // before any of this.
   const basis = new Map(sharing.map((child) => [child, used(child)]));
   const need = new Map<PDFElement, number>();
   for (const child of sharing) {
-    const took = ask(child, basis.get(child)! + pot) - basis.get(child)!;
-    need.set(child, holds(child, basis.get(child)! + took) ? took : Infinity);
+    const all = tried(child, basis.get(child)! + pot);
+    if (all === undefined) {
+      for (const each of sharing) grow(each, basis.get(each)! + pot / sharing.length);
+      return weight;
+    }
+    const took = all - basis.get(child)!;
+    const given = tried(child, basis.get(child)! + took);
+    need.set(
+      child,
+      given !== undefined && given >= basis.get(child)! + took - 1e-6 ? took : Infinity,
+    );
   }
   const byNeed = [...sharing].sort((a, b) => need.get(a)! - need.get(b)!);
   byNeed.forEach((child, i) => {

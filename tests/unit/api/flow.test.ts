@@ -153,6 +153,34 @@ describe("Flow", () => {
     expect(found).toEqual([]);
   });
 
+  it("two Flows in a box with a height: a trial size no Region fits leaves the line shared as before", async () => {
+    // Given the full 200pt, the square takes 200 and leaves the inner Flow's Region 0 wide.
+    const inner = Flow(
+      { template: () => Row([Canvas({ width: 80, height: 10 }, () => {}), Expanded(Region())]) },
+      [Box({ height: 20, bg: "red" }, [])],
+    );
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow(
+              {
+                template: () =>
+                  Row([Canvas({ height: "100%", aspectRatio: 1 }, () => {}), Expanded(Region())]),
+              },
+              [inner],
+            ),
+            Flow({ template: () => Region() }, lines(0, 1)),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toEqual(["L0"]);
+  });
+
   it("between other content, it continues on the next page and what follows comes after it", async () => {
     const pages = await render([
       Text("before", mono),
