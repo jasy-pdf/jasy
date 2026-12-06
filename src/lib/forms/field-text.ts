@@ -1,6 +1,6 @@
 import type { FontStyle } from "../common/font-style.ts";
 import type { TextSegment } from "../elements/text-element.ts";
-import { emojiSequenceAt } from "../text/emoji-clusters.ts";
+import { splitAtEmojiSequences } from "../text/emoji-clusters.ts";
 import { splitByFont } from "../text/font-fallback.ts";
 import { coverText, type CoverageResult } from "../text/glyph-coverage.ts";
 import { breakSegmentsIntoLines } from "../text/line-breaker.ts";
@@ -75,20 +75,25 @@ function coverPlain(
 
 /**
  * A value as a face shows it: a line break (CR, CRLF or LF) stays one in a multiline field and is a
- * SPACE in any other, as the field draws it. A soft hyphen is never drawn as itself: invisible on one
- * line, as in a browser's input, and on several a break that draws "-" - so only where the font has a
- * "-" (losing it loses a break opportunity, nothing visible).
+ * SPACE in any other, as the field draws it.
  */
-function shownText(
+const shownText = (text: string, multiline: boolean): string =>
+  multiline ? text.replace(/\r\n?/g, "\n") : text.replace(/\r\n?|\n/g, " ");
+
+/**
+ * A soft hyphen is never drawn as itself: invisible on one line, as in a browser's input, and on
+ * several a break that draws "-" in the font of its run - so only where that font has a "-" (losing it
+ * loses a break opportunity, nothing visible).
+ */
+function softHyphens(
   text: string,
   family: string,
   style: FontStyle,
   metrics: FontMetrics,
   multiline: boolean,
 ): string {
-  const lines = multiline ? text.replace(/\r\n?/g, "\n") : text.replace(/\r\n?|\n/g, " ");
-  const softHyphens = multiline && metrics.hasGlyph(0x2d, family, style);
-  return softHyphens ? lines : lines.replace(/­/g, "");
+  if (!text.includes("\u00ad") || (multiline && metrics.hasGlyph(0x2d, family, style))) return text;
+  return text.replace(/\u00ad/g, "");
 }
 
 /** The part of a field's text ONE font can draw, and the code points it cannot. */
@@ -99,13 +104,26 @@ export function coverFieldText(
   metrics: FontMetrics,
   multiline = false,
 ): CoverageResult {
-  return coverPlain(shownText(text, family, style, metrics, multiline), family, style, metrics);
+  const shown = softHyphens(shownText(text, multiline), family, style, metrics, multiline);
+  return coverPlain(shown, family, style, metrics);
+}
+
+/** The color glyph a FONT draws `text` as, when it is one emoji sequence; an image never. */
+function fontSequence(
+  text: string,
+  family: string,
+  style: FontStyle,
+  om: PDFObjectManager,
+): EmojiGlyph | undefined {
+  const drawing = om.emojiSequence(text, family, style);
+  return drawing && "font" in drawing ? drawing : undefined;
 }
 
 /**
- * `text` cut into plain stretches and the color emoji among them, each emoji as the glyph its font
- * draws: a sequence the font ligates is one, anything else code point by code point. An emoji only
- * an IMAGE source has stays text - a face draws from fonts, and fetches nothing.
+ * A span's plain stretches and the color emoji among them, each emoji as the glyph its font draws. A
+ * sequence the font ligates is a span of its own by now (`coverFieldSpans`), so it is the whole span;
+ * anything else goes code point by code point. An emoji only an IMAGE source has stays text - a face
+ * draws from fonts, and fetches nothing.
  */
 function emojiParts(
   text: string,
@@ -114,27 +132,20 @@ function emojiParts(
   om: PDFObjectManager,
 ): Array<{ text: string; emoji?: EmojiGlyph }> {
   if (!om.getEmojiFont() && !om.getColorFont(family, style)) return [{ text }];
+  const sequence = fontSequence(text, family, style, om);
+  if (sequence) return [{ text, emoji: sequence }];
   const parts: Array<{ text: string; emoji?: EmojiGlyph }> = [];
   let plain = "";
-  const push = (piece: string, emoji: EmojiGlyph) => {
-    if (plain) parts.push({ text: plain });
-    plain = "";
-    parts.push({ text: piece, emoji });
-  };
-  for (let i = 0; i < text.length; ) {
-    const length = emojiSequenceAt(text, i);
-    const drawing = length ? om.emojiSequence(text.slice(i, i + length), family, style) : undefined;
-    if (drawing && "font" in drawing) {
-      push(text.slice(i, i + length), drawing);
-      i += length;
+  for (const char of text) {
+    const cp = char.codePointAt(0)!;
+    const source = om.emojiSource(cp, family, style);
+    if (!source || source === "image") {
+      plain += char;
       continue;
     }
-    const cp = text.codePointAt(i)!;
-    const char = String.fromCodePoint(cp);
-    const source = om.emojiSource(cp, family, style);
-    if (source && source !== "image") push(char, { font: source, glyph: source.getGlyphIndex(cp) });
-    else plain += char;
-    i += char.length;
+    if (plain) parts.push({ text: plain });
+    plain = "";
+    parts.push({ text: char, emoji: { font: source, glyph: source.getGlyphIndex(cp) } });
   }
   if (plain || parts.length === 0) parts.push({ text: plain });
   return parts;
@@ -142,7 +153,9 @@ function emojiParts(
 
 /**
  * What a face can draw of `text`, as spans in the font that draws each: the stack split per code point
- * as `Text` splits it, color emoji kept, everything else covered - and the code points nothing draws.
+ * and each emoji sequence a span of its own, as `Text` splits them - so the breaker measures a sequence
+ * as the one glyph it is drawn as - color emoji kept, everything else covered; and the code points
+ * nothing draws.
  */
 export function coverFieldSpans(
   text: string,
@@ -151,7 +164,7 @@ export function coverFieldSpans(
   multiline = false,
 ): { spans: TextSegment[]; dropped: number[] } {
   const [primary, ...fallback] = fonts.faces;
-  const shown = shownText(text, primary!.family, primary!.style, om, multiline);
+  const shown = shownText(text, multiline);
   const runs = splitByFont(
     shown,
     primary!.family,
@@ -163,17 +176,21 @@ export function coverFieldSpans(
   const dropped: number[] = [];
   for (const run of runs) {
     const { family, style } = fonts.faces.find((f) => f.family === run.fontFamily)!;
-    let content = "";
-    for (const part of emojiParts(run.text, family, style, om)) {
-      if (part.emoji) {
-        content += part.text;
-        continue;
+    const text = softHyphens(run.text, family, style, om, multiline);
+    const isSequence = (s: string) => fontSequence(s, family, style, om) !== undefined;
+    for (const piece of splitAtEmojiSequences(text, isSequence) ?? [text]) {
+      let content = "";
+      for (const part of emojiParts(piece, family, style, om)) {
+        if (part.emoji) {
+          content += part.text;
+          continue;
+        }
+        const covered = coverPlain(part.text, family, style, om);
+        content += covered.text;
+        dropped.push(...covered.dropped);
       }
-      const covered = coverPlain(part.text, family, style, om);
-      content += covered.text;
-      dropped.push(...covered.dropped);
+      if (content) spans.push({ content, fontFamily: family, fontStyle: style });
     }
-    if (content) spans.push({ content, fontFamily: family, fontStyle: style });
   }
   return { spans, dropped };
 }

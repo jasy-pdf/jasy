@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import type { PDFElement } from "../../../src/lib/elements/pdf-element.ts";
 import { PdfDocument } from "../../../src/lib/edit/document.ts";
 import { readAcroForm } from "../../../src/lib/edit/acroform-reader.ts";
 import { get, isDict, type PdfObject } from "../../../src/lib/edit/objects.ts";
@@ -51,7 +52,7 @@ function face(bytes: Uint8Array, name: string) {
   };
 }
 
-const render = (options: object, fields: Parameters<typeof Column>[0], extra = {}) =>
+const render = (options: object, fields: PDFElement[], extra = {}) =>
   renderToBytes(Document(options, [Page([Column(fields)])]), { fonts, ...extra });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -131,6 +132,30 @@ describe("a field face falls back across the inherited font stack", () => {
     expect(face(bytes, "button").content).toMatch(/\(A\) Tj \/F\d+ 10 Tf 6.67 0 Td <0001> Tj/);
   });
 
+  it("keeps a soft hyphen only in a font that can draw the hyphen it becomes", async () => {
+    // "Dash" has only "-", "Soft" only U+00AD: the soft hyphen lands in "Soft", which could not draw
+    // the "-" a break there turns it into - so it is no break opportunity there.
+    // Eight 日 are 72pt at 10pt, past the 54pt inside: without that opportunity the line overflows.
+    const bytes = await renderToBytes(
+      Document({ font: ["Dash", "Soft", "Cjk"] }, [
+        Page([
+          Column([
+            TextField({
+              name: "t",
+              value: "日日日日\u00ad日日日日",
+              multiline: true,
+              fontSize: 10,
+              width: 60,
+              height: 60,
+            }),
+          ]),
+        ]),
+      ]),
+      { fonts: { ...fonts, Dash: buildAstralTtf(0x2d, 333), Soft: buildAstralTtf(0xad, 333) } },
+    );
+    expect(face(bytes, "t").content).not.toMatch(/<0000>/); // no .notdef drawn for the hyphen
+  });
+
   it("the /DA keeps naming the one font a viewer types with", async () => {
     const bytes = await render({ font: ["Helvetica", "Cjk"] }, [
       TextField({ name: "t", value: "A日" }),
@@ -157,6 +182,49 @@ describe("a field face draws color emoji from the document's emoji font", () => 
     expect(content).toMatch(/ET\n1.000 0.000 0.000 rg\n[\s\S]*\nf\n/); // the red layer, after the text
     expect(content).toMatch(/0.000 0.000 1.000 rg\n/); // the blue one
     expect(missing).not.toHaveBeenCalled();
+  });
+
+  it("paints in line order, so the letter after an emoji is drawn over it", async () => {
+    const bytes = await render({ emoji: "Emoji" }, [
+      TextField({ name: "t", value: "A\u{1F600}B" }),
+    ]);
+    const { content } = face(bytes, "t");
+    const [a, emoji, b] = ["(A) Tj", "\nf\n", "(B) Tj"].map((s) => content.indexOf(s));
+    expect(a).toBeLessThan(emoji);
+    expect(emoji).toBeLessThan(b);
+    // The text after the emoji starts a text object of its own, in the field's font and color.
+    expect(content).toMatch(
+      /\nf\nBT \/Helv [\d.]+ Tf 0.000 0.000 0.000 rg\n1 0 0 1 [\d.]+ [\d.]+ Tm \(B\) Tj\nET/,
+    );
+  });
+
+  it("paints a caption in line order too", async () => {
+    const bytes = await render({ emoji: "Emoji" }, [
+      PushButton({ name: "button", label: "A\u{1F600}B", fontSize: 10 }),
+    ]);
+    const { content } = face(bytes, "button");
+    expect(content.indexOf("\nf\n")).toBeLessThan(content.indexOf("(B) Tj"));
+    // A fresh text object places its first piece absolutely again, on the caption's baseline.
+    const at = (letter: string) =>
+      new RegExp(`rg ([\\d.]+) ([\\d.]+) Td \\(${letter}\\) Tj ET`)
+        .exec(content)!
+        .slice(1)
+        .map(Number);
+    const [ax, ay] = at("A");
+    const [bx, by] = at("B");
+    expect(by).toBe(ay);
+    expect(bx).toBeGreaterThan(ax);
+  });
+
+  it("starts the text after an emoji in the font it continues in", async () => {
+    const bytes = await render({ font: ["Helvetica", "Cjk"], emoji: "Emoji" }, [
+      TextField({ name: "t", value: "日\u{1F600}日" }),
+    ]);
+    const { content } = face(bytes, "t");
+    // The first text object opens in Helv and switches; the one after the emoji opens in the fallback.
+    expect(
+      content.match(/BT \/F\d+ [\d.]+ Tf [\d. ]+rg\n1 0 0 1 [\d.]+ [\d.]+ Tm <0001> Tj\nET/g),
+    ).toHaveLength(1);
   });
 
   it("advances by the emoji as a Text measures it", async () => {
@@ -192,6 +260,42 @@ describe("a field face draws color emoji from the document's emoji font", () => 
     );
     // Glyph 1 is a COLR base of two layers: two fills, not the two plain squares of its parts.
     expect(face(bytes, "t").content.match(/\nf\n/g)).toHaveLength(2);
+  });
+
+  it("pairs flags as Text does: a rejected flag does not lend a part to the next", async () => {
+    // Only 🇩🇪 is a flag here. In 🇹🇩🇪🇬 the pairs are 🇹🇩 and 🇪🇬, neither drawn as one: no color layer.
+    const bytes = await renderToBytes(
+      Document({ emoji: "Seq" }, [
+        Page([Column([TextField({ name: "t", value: "\u{1F1F9}\u{1F1E9}\u{1F1EA}\u{1F1EC}" })])]),
+      ]),
+      { fonts: { Seq: buildEmojiSequenceTtf() } },
+    );
+    expect(face(bytes, "t").content).not.toMatch(/\nf\n/);
+  });
+
+  it("wraps a multiline value by the width its sequences are drawn at", async () => {
+    // Each 🇩🇪 is one 10pt glyph: "🇩🇪🇩🇪 🇩🇪🇩🇪" is 20 + 2.78 + 20 = 42.78pt and fits an inner width of 44.
+    const bytes = await renderToBytes(
+      Document({ emoji: "Seq" }, [
+        Page([
+          Column([
+            TextField({
+              name: "t",
+              value: "\u{1F1E9}\u{1F1EA}\u{1F1E9}\u{1F1EA} \u{1F1E9}\u{1F1EA}\u{1F1E9}\u{1F1EA}",
+              multiline: true,
+              fontSize: 10,
+              width: 50,
+              height: 60,
+            }),
+          ]),
+        ]),
+      ]),
+      { fonts: { Seq: buildEmojiSequenceTtf() } },
+    );
+    expect(face(bytes, "t").content.match(/\nf\n/g)).toHaveLength(8); // four flags, two layers each
+    // ...and all on one line: the blue layer starts at one height in every flag.
+    const curves = face(bytes, "t").content.matchAll(/1.000 rg\n[\d.]+ ([\d.]+) m\n/g);
+    expect(new Set([...curves].map((m) => m[1])).size).toBe(1);
   });
 
   it("an emoji only an image source has is left out and reported - a face fetches nothing", async () => {

@@ -4,7 +4,6 @@ import { PdfBackend, type PaintResources } from "../renderer/pdf-backend.ts";
 import { colorGlyphNodes } from "../renderer/color-glyph.ts";
 import type { FieldLine, FieldPiece } from "./field-text.ts";
 
-type TextPiece = Extract<FieldPiece, { font: object }>;
 type EmojiPiece = Extract<FieldPiece, { emoji: object }>;
 
 /**
@@ -125,26 +124,21 @@ function centredText(
   size: number,
   paint: PaintResources,
 ): string {
-  let x = (w - line.width) / 2;
-  let at: number | undefined; // where the last `Td` put the pen
-  let current = font.res;
-  const runs: string[] = [];
-  let emoji = "";
-  for (const piece of line.pieces) {
-    if (piece.emoji) emoji += emojiOps(piece, x, baselineY, size, style, paint);
-    else {
-      const tf = fontSwitch(piece, current, size);
-      current = piece.font.face.res;
-      const move = at === undefined ? `${num2(x)} ${num2(baselineY)} Td` : `${num2(x - at)} 0 Td`;
+  let at = 0; // where the last `Td` put the pen
+  const ops = inLineOrder(
+    [{ pieces: line.pieces, x: (w - line.width) / 2, y: baselineY }],
+    " ",
+    (x, y, first) => {
+      const move = first ? `${num2(x)} ${num2(y)} Td` : `${num2(x - at)} 0 Td`;
       at = x;
-      runs.push(`${tf}${move} ${piece.font.face.encode(piece.text)} Tj`);
-    }
-    x += piece.width;
-  }
-  const text = runs.length
-    ? `BT /${font.res} ${num2(size)} Tf ${pdfColor(style.color)} rg ${runs.join(" ")} ET`
-    : "";
-  return `q 0 0 ${num2(w)} ${num2(h)} re W n ${[text, emoji].filter(Boolean).join(" ")} Q`;
+      return move;
+    },
+    style,
+    size,
+    font,
+    paint,
+  );
+  return `q 0 0 ${num2(w)} ${num2(h)} re W n ${ops} Q`;
 }
 
 /**
@@ -217,32 +211,60 @@ function textBlock(
   font: FaceFont,
   paint: PaintResources,
 ): string {
+  const tm = (x: number, y: number) => `1 0 0 1 ${num2(x)} ${num2(y)} Tm`;
+  return inLineOrder(lines, "\n", tm, style, size, font, paint);
+}
+
+/**
+ * Lines of pieces painted in the order they read: text in `BT … ET` blocks and a color emoji between
+ * two of them, so a glyph that overlaps its neighbor is covered by it as on the page. `place` positions
+ * a text piece; `first` says it opens a block, whose text matrix starts over.
+ */
+function inLineOrder(
+  lines: Array<{ pieces: FieldPiece[]; x: number; y: number }>,
+  sep: string,
+  place: (x: number, y: number, first: boolean) => string,
+  style: FieldStyle,
+  size: number,
+  font: FaceFont,
+  paint: PaintResources,
+): string {
+  const blocks: string[] = [];
   let current = font.res;
-  const runs: string[] = [];
+  let opened = current; // the font the open block starts in
+  let runs: string[] = [];
   let emoji = "";
+  const endText = () => {
+    if (runs.length === 0) return;
+    const head = `BT /${opened} ${num2(size)} Tf ${pdfColor(style.color)} rg`;
+    blocks.push(`${head}${sep}${runs.join(sep)}${sep}ET`);
+    runs = [];
+  };
+  const endEmoji = () => {
+    if (emoji) blocks.push(emoji.trimEnd());
+    emoji = "";
+  };
   for (const line of lines) {
     let x = line.x;
     for (const piece of line.pieces) {
-      if (piece.emoji) emoji += emojiOps(piece, x, line.y, size, style, paint);
-      else {
-        const tf = fontSwitch(piece, current, size);
-        current = piece.font.face.res;
-        runs.push(
-          `${tf}1 0 0 1 ${num2(x)} ${num2(line.y)} Tm ${piece.font.face.encode(piece.text)} Tj`,
-        );
+      if (piece.emoji) {
+        endText();
+        emoji += emojiOps(piece, x, line.y, size, style, paint);
+      } else {
+        endEmoji();
+        if (runs.length === 0) opened = current;
+        const res = piece.font.face.res;
+        const tf = res === current ? "" : `/${res} ${num2(size)} Tf `;
+        current = res;
+        const glyphs = piece.font.face.encode(piece.text);
+        runs.push(`${tf}${place(x, line.y, runs.length === 0)} ${glyphs} Tj`);
       }
       x += piece.width;
     }
   }
-  const text = runs.length
-    ? `BT /${font.res} ${num2(size)} Tf ${pdfColor(style.color)} rg\n${runs.join("\n")}\nET`
-    : "";
-  return [text, emoji.trimEnd()].filter(Boolean).join("\n");
-}
-
-/** The `Tf` that selects a text piece's font, when the one in use is another. */
-function fontSwitch(piece: TextPiece, current: string, size: number): string {
-  return piece.font.face.res === current ? "" : `/${piece.font.face.res} ${num2(size)} Tf `;
+  endText();
+  endEmoji();
+  return blocks.join(sep);
 }
 
 /**
