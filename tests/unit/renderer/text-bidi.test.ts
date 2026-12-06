@@ -268,7 +268,11 @@ describe("a colour-emoji split keeps what each piece reads as", () => {
         gid === 7 ? [{ glyphId: 7, paint: { type: "solid", color: null } }] : null,
       getGlyphPath: () => [],
     };
-    const manager = { ...om(), getColorFont: () => colourFont } as unknown as PDFObjectManager;
+    const manager = {
+      ...om(),
+      getColorFont: () => colourFont,
+      emojiSource: (cp: number) => (cp === 0x1f605 ? colourFont : undefined),
+    } as unknown as PDFObjectManager;
     // Drawn "(😅)" standing for ")😅(" - the brackets of a right-to-left run, mirrored.
     const run: TextRun = {
       type: "text",

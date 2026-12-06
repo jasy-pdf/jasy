@@ -7,7 +7,6 @@ import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import type { GlyphPathCommand, Paint, TTFParser, ColorGlyphLayer } from "../utils/ttf-parser.ts";
 import type { Affine } from "../common/affine.ts";
 import { IRNode, TextRun, PathCommand, Gradient, Line, Link } from "../ir/display-list.ts";
-import { isEmojiCodePoint } from "../text/emoji-codepoints.ts";
 import { emojiImageNode } from "./emoji-image.ts";
 import {
   MAX_SPACE_SHRINK,
@@ -187,27 +186,18 @@ export class TextRenderer {
     for (const ch of run.text) {
       const cp = ch.codePointAt(0)!;
       const read = reads?.[at++] ?? ch;
-      // Which color font renders this code point: the run's own font first, then the emoji fallback.
-      let source: TTFParser | undefined;
-      let layers: ColorGlyphLayer[] | null = null;
-      if (own) {
-        const l = own.getColorGlyph(own.getGlyphIndex(cp));
-        if (l) [source, layers] = [own, l];
-      }
-      if (!layers && fallback) {
-        const l = fallback.getColorGlyph(fallback.getGlyphIndex(cp));
-        if (l) [source, layers] = [fallback, l];
-      }
+      const source = om.emojiSource(cp, run.fontFamily, run.fontStyle);
       // The advance matches measuring (getCharWidth applies the same emoji fallback), plus the run's
       // letter-spacing so a spaced run's emoji sit where `Tc` advances them.
       const advance =
         om.getCharWidth(ch, run.fontSize, undefined, run.fontFamily, run.fontStyle) +
         (run.letterSpacing ?? 0);
 
-      if (source && layers) {
+      if (source && source !== "image") {
         flushPending();
+        const layers = source.getColorGlyph(source.getGlyphIndex(cp))!;
         nodes.push(...TextRenderer._colorGlyphNodes(source, layers, cursorX, run));
-      } else if (imageSource && isEmojiCodePoint(cp)) {
+      } else if (source === "image" && imageSource) {
         // Image emoji source: fetch + embed a 1em square. The emoji breaks the text run either way;
         // a failed fetch (offline/404) leaves a blank em gap (advance already applied) rather than
         // drawing a broken glyph.
