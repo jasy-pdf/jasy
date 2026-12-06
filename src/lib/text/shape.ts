@@ -97,28 +97,31 @@ function shapeLatin(
   return shaped.length === plain.length ? undefined : shaped;
 }
 
+const VS16 = 0xfe0f;
+
 /**
- * An emoji sequence ligated by the font, or undefined when the font does not merge it. Emoji are of no
- * script (Unicode `Zyyy`), so their lookups live under `DFLT`, which is where a shaper looks for them.
+ * The glyphs a font draws an emoji sequence with, after its ligatures. Emoji are of no script (Unicode
+ * `Zyyy`), so their lookups live under `DFLT`, which is where a shaper looks for them.
  */
 export function ligateEmoji(
   codePoints: readonly number[],
   font: ShapingFont,
   features: readonly string[],
-): ShapedGlyph[] | undefined {
+): ShapedGlyph[] {
   const gsub = font.gsub();
   const script = gsub?.hasScript("DFLT") ? "DFLT" : gsub?.hasScript("latn") ? "latn" : undefined;
-  if (!gsub || !script) return undefined;
   // A VS16 the font has no glyph for is hidden before the lookups run, as a shaper hides every default
   // ignorable it cannot draw: Noto ligates 🏳 ZWJ 🌈, and 🏳️‍🌈 only that way.
-  const drawn = codePoints.filter((cp) => cp !== 0xfe0f || font.getGlyphIndex(cp) !== 0);
+  const drawn = codePoints.filter((cp) => cp !== VS16 || font.getGlyphIndex(cp) !== 0);
   let shaped = drawn.map((cp) => {
     const glyph = font.getGlyphIndex(cp);
     return { glyph, advance: font.getAdvanceWidth(glyph), codePoints: [cp] };
   });
-  const before = shaped.length;
-  for (const feature of features) shaped = applyLigatures(shaped, gsub, font, script, feature);
-  return shaped.length === before ? undefined : shaped;
+  if (gsub && script) {
+    for (const feature of features) shaped = applyLigatures(shaped, gsub, font, script, feature);
+  }
+  // One the lookups left standing only selected the emoji glyph before it: ❤️ is the ❤ glyph, alone.
+  return shaped.filter((g) => g.codePoints.length !== 1 || g.codePoints[0] !== VS16);
 }
 
 /** Collapse ligatures, longest match first, carrying every component's code points along. */

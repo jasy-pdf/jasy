@@ -45,7 +45,7 @@ import { encodePdfText, isPlainPdfText } from "../text/pdf-text-string.ts";
 import type { SecurityHandler } from "../crypto/security-handler.ts";
 import type { Gradient, GradientStop } from "../ir/display-list.ts";
 import { premultipliedSamples, stopAlphas, stopPositions } from "./gradient-shading.ts";
-import { isEmojiCodePoint } from "../text/emoji-codepoints.ts";
+import { isEmojiByDefault, isEmojiCodePoint } from "../text/emoji-codepoints.ts";
 import { emojiSequenceAt } from "../text/emoji-clusters.ts";
 import type { FontVerticals } from "../text/line-metrics.ts";
 import type { FontDecoration } from "../text/text-decoration.ts";
@@ -1040,7 +1040,7 @@ endstream`;
    */
   hasGlyph(
     codePoint: number,
-    fontFamily: string,
+    fontFamily: string | undefined,
     fontStyle: FontStyle = FontStyle.Normal,
   ): boolean {
     const ttf = this.getCustomFont(fontFamily, fontStyle);
@@ -1060,6 +1060,10 @@ endstream`;
   ): TTFParser | "image" | undefined {
     const ttf = this.getCustomFont(fontFamily, fontStyle);
     if (ttf && this.colorRenders(ttf, codePoint)) return ttf;
+    // Text by default stays in the run's font when it has the glyph, as a browser draws it: Noto has
+    // color digits, and "Invoice 1234" is not an emoji.
+    if (!isEmojiByDefault(codePoint) && this.hasGlyph(codePoint, fontFamily, fontStyle))
+      return undefined;
     if (this.emojiFontName && this.emojiFontName !== fontFamily) {
       const emoji = this.getColorFont(this.emojiFontName, fontStyle);
       if (emoji && this.colorRenders(emoji, codePoint)) return emoji;
@@ -1119,7 +1123,7 @@ endstream`;
       EMOJI_FEATURES,
     );
     const glyph =
-      shaped?.length === 1 && ttf.getColorGlyph(shaped[0].glyph) ? shaped[0].glyph : null;
+      shaped.length === 1 && ttf.getColorGlyph(shaped[0].glyph) ? shaped[0].glyph : null;
     byText.set(text, glyph);
     return glyph ?? undefined;
   }
