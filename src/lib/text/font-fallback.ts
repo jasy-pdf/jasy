@@ -1,4 +1,4 @@
-import { emojiSequenceAt } from "./emoji-clusters.ts";
+import { emojiSequenceAt, rejectedSequenceStep } from "./emoji-clusters.ts";
 import type { FontStyle } from "../common/font-style.ts";
 import type { FontMetrics } from "../utils/font-metrics.ts";
 
@@ -55,10 +55,18 @@ export function splitByFont(
       metrics.drawsAsOneEmoji?.(sequence, family, fontStyle),
     );
 
+  let plainUntil = 0; // the first element of a rejected sequence goes code point by code point
   for (let i = 0; i < text.length; ) {
+    // A run ends with the element it split, so the next never starts mid-pair: a run that is exactly
+    // 🇩🇪 is read as that flag downstream.
+    if (i === plainUntil && current !== "") {
+      runs.push({ text: current, fontFamily: currentFamily });
+      current = "";
+    }
     const cp = text.codePointAt(i)!;
-    const sequence = emojiSequenceAt(text, i);
+    const sequence = i >= plainUntil ? emojiSequenceAt(text, i) : 0;
     const whole = sequence ? familyForSequence(text.slice(i, i + sequence)) : undefined;
+    if (sequence && !whole) plainUntil = i + rejectedSequenceStep(text, i);
     const len = whole ? sequence : cp > 0xffff ? 2 : 1;
     const family = whole ?? familyFor(cp);
     if (current !== "" && family !== currentFamily) {

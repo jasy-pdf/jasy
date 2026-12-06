@@ -32,6 +32,11 @@ describe("nothing else is a sequence", () => {
 
   it("a digit without a keycap", () => none("1"));
 
+  it("a ZWJ chain ends after eight elements, so no scan runs through a whole paragraph", () => {
+    const chain = Array(20).fill("👨").join("\u200d");
+    expect(emojiSequenceAt(chain, 0)).toBe(8 * 2 + 7);
+  });
+
   it("a lone regional indicator, and the odd one after a pair", () => {
     none("🇩");
     expect(emojiSequenceAt("🇩🇪🇫", 0)).toBe(4);

@@ -9,6 +9,7 @@ const ZWJ = 0x200d;
 const VS16 = 0xfe0f;
 const KEYCAP = 0x20e3;
 const CANCEL_TAG = 0xe007f;
+const MAX_JOINED = 8;
 
 const isRegionalIndicator = (cp: number) => cp >= 0x1f1e6 && cp <= 0x1f1ff;
 const isModifier = (cp: number) => cp >= 0x1f3fb && cp <= 0x1f3ff;
@@ -51,13 +52,24 @@ function elementEnd(text: string, i: number): number {
 export function emojiSequenceAt(text: string, i: number): number {
   let end = elementEnd(text, i);
   if (end < 0) return 0;
-  while (text.codePointAt(end) === ZWJ) {
+  // Bounded, so walking on after a rejected chain never rescans a whole paragraph of joined emoji: the
+  // longest RGI sequence has four elements.
+  for (let elements = 1; elements < MAX_JOINED && text.codePointAt(end) === ZWJ; elements++) {
     const next = elementEnd(text, end + 1);
     if (next < 0) break;
     end = next;
   }
   const first = text.codePointAt(i)!;
   return end - i > width(first) ? end - i : 0;
+}
+
+/**
+ * Where to walk on when a font rejects the sequence at `i`: past its first element, code point by code
+ * point. A sequence inside the rest may still be one glyph, but a flag keeps its pair - stepping one
+ * code point would read 🇩🇪 out of 🇹🇩🇪🇬.
+ */
+export function rejectedSequenceStep(text: string, i: number): number {
+  return elementEnd(text, i) - i;
 }
 
 /** Whether `text` may hold an emoji sequence at all: a cheap gate so plain text never walks the grammar. */
@@ -92,9 +104,7 @@ export function splitAtEmojiSequences(
       i += len;
       start = i;
     } else {
-      // One code point on, not past a rejected run: a sequence inside it may still be one glyph, as the
-      // font fallback walks it too.
-      i += text.codePointAt(i)! > 0xffff ? 2 : 1;
+      i += len > 0 ? rejectedSequenceStep(text, i) : text.codePointAt(i)! > 0xffff ? 2 : 1;
     }
   }
   if (pieces.length === 0) return undefined;

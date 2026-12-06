@@ -180,6 +180,18 @@ describe("emoji sequences - one glyph through every path", () => {
     expect(paths(nodes)).toHaveLength(2);
   });
 
+  it("a rejected flag keeps its pair: no flag is read across two", async () => {
+    // 🇹🇩 is rejected, 🇪🇬 too - the 🇩🇪 straddling them is not in the text.
+    const text = "\u{1F1F9}\u{1F1E9}\u{1F1EA}\u{1F1EC}";
+    expect(paths(await drawn(Text(text, { size: 100 })))).toHaveLength(0);
+    const pages = await drawnNodes(() =>
+      renderPdf(Document([Page([Text(text, { size: 100, font: ["Helvetica", "Emoji"] })])]), {
+        fonts,
+      }),
+    );
+    expect(paths(pages.flat())).toHaveLength(0);
+  });
+
   it("a sequence the font ligates only in part is not drawn as one", () => {
     const om = new PDFObjectManager();
     om.registerCustomFont("Emoji", buildEmojiSequenceTtf());
