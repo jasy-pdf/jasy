@@ -181,6 +181,33 @@ describe("Flow", () => {
     expect(page!.map((r) => r.text)).toEqual(["L0"]);
   });
 
+  it("two Flows in a box with a height: one that ends only at less room is given that, not all", async () => {
+    // Given all 200pt, the square leaves a 60pt Region where each block is 80 tall: it never ends.
+    // At an even 100 the Region is 160 wide, each block 20 tall, and all three fit.
+    const block = (text: string) =>
+      LayoutBuilder(({ width }) => Box({ height: width < 100 ? 80 : 20 }, [Text(text, mono)]));
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow(
+              {
+                template: () =>
+                  Row([Canvas({ height: "100%", aspectRatio: 1 }, () => {}), Expanded(Region())]),
+              },
+              [block("A0"), block("A1"), block("A2")],
+            ),
+            Flow({ template: () => Region() }, [Box({ height: 1 }, [])]),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toEqual(["A0", "A1", "A2"]);
+  });
+
   it("between other content, it continues on the next page and what follows comes after it", async () => {
     const pages = await render([
       Text("before", mono),

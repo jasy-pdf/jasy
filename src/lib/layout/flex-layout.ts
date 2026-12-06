@@ -676,23 +676,26 @@ function shareLeftover(line: FlexLine, remaining: number): number {
       throw error;
     }
   };
-  // What it took is a need only if it still takes that when given just that: a Region of "50%" takes
-  // half of what it is given. One that cannot be asked at all leaves the whole line shared evenly, as
-  // before any of this.
+  // A need is what it took of an offer and still takes when given just that: a Region of "50%" takes
+  // half of what it is given. One that takes all of the room shows no need there; it is asked again at
+  // an even share, as more height can leave it less width. One that cannot be asked at all leaves the
+  // whole line shared evenly, as before any of this.
   const basis = new Map(sharing.map((child) => [child, used(child)]));
+  const needAt = (child: PDFElement, offer: number): number => {
+    const from = basis.get(child)!;
+    const took = (tried(child, from + offer) ?? Infinity) - from;
+    if (took >= offer - 1e-6) return Infinity;
+    const given = tried(child, from + took);
+    return given !== undefined && given >= from + took - 1e-6 ? took : Infinity;
+  };
   const need = new Map<PDFElement, number>();
   for (const child of sharing) {
-    const all = tried(child, basis.get(child)! + pot);
-    if (all === undefined) {
+    if (tried(child, basis.get(child)! + pot) === undefined) {
       for (const each of sharing) grow(each, basis.get(each)! + pot / sharing.length);
       return weight;
     }
-    const took = all - basis.get(child)!;
-    const given = tried(child, basis.get(child)! + took);
-    need.set(
-      child,
-      given !== undefined && given >= basis.get(child)! + took - 1e-6 ? took : Infinity,
-    );
+    const all = needAt(child, pot);
+    need.set(child, all !== Infinity ? all : needAt(child, pot / sharing.length));
   }
   const byNeed = [...sharing].sort((a, b) => need.get(a)! - need.get(b)!);
   byNeed.forEach((child, i) => {
