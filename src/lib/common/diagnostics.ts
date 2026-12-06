@@ -12,6 +12,8 @@ export type DiagnosticCode =
   | "page-break-ignored"
   /** A `ColumnBreak` outside a Region of a Flow - drawn as nothing. */
   | "column-break-ignored"
+  /** A `ColumnSpan` that is not a direct child of a `SplitView` - drawn as its content. */
+  | "column-span-ignored"
   /** `breakBefore` / `breakAfter` on a child of a Row or a table row, which never breaks. */
   | "break-ignored"
   /** A `keepTogether` group contains a forced break; the break wins and the group is split. */

@@ -45,6 +45,7 @@ export const COMPONENTS = [
   "Flow",
   "Region",
   "ColumnBreak",
+  "ColumnSpan",
   "SplitView",
   // Navigation, transforms and page numbers.
   "Link",
@@ -92,6 +93,7 @@ export const SERVER_FACTORIES = [
   "Flow",
   "Region",
   "ColumnBreak",
+  "ColumnSpan",
   "SplitView",
   "Link",
   "Anchor",

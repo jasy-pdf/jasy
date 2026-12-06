@@ -118,6 +118,7 @@ describe("every engine option is a declared prop, and nothing else is", () => {
       "TableCell",
     ].concat([
       "ColumnBreak",
+      "ColumnSpan",
       "Link",
       "Anchor",
       "Bookmark",

@@ -466,6 +466,12 @@ export const ColumnBreak = defineComponent({
   inheritAttrs: false,
   setup: fwd("column-break"),
 });
+// Across all columns of the `<SplitView>` it is a direct child of (CSS `column-span: all`).
+export const ColumnSpan = defineComponent({
+  name: "JasyColumnSpan",
+  inheritAttrs: false,
+  setup: fwd("column-span"),
+});
 // Newspaper columns: a `<Flow>` with a ready #page of `columns` equally wide Regions side by side.
 export const SplitView = defineComponent({
   name: "JasySplitView",

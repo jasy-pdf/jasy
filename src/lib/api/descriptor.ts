@@ -37,6 +37,7 @@ import {
 import { Table, Cell } from "./table.ts";
 import {
   ColumnBreak,
+  ColumnSpan,
   Flow,
   FlowWithoutRegionError,
   Region,
@@ -199,6 +200,7 @@ const REGISTRY: Record<string, ElementFactory> = {
     ),
   region: (props) => Region(props),
   "column-break": () => ColumnBreak(),
+  "column-span": (_props, children) => ColumnSpan(wrappedChild(children)),
   "split-view": (props, children) => SplitView(props, elementChildren(children)),
   positioned: (props, children) => Positioned(props, elementChildren(children)[0]),
   "default-text-style": (props, children) => DefaultTextStyle(props, elementChildren(children)),

@@ -177,6 +177,7 @@ export const TableRow = host<TableRowProps>("table-row", "TableRow");
 export const TableCell = host<WithChildren>("table-cell", "TableCell");
 export const Region = host<RegionProps>("region", "Region");
 export const ColumnBreak = host<object>("column-break", "ColumnBreak");
+export const ColumnSpan = host<WithChildren>("column-span", "ColumnSpan");
 export const SplitView = host<SplitViewProps>("split-view", "SplitView");
 export const Positioned = host<PositionedProps>("positioned", "Positioned");
 export const DefaultTextStyle = host<DefaultTextStyleProps>(

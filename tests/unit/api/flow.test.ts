@@ -18,6 +18,7 @@ import { Text } from "../../../src/lib/api/text.ts";
 import { Table } from "../../../src/lib/api/table.ts";
 import {
   ColumnBreak,
+  ColumnSpan,
   Flow,
   FlowRegionsEmptyError,
   FlowUnboundedError,
@@ -30,6 +31,7 @@ import {
 } from "../../../src/lib/api/flow.ts";
 import type { Diagnostic } from "../../../src/lib/common/diagnostics.ts";
 import type { PDFElement } from "../../../src/lib/elements/pdf-element.ts";
+import { FlowElement } from "../../../src/lib/elements/layout/flow-element.ts";
 import { drawnPages } from "../support/drawn.ts";
 
 // A 300pt page with a 20pt margin: a 260 x 260 body. Two columns of 120 with a 20 gap: x 20 and 160.
@@ -647,5 +649,75 @@ describe("Flow - named errors", () => {
     await expect(render([Row([Flow({ template: twoColumns }, lines(0, 3))])])).rejects.toThrow(
       FlowUnboundedError,
     );
+  });
+});
+
+describe("ColumnSpan", () => {
+  const across = (text: string) => ColumnSpan(Text(text, mono));
+
+  it("ends the columns before it balanced, runs across them, and new columns start below", async () => {
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [SplitView({ colGap: 20 }, [...lines(0, 6), across("ACROSS"), ...lines(6, 12)])],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect([find(page!, "L2").x, find(page!, "L3").x]).toEqual([LEFT, RIGHT]);
+    expect(find(page!, "L3").y).toBe(find(page!, "L0").y);
+    expect(find(page!, "ACROSS").x).toBe(LEFT);
+    expect(find(page!, "ACROSS").y - find(page!, "L2").y).toBeCloseTo(10.55, 1);
+    expect(find(page!, "L6").y - find(page!, "ACROSS").y).toBeCloseTo(10.55, 1);
+    expect([find(page!, "L8").x, find(page!, "L9").x]).toEqual([LEFT, RIGHT]);
+    expect(find(page!, "L9").y).toBe(find(page!, "L6").y);
+  });
+
+  it("the columns below it run on across pages, and balance on their last", async () => {
+    const pages = await render([
+      SplitView({ colGap: 20 }, [...lines(0, 4), across("ACROSS"), ...lines(4, 70)]),
+    ]);
+    expect(pages.length).toBe(2);
+    const last = pages[1]!;
+    const left = last.filter((r) => r.x === LEFT);
+    const right = last.filter((r) => r.x === RIGHT);
+    expect(left[0]!.y).toBe(find(pages[0]!, "L0").y); // the first baseline of a page
+    expect(right[0]!.y).toBe(left[0]!.y);
+    expect(Math.abs(left.length - right.length)).toBeLessThanOrEqual(1);
+  });
+
+  it("is spaced from the columns by `rowGap`, as the content is", async () => {
+    const [page] = await render([
+      SplitView({ colGap: 20, rowGap: 5 }, [...lines(0, 2), across("ACROSS"), ...lines(2, 4)]),
+    ]);
+    expect(find(page!, "ACROSS").y - find(page!, "L0").y).toBeCloseTo(15.55, 1);
+    expect(find(page!, "L2").y - find(page!, "ACROSS").y).toBeCloseTo(15.55, 1);
+  });
+
+  it("first, last or two in a row, it leaves no empty columns between", async () => {
+    const [page] = await render([
+      SplitView({ colGap: 20 }, [across("A"), across("B"), ...lines(0, 4), across("C")]),
+    ]);
+    const [plain] = await render([Text("top", mono)]);
+    expect(find(page!, "A").y).toBe(find(plain!, "top").y);
+    expect(find(page!, "B").y - find(page!, "A").y).toBeCloseTo(10.55, 1);
+    expect(find(page!, "L0").y - find(page!, "B").y).toBeCloseTo(10.55, 1);
+    expect(find(page!, "C").y - find(page!, "L1").y).toBeCloseTo(10.55, 1);
+  });
+
+  it("changes nothing for a SplitView without one", () => {
+    expect(SplitView({}, lines(0, 3))).toBeInstanceOf(FlowElement);
+  });
+
+  it("outside a SplitView's columns it is its content, reported once", async () => {
+    const found: Diagnostic[] = [];
+    const pages = await render(
+      [
+        ColumnSpan(Column(lines(0, 40))),
+        SplitView({}, [Box([across("NESTED")]), ...lines(40, 42)]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(pages.flat().map((r) => r.text)).toContain("L39");
+    expect(pages.flat().map((r) => r.text)).toContain("NESTED");
+    expect(found.map((d) => d.code)).toEqual(["column-span-ignored", "column-span-ignored"]);
   });
 });
