@@ -17,12 +17,14 @@ import {
   toUnicodeCMap,
   type0Font,
 } from "./font-objects.ts";
-import { shapeRun, type ShapedGlyph } from "../text/shape.ts";
+import { ligateEmoji, shapeRun, type ShapedGlyph } from "../text/shape.ts";
 
 /** What Latin text is shaped with unless a run says otherwise: the ligatures a font's designer
  *  drew for it. On by default like kerning - CSS, browsers and every other renderer do the same,
  *  and nobody should have to know the word to get text that is set properly. */
 const LATIN_FEATURES = ["liga"] as const;
+/** What a color emoji font ligates its sequences with: Twemoji uses `ccmp`, others `liga`. */
+const EMOJI_FEATURES = ["ccmp", "liga"] as const;
 /** Stable, so `features(false)` does not allocate per call. */
 const NO_FEATURES: readonly string[] = [];
 
@@ -44,6 +46,7 @@ import type { SecurityHandler } from "../crypto/security-handler.ts";
 import type { Gradient, GradientStop } from "../ir/display-list.ts";
 import { premultipliedSamples, stopAlphas, stopPositions } from "./gradient-shading.ts";
 import { isEmojiCodePoint } from "../text/emoji-codepoints.ts";
+import { emojiSequenceAt } from "../text/emoji-clusters.ts";
 import type { FontVerticals } from "../text/line-metrics.ts";
 import type { FontDecoration } from "../text/text-decoration.ts";
 import { StructTree } from "./struct-tree.ts";
@@ -65,6 +68,11 @@ const IMAGE_COLOR_SPACE = {
   rgb: { name: "DeviceRGB", channels: 3 },
   cmyk: { name: "DeviceCMYK", channels: 4 },
 } as const;
+
+/** How an emoji sequence of several code points is drawn: one color glyph of a font, or an image. */
+export type EmojiDrawing =
+  | { font: TTFParser; glyph: number }
+  | { image: { url: string; format: string } };
 
 interface FontIndexes {
   fontIndex: number;
@@ -203,6 +211,7 @@ export class PDFObjectManager implements FontMetrics {
   private shadings = new Map<string, number>(); // gradient resource name -> object number
   private emojiFontName?: string; // doc-level color-emoji fallback font (Document({ emoji }))
   private emojiImage?: { url: string; format: string }; // ... or a CDN/image emoji source instead
+  private emojiLigatures = new WeakMap<TTFParser, Map<string, number | null>>();
   private pdfConfig!: PDFConfig;
   public pageFormat = pageFormats[PageSize.A4];
 
@@ -1055,6 +1064,54 @@ endstream`;
     return this.emojiImage !== undefined && isEmojiCodePoint(codePoint);
   }
 
+  /**
+   * How the document draws `text` when it is ONE emoji sequence of several code points: the single
+   * color glyph a color font ligates it to (the run's own font first, then the emoji font), the image
+   * source, or undefined - then it is drawn code point by code point, as a browser does when the font
+   * lacks the sequence. The one answer measuring, shaping and drawing all take.
+   */
+  emojiSequence(text: string, fontFamily: string, fontStyle: FontStyle): EmojiDrawing | undefined {
+    // Asked per measured string: the grammar gives up on the first code point of plain text.
+    if (text === "" || emojiSequenceAt(text, 0) !== text.length) return undefined;
+    const own = this.getColorFont(fontFamily, fontStyle);
+    const ownGlyph = own && this.ligatedEmoji(own, text);
+    if (own && ownGlyph !== undefined) return { font: own, glyph: ownGlyph };
+    if (this.emojiFontName && this.emojiFontName !== fontFamily) {
+      const emoji = this.getColorFont(this.emojiFontName, fontStyle);
+      const glyph = emoji && this.ligatedEmoji(emoji, text);
+      if (emoji && glyph !== undefined) return { font: emoji, glyph };
+    }
+    return this.emojiImage ? { image: this.emojiImage } : undefined;
+  }
+
+  drawsAsOneEmoji(text: string, fontFamily: string, fontStyle: FontStyle): boolean {
+    return this.emojiSequence(text, fontFamily, fontStyle) !== undefined;
+  }
+
+  /** The advance of an emoji sequence drawn as one: its glyph's width, or one em for an image. */
+  emojiSequenceWidth(drawing: EmojiDrawing, fontSize: number): number {
+    return "image" in drawing
+      ? fontSize
+      : drawing.font.unitsToPoints(drawing.font.getAdvanceWidth(drawing.glyph), fontSize);
+  }
+
+  /** The color glyph `ttf` ligates the sequence to (its `ccmp`, as every shaper applies), if one. */
+  private ligatedEmoji(ttf: TTFParser, text: string): number | undefined {
+    let byText = this.emojiLigatures.get(ttf);
+    if (!byText) this.emojiLigatures.set(ttf, (byText = new Map()));
+    const known = byText.get(text);
+    if (known !== undefined) return known ?? undefined;
+    const shaped = ligateEmoji(
+      [...text].map((c) => c.codePointAt(0)!),
+      ttf,
+      EMOJI_FEATURES,
+    );
+    const glyph =
+      shaped?.length === 1 && ttf.getColorGlyph(shaped[0].glyph) ? shaped[0].glyph : null;
+    byText.set(text, glyph);
+    return glyph ?? undefined;
+  }
+
   private colorRenders(ttf: TTFParser, codePoint: number): boolean {
     return ttf.getColorGlyph(ttf.getGlyphIndex(codePoint)) !== null;
   }
@@ -1079,6 +1136,7 @@ endstream`;
     fontStyle?: FontStyle,
     ligatures = true,
   ): number | undefined {
+    if (fontFamily && this.emojiSequence(text, fontFamily, fontStyle ?? FontStyle.Normal)) return 1;
     return this.shapeText(text, fontFamily, fontStyle, features(ligatures))?.length;
   }
 
@@ -1102,6 +1160,8 @@ endstream`;
     if (!byText) byFeature.set(featureKey(features), (byText = new Map()));
     const cached = byText.get(text);
     if (cached !== undefined) return cached ?? undefined;
+    // An emoji sequence drawn as one emoji is not the text font's to shape: it is drawn from the emoji
+    // source, and a ZWJ or a VS16 would otherwise send it through the font's own substitutions.
     const shaped =
       shapeRun(
         [...text].map((c) => c.codePointAt(0)!),
@@ -1321,7 +1381,8 @@ endstream`;
     letterSpacing = 0,
   ): Array<[number, number]> {
     const ttf = this.getCustomFont(fontFamily, fontStyle);
-    if (!ttf) return [];
+    // An emoji sequence is drawn from the emoji source, not this font: it has no ink here to skip.
+    if (!ttf || this.emojiSequence(text, fontFamily, fontStyle)) return [];
     const scale = fontSize / ttf.unitsPerEm;
     const spans: Array<[number, number]> = [];
     let pen = 0;
@@ -1347,6 +1408,8 @@ endstream`;
     fontStyle: FontStyle,
     ligatures = true,
   ): number {
+    const emoji = this.emojiSequence(text, fontFamily, fontStyle);
+    if (emoji) return this.emojiSequenceWidth(emoji, fontSize);
     // Shaping first: a joined run is narrower than the same letters apart, so measuring the unshaped
     // form while drawing the shaped one would break every line. Both sides ask `shapeText`.
     const shaped = this.shapeText(text, fontFamily, fontStyle, features(ligatures));

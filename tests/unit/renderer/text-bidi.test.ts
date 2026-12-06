@@ -28,6 +28,8 @@ const om = () =>
     getColorFont: () => undefined,
     getEmojiSource: () => undefined,
     getEmojiFont: () => undefined,
+    emojiSequence: () => undefined,
+    drawsAsOneEmoji: () => false,
     getEmojiImageSource: () => undefined,
     // Not a real PDFObjectManager - the renderer only reaches for the members above.
   }) as unknown as PDFObjectManager;

@@ -60,6 +60,9 @@ export function coverText(
   // field's appearance has only its own font.
   emoji = true,
 ): CoverageResult {
+  // An emoji sequence drawn as one emoji is a span of its own (layout split it out): its ZWJ, VS16 and
+  // tags are part of the picture, not characters the text font is missing.
+  if (emoji && metrics.drawsAsOneEmoji?.(text, fontFamily, fontStyle)) return { text, dropped: [] };
   let out: string | null = null; // built only once something has to change
   const dropped: number[] = [];
   let index = 0;

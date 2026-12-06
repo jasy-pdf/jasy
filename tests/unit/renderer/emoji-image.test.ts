@@ -14,12 +14,20 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("emoji image source (CDN)", () => {
   it("builds a Twemoji-style URL from the code point (lowercase hex)", () => {
-    expect(emojiImageUrl(0x1f600, { url: "https://cdn/emoji/", format: "png" })).toBe(
+    expect(emojiImageUrl("😀", { url: "https://cdn/emoji/", format: "png" })).toBe(
       "https://cdn/emoji/1f600.png",
     );
-    expect(emojiImageUrl(0x2764, { url: "https://cdn/", format: "svg" })).toBe(
-      "https://cdn/2764.svg",
-    );
+    expect(emojiImageUrl("❤", { url: "https://cdn/", format: "svg" })).toBe("https://cdn/2764.svg");
+  });
+
+  it("names a sequence by all its code points, VS16 only where Twemoji keeps it", () => {
+    const at = (s: string) => emojiImageUrl(s, { url: "", format: "png" });
+    expect(at("🇩🇪")).toBe("1f1e9-1f1ea.png");
+    expect(at("👍🏽")).toBe("1f44d-1f3fd.png");
+    expect(at("❤️")).toBe("2764.png");
+    expect(at("1️⃣")).toBe("31-20e3.png");
+    expect(at("🏳️‍🌈")).toBe("1f3f3-fe0f-200d-1f308.png");
+    expect(at("👨‍👩‍👧")).toBe("1f468-200d-1f469-200d-1f467.png");
   });
 
   it("measures an emoji code point as one em; text is measured normally", () => {

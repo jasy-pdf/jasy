@@ -531,8 +531,10 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
   stable `code`, element by factory name, first text, page); without a handler, what warned before still
   goes to `console.warn`. Unknown props stay ignored - they do nothing. `keepTogether` vetoes a
   split, defers whole, and DEGRADES if taller than a page.
-- **Color emoji: pure-TS vectors, no CDN by default**; an IMAGE fallback source is opt-in. Single code
-  points only (~95%); flags/ZWJ/skin tones deferred.
+- **Color emoji: pure-TS vectors, no CDN by default**; an IMAGE fallback source is opt-in. A sequence
+  (flag, skin tone, ZWJ, keycap, tag flag; `text/emoji-clusters.ts`) is a span of its own from layout on
+  and ONE glyph wherever it is measured or drawn - the one the color font ligates it to
+  (`PDFObjectManager.emojiSequence`). A sequence the font does not ligate stays code point by code point.
 - **SVG and Canvas: the edge of the subset is a NAMED error, never a silent skip.** Supporting
   something new turns an error into a picture, which cannot break a document that worked. Canvas has
   no hidden state (no `lineWidth(2)` a later `stroke()` picks up) and one coordinate system.

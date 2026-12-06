@@ -21,6 +21,8 @@ const om = () =>
     getColorFont: () => undefined,
     getEmojiSource: () => undefined,
     getEmojiFont: () => undefined,
+    emojiSequence: () => undefined,
+    drawsAsOneEmoji: () => false,
     getEmojiImageSource: () => undefined,
   }) as unknown as PDFObjectManager;
 

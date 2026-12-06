@@ -851,6 +851,21 @@ function ellipsizeLine(
   for (let i = 0; i < segs.length - 1; i++) prefix += widthOf(segs[i]);
   const last = segs[segs.length - 1];
   const run = runStyleOf(last, defaults);
+  // An emoji sequence is a span of its own and one picture: the dots go after it in a span of their
+  // own when they fit, else they take its place - never into it, where they would break it apart.
+  if (metrics.drawsAsOneEmoji?.(last.content, run.font.fontFamily, run.font.fontStyle)) {
+    const dots: TextSegment = { ...last, content: ELLIPSIS };
+    if (prefix + widthOf(last) + widthOf(dots) <= maxWidth) segs.push(dots);
+    else {
+      last.content = ELLIPSIS;
+      // As a dropped word takes its space along.
+      const before = segs[segs.length - 2];
+      if (before) before.content = before.content.trimEnd();
+      if (before?.content === "") segs.splice(segs.length - 2, 1);
+    }
+    line.width = segs.reduce((n, seg) => n + widthOf(seg), 0);
+    return;
+  }
   last.content = ellipsize(
     last.content,
     run.font.fontFamily,

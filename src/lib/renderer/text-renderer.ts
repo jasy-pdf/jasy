@@ -149,6 +149,16 @@ export class TextRenderer {
         : undefined;
     const imageSource = om.getEmojiImageSource();
     if (!own && !fallback && !imageSource) return [run];
+    // An emoji sequence drawn as one emoji is a run of its own (layout split it out): one glyph.
+    const sequence = om.emojiSequence(run.text, run.fontFamily, run.fontStyle);
+    if (sequence) {
+      if ("image" in sequence) {
+        const node = await emojiImageNode(run.text, sequence.image, run.x, run.y, run.fontSize);
+        return node ? [node] : [];
+      }
+      const layers = sequence.font.getColorGlyph(sequence.glyph)!;
+      return TextRenderer._colorGlyphNodes(sequence.font, layers, run.x, run);
+    }
     // A SHAPED run cannot be split here: the sub-runs are cut by code point, while `glyphs` is a
     // drawn-order list in which a ligature is one glyph for several code points - so no sub-run could
     // be given the right slice, and inheriting the whole list would draw every glyph again per piece.
@@ -196,39 +206,13 @@ export class TextRenderer {
 
       if (source && layers) {
         flushPending();
-        const scale = run.fontSize / source.unitsPerEm;
-        for (const layer of layers) {
-          const commands = TextRenderer._glyphToPath(
-            source.getGlyphPath(layer.glyphId),
-            cursorX,
-            run.y,
-            scale,
-            layer.transform,
-          );
-          if (commands.length === 0) continue; // an empty layer outline draws nothing
-          const paint = layer.paint;
-          let fill;
-          if (paint.type === "solid") {
-            const c = paint.color;
-            fill = c ? new Color(c.r, c.g, c.b, c.a / 255) : run.color; // null -> foreground
-          } else {
-            fill = TextRenderer._toGradient(
-              paint,
-              cursorX,
-              run.y,
-              scale,
-              run.color,
-              layer.transform,
-            );
-          }
-          nodes.push({ type: "path", commands, fill });
-        }
+        nodes.push(...TextRenderer._colorGlyphNodes(source, layers, cursorX, run));
       } else if (imageSource && isEmojiCodePoint(cp)) {
         // Image emoji source: fetch + embed a 1em square. The emoji breaks the text run either way;
         // a failed fetch (offline/404) leaves a blank em gap (advance already applied) rather than
         // drawing a broken glyph.
         flushPending();
-        const node = await emojiImageNode(cp, imageSource, cursorX, run.y, run.fontSize);
+        const node = await emojiImageNode(ch, imageSource, cursorX, run.y, run.fontSize);
         if (node) nodes.push(node);
       } else {
         if (!pending) pendingX = cursorX;
@@ -238,6 +222,37 @@ export class TextRenderer {
       cursorX += advance;
     }
     flushPending();
+    return nodes;
+  }
+
+  /** One color glyph as filled paths, one per layer, its pen at `x` on the run's baseline. */
+  private static _colorGlyphNodes(
+    source: TTFParser,
+    layers: ColorGlyphLayer[],
+    x: number,
+    run: TextRun,
+  ): IRNode[] {
+    const nodes: IRNode[] = [];
+    const scale = run.fontSize / source.unitsPerEm;
+    for (const layer of layers) {
+      const commands = TextRenderer._glyphToPath(
+        source.getGlyphPath(layer.glyphId),
+        x,
+        run.y,
+        scale,
+        layer.transform,
+      );
+      if (commands.length === 0) continue; // an empty layer outline draws nothing
+      const paint = layer.paint;
+      let fill;
+      if (paint.type === "solid") {
+        const c = paint.color;
+        fill = c ? new Color(c.r, c.g, c.b, c.a / 255) : run.color; // null -> foreground
+      } else {
+        fill = TextRenderer._toGradient(paint, x, run.y, scale, run.color, layer.transform);
+      }
+      nodes.push({ type: "path", commands, fill });
+    }
     return nodes;
   }
 
@@ -553,6 +568,8 @@ export class TextRenderer {
       style: FontStyle,
       runLigatures: boolean,
     ): { text: string; glyphs?: number[] } => {
+      // An emoji sequence is one picture, never reversed: its code points are its name.
+      if (objectManager.drawsAsOneEmoji(part.logical, family, style)) return { text: part.logical };
       // The run's OWN setting, not the default: measuring asked with it (`runAdvance` -> RunFont), and
       // drawing has to ask the same question or the line is measured one width and drawn another.
       const shaped = objectManager.shapeText(

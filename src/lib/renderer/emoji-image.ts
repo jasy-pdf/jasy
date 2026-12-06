@@ -32,22 +32,27 @@ async function fetchBytes(url: string): Promise<Uint8Array | null> {
   return pending;
 }
 
-// Twemoji-style URL: base + lowercase hex code point + "." + format (e.g. ".../1f600.png"). Single
-// code points only - multi-code-point sequences (flags, ZWJ) are out of scope for now.
-export function emojiImageUrl(codePoint: number, source: { url: string; format: string }): string {
-  return `${source.url}${codePoint.toString(16)}.${source.format}`;
+/**
+ * Twemoji-style URL: base + the lowercase hex code points joined by "-" + "." + format (".../1f600.png",
+ * ".../1f1e9-1f1ea.png"). A VS16 is left out of the name unless the sequence holds a ZWJ - Twemoji's own
+ * rule, so "❤️" is "2764" and "🏳️‍🌈" is "1f3f3-fe0f-200d-1f308".
+ */
+export function emojiImageUrl(emoji: string, source: { url: string; format: string }): string {
+  const codePoints = [...emoji].map((c) => c.codePointAt(0)!);
+  const named = codePoints.includes(0x200d) ? codePoints : codePoints.filter((cp) => cp !== 0xfe0f);
+  return `${source.url}${named.map((cp) => cp.toString(16)).join("-")}.${source.format}`;
 }
 
 // Builds an `Image` IR node for an emoji drawn as a 1em square seated on the baseline (mostly above
 // it, a little below - like a text glyph), or null when the fetch/decode fails.
 export async function emojiImageNode(
-  codePoint: number,
+  emoji: string,
   source: { url: string; format: string },
   x: number,
   baselineY: number,
   em: number,
 ): Promise<Image | null> {
-  const bytes = await fetchBytes(emojiImageUrl(codePoint, source));
+  const bytes = await fetchBytes(emojiImageUrl(emoji, source));
   if (!bytes) return null;
 
   const img = new CustomBytesImage(bytes);

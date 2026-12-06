@@ -1,3 +1,4 @@
+import { emojiSequenceAt } from "./emoji-clusters.ts";
 import type { FontStyle } from "../common/font-style.ts";
 import type { FontMetrics } from "../utils/font-metrics.ts";
 
@@ -46,14 +47,25 @@ export function splitByFont(
   let current = "";
   let currentFamily = fontFamily;
 
-  for (const ch of text) {
-    const family = familyFor(ch.codePointAt(0)!);
+  // An emoji sequence goes to one family whole: the first that draws it as one emoji, else the one its
+  // first code point picks. Not that one first - the digit of a keycap is in every text font.
+  const familyForSequence = (sequence: string, codePoint: number): string =>
+    [fontFamily, ...fallback].find((family) =>
+      metrics.drawsAsOneEmoji?.(sequence, family, fontStyle),
+    ) ?? familyFor(codePoint);
+
+  for (let i = 0; i < text.length; ) {
+    const cp = text.codePointAt(i)!;
+    const sequence = emojiSequenceAt(text, i);
+    const len = sequence || (cp > 0xffff ? 2 : 1);
+    const family = sequence ? familyForSequence(text.slice(i, i + len), cp) : familyFor(cp);
     if (current !== "" && family !== currentFamily) {
       runs.push({ text: current, fontFamily: currentFamily });
       current = "";
     }
     currentFamily = family;
-    current += ch;
+    current += text.slice(i, i + len);
+    i += len;
   }
   if (current !== "") runs.push({ text: current, fontFamily: currentFamily });
 

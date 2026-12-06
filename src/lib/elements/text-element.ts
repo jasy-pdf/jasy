@@ -10,6 +10,7 @@ import type { FontMetrics } from "../utils/font-metrics.ts";
 import { BoxConstraints, Offset, Size } from "../layout/box-constraints.ts";
 import type { Direction } from "../text/bidi.ts";
 import { splitByFont } from "../text/font-fallback.ts";
+import { splitAtEmojiSequences } from "../text/emoji-clusters.ts";
 import { runAdvance } from "../text/advance.ts";
 import { Fragmentable, FragmentResult } from "../layout/fragmentation.ts";
 import {
@@ -327,7 +328,7 @@ export class TextElement extends SizedPDFElement implements Fragmentable {
       };
       return value;
     };
-    if (!anyStack) return remember(this.covered(cased, metrics));
+    if (!anyStack) return remember(this.covered(this.emojiSpans(cased, metrics), metrics));
     // Font fallback splits a span into more spans - one per family. Nothing new downstream.
     const out: TextSegment[] = [];
     for (const seg of cased) {
@@ -342,7 +343,24 @@ export class TextElement extends SizedPDFElement implements Fragmentable {
       else
         for (const run of runs) out.push({ ...seg, content: run.text, fontFamily: run.fontFamily });
     }
-    return remember(this.covered(out, metrics));
+    return remember(this.covered(this.emojiSpans(out, metrics), metrics));
+  }
+
+  /** Every emoji sequence the document draws as one emoji becomes a span of its own (`emoji-clusters`). */
+  private emojiSpans(content: TextSegment[], metrics: FontMetrics): TextSegment[] {
+    const drawsAsOne = metrics.drawsAsOneEmoji?.bind(metrics);
+    if (!drawsAsOne) return content;
+    let out: TextSegment[] | undefined;
+    content.forEach((seg, i) => {
+      const family = seg.fontFamily ?? this.fontFamily;
+      const style = seg.fontStyle ?? this.fontStyle;
+      const pieces = splitAtEmojiSequences(seg.content, (s) => drawsAsOne(s, family, style));
+      if (!pieces && !out) return;
+      out ??= content.slice(0, i);
+      if (!pieces) out.push(seg);
+      else for (const piece of pieces) out.push({ ...seg, content: piece });
+    });
+    return out ?? content;
   }
 
   /**
