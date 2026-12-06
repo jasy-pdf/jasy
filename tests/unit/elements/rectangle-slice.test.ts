@@ -10,6 +10,7 @@ import {
 } from "../../../src/lib/api/index.ts";
 import type { BoxOptions } from "../../../src/lib/api/layout.ts";
 import { Flow, Region } from "../../../src/lib/api/flow.ts";
+import { FlowElement } from "../../../src/lib/elements/layout/flow-element.ts";
 import type { ClipPush, IRNode, Line, Rect } from "../../../src/lib/ir/display-list.ts";
 import { Color } from "../../../src/lib/common/color.ts";
 import { drawnNodes } from "../support/drawn.ts";
@@ -176,6 +177,17 @@ describe('decorationBreak: "slice"', () => {
       [1, 1],
       [1, 1],
     ]);
+  });
+
+  it("nested around a Flow that fits, each box lays the Flow out once", async () => {
+    const calls = vi.spyOn(FlowElement.prototype, "fragment");
+    let body: PDFElement = Flow({ template: () => Region() }, [block(20)]);
+    for (let i = 0; i < 8; i++) {
+      body = Box({ border: "blue", borderWidth: 1, padding: 1, decorationBreak: "slice" }, [body]);
+    }
+    await draw(Column([body, block(260)]));
+    expect(calls.mock.calls.length).toBeLessThan(20);
+    calls.mockRestore();
   });
 
   it("changes nothing for a box that does not split", async () => {

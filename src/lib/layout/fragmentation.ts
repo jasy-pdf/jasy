@@ -98,17 +98,17 @@ export function reportClipped(about: PDFElement, detail: string, ctx: LayoutCont
 
 /**
  * The split of a `"slice"` box: open at the bottom, so its piece holds what fits down to the cut - unless
- * then nothing is left over, and the box ends here in its own bottom edge (`split(false)`). Content that
- * fits with the edge (`fitsClosed`) ends here: one try. Otherwise the open try comes first and, when the
- * box splits, is the only one. Either way nested boxes do not multiply the work.
+ * then nothing is left over, and the box ends here in its own bottom edge (`split(false)`). The open try
+ * comes first and, when the box splits, is the only one. When it held everything and that also fits
+ * with the edge (`fitsClosed`), it is already the closed split: one try, so nested boxes never multiply
+ * the work.
  */
 export function splitSliced<T extends { remainder: unknown }>(
   split: (bottomOpen: boolean) => T,
-  fitsClosed: () => boolean,
+  fitsClosed: (open: T) => boolean,
 ): T {
-  if (fitsClosed()) return split(false);
   const open = split(true);
-  return hasRest(open) ? open : split(false);
+  return hasRest(open) || fitsClosed(open) ? open : split(false);
 }
 
 const hasRest = (r: { remainder: unknown }) =>

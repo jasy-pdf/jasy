@@ -221,10 +221,8 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
           sum + child.measure(BoxConstraints.loose(innerWidth, Infinity), childCtx).height,
         0,
       );
-    // A Flow measures 0 here (it fills whatever it is given), so it never fits by measure.
-    const fitsClosed = () =>
-      !this.needsRegion() &&
-      contentHeight(this.children) <= maxHeight - this.insetTop - this.insetBottom;
+    const fitsClosed = (open: { fitted: PDFElement[] }) =>
+      contentHeight(open.fitted) <= maxHeight - this.insetTop - this.insetBottom;
     const slice = this.decorationBreak === "slice";
     const { fitted, remainder, forceBreak } =
       slice && this.insetBottom > 0 ? splitSliced(pack, fitsClosed) : pack(false);
