@@ -53,7 +53,10 @@ export function writerSink(
     add: (content) => writer.add(content),
     stream: (dict, data) => {
       const num = writer.add("<< >>");
-      pending.push(newStream(doc, `${dict} `, data).then((stream) => writer.update(num, stream)));
+      const written = newStream(doc, `${dict} `, data).then((stream) => writer.update(num, stream));
+      // `flush` reports a failure; until then it must not surface as an unhandled rejection.
+      written.catch(() => {});
+      pending.push(written);
       return num;
     },
     flush: async () => {
