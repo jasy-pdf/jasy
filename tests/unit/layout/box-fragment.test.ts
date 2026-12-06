@@ -47,6 +47,19 @@ const innerText = (el: unknown, width = 50): string => {
   ).join(" ");
 };
 
+describe("PaddingElement.fragment (slice insets)", () => {
+  it("drops the inset at the cut: the piece above ends without its bottom, the one below starts without its top", () => {
+    const padding = new PaddingElement({
+      margin: [5, 0, 5, 0],
+      child: tallText(),
+      decorationBreak: "slice",
+    });
+    const { fitted, remainder } = padding.fragment(30, 50, ctx);
+    expect(laidOutHeight(fitted, 50)).toBe(5 + 20); // two lines, no bottom inset
+    expect(laidOutHeight(remainder, 50)).toBe(10 + 5); // one line, no top inset
+  });
+});
+
 describe("PaddingElement.fragment (clone insets)", () => {
   it("splits the child and re-wraps each half in its own padding", () => {
     const padding = new PaddingElement({

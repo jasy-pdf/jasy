@@ -151,6 +151,7 @@ const boxProps = {
   radius: radiusProp,
   relative: { type: Boolean, default: undefined },
   overflow: String as PropType<BoxOptions["overflow"]>,
+  decorationBreak: String as PropType<BoxOptions["decorationBreak"]>,
   ...breakProps,
 };
 const imageProps = {
