@@ -1,4 +1,4 @@
-import { emojiSequenceAt } from "./emoji-clusters.ts";
+import { emojiSequenceAt, rejectedSequenceStep } from "./emoji-clusters.ts";
 import type { FontStyle } from "../common/font-style.ts";
 import type { FontMetrics } from "../utils/font-metrics.ts";
 
@@ -55,16 +55,28 @@ export function splitByFont(
       metrics.drawsAsOneEmoji?.(sequence, family, fontStyle),
     );
 
+  let plainFrom = 0; // the first element of a rejected sequence goes code point by code point
+  let plainUntil = 0;
+  let runStart = 0;
   for (let i = 0; i < text.length; ) {
+    // A run that began INSIDE such an element ends with it, so the next run starts on an element
+    // boundary: a run of 🇩 + 🇪 out of 🇹🇩🇪🇬 is read as that flag downstream. A run that began on a
+    // boundary pairs right anyway, and stays one run.
+    if (i === plainUntil && current !== "" && runStart > plainFrom) {
+      runs.push({ text: current, fontFamily: currentFamily });
+      current = "";
+    }
     const cp = text.codePointAt(i)!;
-    const sequence = emojiSequenceAt(text, i);
+    const sequence = i >= plainUntil ? emojiSequenceAt(text, i) : 0;
     const whole = sequence ? familyForSequence(text.slice(i, i + sequence)) : undefined;
+    if (sequence && !whole) [plainFrom, plainUntil] = [i, i + rejectedSequenceStep(text, i)];
     const len = whole ? sequence : cp > 0xffff ? 2 : 1;
     const family = whole ?? familyFor(cp);
     if (current !== "" && family !== currentFamily) {
       runs.push({ text: current, fontFamily: currentFamily });
       current = "";
     }
+    if (current === "") runStart = i;
     currentFamily = family;
     current += text.slice(i, i + len);
     i += len;

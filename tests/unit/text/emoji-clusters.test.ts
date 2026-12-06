@@ -17,6 +17,7 @@ describe("an emoji sequence comes back whole", () => {
     ["a VS16 form", "❤️"],
     ["a keycap", "1️⃣"],
     ["a keycap without VS16", "#⃣"],
+    ["a keycap base in its VS16 form", "1\ufe0f"],
     ["a tag flag", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"],
     ["eye in speech bubble", "👁️‍🗨️"],
   ])("%s", (_, s) => whole(s));
@@ -30,6 +31,11 @@ describe("nothing else is a sequence", () => {
   });
 
   it("a digit without a keycap", () => none("1"));
+
+  it("a ZWJ chain ends after eight elements, so no scan runs through a whole paragraph", () => {
+    const chain = Array(20).fill("👨").join("\u200d");
+    expect(emojiSequenceAt(chain, 0)).toBe(8 * 2 + 7);
+  });
 
   it("a lone regional indicator, and the odd one after a pair", () => {
     none("🇩");

@@ -45,7 +45,7 @@ import { encodePdfText, isPlainPdfText } from "../text/pdf-text-string.ts";
 import type { SecurityHandler } from "../crypto/security-handler.ts";
 import type { Gradient, GradientStop } from "../ir/display-list.ts";
 import { premultipliedSamples, stopAlphas, stopPositions } from "./gradient-shading.ts";
-import { isEmojiCodePoint } from "../text/emoji-codepoints.ts";
+import { isEmojiByDefault, isEmojiCodePoint } from "../text/emoji-codepoints.ts";
 import { emojiSequenceAt } from "../text/emoji-clusters.ts";
 import type { FontVerticals } from "../text/line-metrics.ts";
 import type { FontDecoration } from "../text/text-decoration.ts";
@@ -1040,7 +1040,7 @@ endstream`;
    */
   hasGlyph(
     codePoint: number,
-    fontFamily: string,
+    fontFamily: string | undefined,
     fontStyle: FontStyle = FontStyle.Normal,
   ): boolean {
     const ttf = this.getCustomFont(fontFamily, fontStyle);
@@ -1049,19 +1049,35 @@ endstream`;
   }
 
   /**
-   * Whether the document draws this code point through the color-emoji path instead of the text
-   * font - a fallback emoji FONT, or an image source (`Document({ emoji })`). Such a code point is
-   * missing from the text font ON PURPOSE, so glyph coverage must leave it alone. Mirrors exactly
-   * what `getCharWidth` measures it as, or a dropped emoji would have been measured and not drawn.
+   * Where the document draws this code point of a run in `fontFamily` from when it is an emoji: a color
+   * glyph of the run's own font, else of the document's emoji font, else the image source - or
+   * undefined, and it is plain text. The one answer measuring, glyph coverage and drawing take.
    */
-  rendersAsEmoji(codePoint: number, fontFamily: string, fontStyle: FontStyle): boolean {
+  emojiSource(
+    codePoint: number,
+    fontFamily: string | undefined,
+    fontStyle: FontStyle = FontStyle.Normal,
+  ): TTFParser | "image" | undefined {
     const ttf = this.getCustomFont(fontFamily, fontStyle);
-    if (ttf && this.colorRenders(ttf, codePoint)) return true;
+    if (ttf && this.colorRenders(ttf, codePoint)) return ttf;
+    // Text by default stays in the run's font when it has the glyph, as a browser draws it: Noto has
+    // color digits, and "Invoice 1234" is not an emoji.
+    if (!isEmojiByDefault(codePoint) && this.hasGlyph(codePoint, fontFamily, fontStyle))
+      return undefined;
     if (this.emojiFontName && this.emojiFontName !== fontFamily) {
       const emoji = this.getColorFont(this.emojiFontName, fontStyle);
-      if (emoji && this.colorRenders(emoji, codePoint)) return true;
+      if (emoji && this.colorRenders(emoji, codePoint)) return emoji;
     }
-    return this.emojiImage !== undefined && isEmojiCodePoint(codePoint);
+    return this.emojiImage !== undefined && isEmojiCodePoint(codePoint) ? "image" : undefined;
+  }
+
+  /**
+   * Whether the document draws this code point through the color-emoji path instead of the text
+   * font. Such a code point is missing from the text font ON PURPOSE, so glyph coverage must leave it
+   * alone.
+   */
+  rendersAsEmoji(codePoint: number, fontFamily: string, fontStyle: FontStyle): boolean {
+    return this.emojiSource(codePoint, fontFamily, fontStyle) !== undefined;
   }
 
   /**
@@ -1107,7 +1123,7 @@ endstream`;
       EMOJI_FEATURES,
     );
     const glyph =
-      shaped?.length === 1 && ttf.getColorGlyph(shaped[0].glyph) ? shaped[0].glyph : null;
+      shaped.length === 1 && ttf.getColorGlyph(shaped[0].glyph) ? shaped[0].glyph : null;
     byText.set(text, glyph);
     return glyph ?? undefined;
   }
@@ -1480,23 +1496,13 @@ endstream`;
     const name = fullFontName ?? fontName;
     const ttf = this.getCustomFont(name, fontStyle);
 
-    // Color-emoji fallback: a code point the current font can't color-render is measured with the
-    // emoji font's advance (matching the renderer, which draws it from that font). Guarded on
-    // emojiFontName so a normal document's measuring stays byte-identical.
-    if (this.emojiFontName && this.emojiFontName !== name) {
+    // An emoji is measured as it is drawn: a color glyph at its font's advance, an image as one em.
+    // Gated on an emoji source so a normal document's measuring stays byte-identical.
+    if (this.emojiFontName || this.emojiImage) {
       const cp = char.codePointAt(0);
-      if (cp !== undefined && !(ttf && this.colorRenders(ttf, cp))) {
-        const emoji = this.getColorFont(this.emojiFontName, fontStyle);
-        if (emoji && this.colorRenders(emoji, cp)) return emoji.getCharWidth(char, fontSize);
-      }
-    }
-
-    // Image emoji source: an emoji code point is drawn as a 1em-square image, so it advances one em.
-    if (this.emojiImage) {
-      const cp = char.codePointAt(0);
-      if (cp !== undefined && isEmojiCodePoint(cp) && !(ttf && this.colorRenders(ttf, cp))) {
-        return fontSize;
-      }
+      const source = cp === undefined ? undefined : this.emojiSource(cp, name, fontStyle);
+      if (source === "image") return fontSize;
+      if (source) return source.getCharWidth(char, fontSize);
     }
 
     if (ttf) return ttf.getCharWidth(char, fontSize);

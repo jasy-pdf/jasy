@@ -502,6 +502,7 @@ export function buildEmojiSequenceTtf(
     [0x31, 0x31, 9],
     [0x200d, 0x200d, 8],
     [0x20e3, 0x20e3, 11],
+    [0x2764, 0x2764, 1], // ❤ is the color glyph itself, ❤️ a VS16 no lookup consumes
     ...(vs16 ? [[0xfe0f, 0xfe0f, 10] as [number, number, number]] : []),
     [0x1f1e9, 0x1f1ea, 4],
     [0x1f468, 0x1f469, 6],
