@@ -648,13 +648,32 @@ function shareLeftover(line: FlexLine, remaining: number): number {
       child.needsBoundedMain(axis.mainHorizontal),
   );
   const weight = line.totalFlex + sharing.length;
-  if (remaining > 0) {
-    for (const child of sharing) {
-      const grown = axis.mainOf(line.sizes.get(child)!) + remaining / weight;
-      line.sharedCap.set(child, grown);
-      remeasure(line, child, grown);
-    }
+  if (!(remaining > 0) || sharing.length === 0) return weight;
+  const used = (child: PDFElement) => axis.mainOf(line.sizes.get(child)!);
+  const grow = (child: PDFElement, cap: number) => {
+    line.sharedCap.set(child, cap);
+    remeasure(line, child, cap);
+  };
+  let pot = (remaining * sharing.length) / weight;
+  if (sharing.length === 1) {
+    grow(sharing[0]!, used(sharing[0]!) + pot);
+    return weight;
   }
+  // One that needs less than an even share (a Flow whose content ends early) takes what it needs and
+  // leaves the rest to the others, as CSS freezes a flex item held at its limit. What each needs is asked
+  // with all of the room, so none is measured into less than it could have.
+  const basis = new Map(sharing.map((child) => [child, used(child)]));
+  const need = new Map<PDFElement, number>();
+  for (const child of sharing) {
+    grow(child, basis.get(child)! + pot);
+    need.set(child, used(child) - basis.get(child)!);
+  }
+  const byNeed = [...sharing].sort((a, b) => need.get(a)! - need.get(b)!);
+  byNeed.forEach((child, i) => {
+    const share = Math.min(need.get(child)!, pot / (byNeed.length - i));
+    pot -= share;
+    grow(child, basis.get(child)! + share);
+  });
   return weight;
 }
 

@@ -69,6 +69,24 @@ describe("Flow", () => {
     expect(find(pages[1]!, "L48").x).toBe(LEFT);
   });
 
+  it("two Flows in a box with a height: one that ends early leaves the rest to the other", async () => {
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow({ template: twoColumns, balance: true }, lines(0, 2, "A")),
+            Flow({ template: twoColumns, balance: true }, lines(0, 30, "B")),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toContain("B29");
+    expect(find(page!, "B0").y - find(page!, "A0").y).toBeCloseTo(10.55, 1);
+  });
+
   it("between other content, it continues on the next page and what follows comes after it", async () => {
     const pages = await render([
       Text("before", mono),
@@ -701,6 +719,30 @@ describe("ColumnSpan", () => {
     expect(find(page!, "B").y - find(page!, "A").y).toBeCloseTo(10.55, 1);
     expect(find(page!, "L0").y - find(page!, "B").y).toBeCloseTo(10.55, 1);
     expect(find(page!, "C").y - find(page!, "L1").y).toBeCloseTo(10.55, 1);
+  });
+
+  it("ends the columns before it balanced even with `balance: false`, which is about the last page", async () => {
+    const [page] = await render([
+      SplitView({ colGap: 20, balance: false }, [...lines(0, 4), across("ACROSS"), ...lines(4, 8)]),
+    ]);
+    expect([find(page!, "L1").x, find(page!, "L2").x]).toEqual([LEFT, RIGHT]);
+    expect(lines(4, 8).map((_, i) => find(page!, `L${4 + i}`).x)).toEqual([LEFT, LEFT, LEFT, LEFT]);
+  });
+
+  it("in a box with a height, each part of the columns takes the height it needs", async () => {
+    // Equal halves would give the long part below the span 95pt for its 127.
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          SplitView({ colGap: 20 }, [...lines(0, 2), across("X"), ...lines(2, 26)]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toEqual(expect.arrayContaining(["L25", "L13", "X"]));
+    expect(find(page!, "L2").y - find(page!, "X").y).toBeCloseTo(10.55, 1);
   });
 
   it("changes nothing for a SplitView without one", () => {
