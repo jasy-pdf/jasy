@@ -9,6 +9,7 @@ import {
   renderToBytes,
 } from "../../../src/lib/api/index.ts";
 import type { BoxOptions } from "../../../src/lib/api/layout.ts";
+import { Flow, Region } from "../../../src/lib/api/flow.ts";
 import type { ClipPush, IRNode, Line, Rect } from "../../../src/lib/ir/display-list.ts";
 import { Color } from "../../../src/lib/common/color.ts";
 import { drawnNodes } from "../support/drawn.ts";
@@ -163,6 +164,18 @@ describe('decorationBreak: "slice"', () => {
     expect(pages).toHaveLength(2);
     expect(calls.mock.calls.length).toBeLessThan(20);
     calls.mockRestore();
+  });
+
+  it("a Flow inside, which has no height of its own, still gets the room down to the cut", async () => {
+    const flow = () => Flow({ template: () => Region() }, [block(257), block(20)]);
+    const border = await draw(
+      Box({ border: "blue", borderWidth: 10, decorationBreak: "slice" }, [flow()]),
+    );
+    const padding = await draw(Box({ padding: 10, decorationBreak: "slice" }, [flow()]));
+    expect([border, padding].map((pages) => pages.map((p) => blocks(p).length))).toEqual([
+      [1, 1],
+      [1, 1],
+    ]);
   });
 
   it("changes nothing for a box that does not split", async () => {
