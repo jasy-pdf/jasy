@@ -13,8 +13,10 @@ import {
   FragmentResult,
   insetContext,
   isFragmentable,
+  splitSliced,
 } from "../../layout/fragmentation.ts";
 import { resolveEdges, type EdgeSpecs } from "../../layout/insets.ts";
+import type { DecorationBreak } from "../rectangle-element.ts";
 
 // Padding sizes itself from its child + margin, so it takes no x/y of its own.
 interface PaddingElementParams extends WithChild {
@@ -23,6 +25,8 @@ interface PaddingElementParams extends WithChild {
   /** This is a `Box`'s own padding: a percentage resolves against what the Box was offered
    *  (`ctx.boxPaddingBase`), as CSS resolves it against the containing block. */
   ofBox?: boolean;
+  /** `"slice"`: a piece split across pages has no padding at the edge it was cut (default `"clone"`). */
+  decorationBreak?: DecorationBreak;
 }
 
 export class PaddingElement extends SizedPDFElement implements Fragmentable {
@@ -30,13 +34,15 @@ export class PaddingElement extends SizedPDFElement implements Fragmentable {
   private child: PDFElement;
   private margin: EdgeSpecs;
   readonly ofBox: boolean;
+  private decorationBreak: DecorationBreak;
 
-  constructor({ margin, child, ofBox = false }: PaddingElementParams) {
+  constructor({ margin, child, ofBox = false, decorationBreak = "clone" }: PaddingElementParams) {
     super({ x: 0, y: 0 });
 
     this.child = child;
     this.margin = margin;
     this.ofBox = ofBox;
+    this.decorationBreak = decorationBreak;
   }
 
   /** Some side is a percentage. */
@@ -54,10 +60,10 @@ export class PaddingElement extends SizedPDFElement implements Fragmentable {
   }
 
   /**
-   * Splits the padded box across pages (box-decoration-break: clone - every fragment
-   * keeps its full top/bottom inset). The child is fragmented into the space left after
-   * reserving the vertical insets; each half is re-wrapped in its own padding. If the
-   * child can't be split, the whole padding moves on as the remainder.
+   * Splits the padded box across pages. The child is fragmented into the space left after reserving
+   * the vertical insets; each half is re-wrapped in its own padding - the full insets (`"clone"`), or
+   * none at the cut (`"slice"`: the piece above ends without its bottom, the one below starts without
+   * its top). If the child can't be split, the whole padding moves on as the remainder.
    */
   fragment(maxHeight: number, width: number, ctx: LayoutContext): FragmentResult {
     if (!isFragmentable(this.child)) {
@@ -65,15 +71,29 @@ export class PaddingElement extends SizedPDFElement implements Fragmentable {
     }
 
     const inside = this.inside(width, ctx);
-    const split = this.child.fragment(
-      maxHeight - inside.top - inside.bottom,
-      inside.width,
-      inside.ctx,
-    );
+    const child = this.child;
+    const split = (bottomOpen: boolean) =>
+      child.fragment(
+        maxHeight - inside.top - (bottomOpen ? 0 : inside.bottom),
+        inside.width,
+        inside.ctx,
+      );
+    const slice = this.decorationBreak === "slice";
+    const fitsClosed = (open: FragmentResult) =>
+      (open.fitted?.measure(BoxConstraints.loose(inside.width, Infinity), inside.ctx).height ??
+        0) <=
+      maxHeight - inside.top - inside.bottom;
+    const parts = slice && inside.bottom > 0 ? splitSliced(split, fitsClosed) : split(false);
+    const cut = slice && parts.remainder !== null;
+    const [top, right, bottom, left] = this.margin;
     return {
-      fitted: split.fitted ? this.cloneWithChild(split.fitted) : null,
-      remainder: split.remainder ? this.cloneWithChild(split.remainder) : null,
-      forceBreak: split.forceBreak,
+      fitted: parts.fitted
+        ? this.cloneWithChild(parts.fitted, cut ? [top, right, 0, left] : this.margin)
+        : null,
+      remainder: parts.remainder
+        ? this.cloneWithChild(parts.remainder, slice ? [0, right, bottom, left] : this.margin)
+        : null,
+      forceBreak: parts.forceBreak,
     };
   }
 
@@ -124,8 +144,13 @@ export class PaddingElement extends SizedPDFElement implements Fragmentable {
     return this.child.breaksAfter(inside.width, inside.ctx);
   }
 
-  private cloneWithChild(child: PDFElement): PaddingElement {
-    return new PaddingElement({ margin: this.margin, child, ofBox: this.ofBox }).asPieceOf(this);
+  private cloneWithChild(child: PDFElement, margin: EdgeSpecs): PaddingElement {
+    return new PaddingElement({
+      margin,
+      child,
+      ofBox: this.ofBox,
+      decorationBreak: this.decorationBreak,
+    }).asPieceOf(this);
   }
 
   /**

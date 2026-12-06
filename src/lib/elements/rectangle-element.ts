@@ -22,6 +22,7 @@ import {
   insetContext,
   packChildren,
   packedUnchanged,
+  splitSliced,
 } from "../layout/fragmentation.ts";
 import {
   LayoutContext,
@@ -44,6 +45,19 @@ export interface SideBorders {
 
 /** Where a border is painted: centered on the box edge, or inside the box (as CSS paints it). */
 export type BorderAlign = "center" | "inside";
+
+/**
+ * How a box split across pages is decorated (CSS `box-decoration-break`): every piece a whole box with
+ * its own border, padding and corners (`"clone"`), or one box cut apart, open where it was cut
+ * (`"slice"`).
+ */
+export type DecorationBreak = "clone" | "slice";
+
+/** The edges of a piece of a sliced box that were cut open: no border, no padding, no rounded corner. */
+export interface OpenEdges {
+  top: boolean;
+  bottom: boolean;
+}
 
 interface RectangleElementParams extends SizedElement, WithChildren {
   color?: Color;
@@ -82,7 +96,11 @@ interface RectangleElementParams extends SizedElement, WithChildren {
   breakBefore?: boolean;
   /** Start everything after this box on a fresh page (CSS `break-after: page`). */
   breakAfter?: boolean;
+  /** How a piece of the box on each page is decorated, when it splits (default `"clone"`). */
+  decorationBreak?: DecorationBreak;
 }
+
+const CLOSED: OpenEdges = { top: false, bottom: false };
 
 export class RectangleElement extends SizedPDFElement implements Fragmentable {
   static override readonly displayName: string = "Box";
@@ -97,6 +115,9 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
   private overflow: "hidden" | "visible";
   private breakBefore: boolean;
   private breakAfter: boolean;
+  private decorationBreak: DecorationBreak;
+  /** Set on the pieces of a sliced box only. */
+  private open: OpenEdges = CLOSED;
 
   private sizeMemory!: { x: number; y: number } & SizingParams;
 
@@ -114,6 +135,7 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
     overflow,
     breakBefore,
     breakAfter,
+    decorationBreak,
     ...sizing
   }: RectangleElementParams) {
     super({ x: 0, y: 0, width, height });
@@ -130,7 +152,16 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
     this.overflow = overflow ?? "visible";
     this.breakBefore = breakBefore ?? false;
     this.breakAfter = breakAfter ?? false;
+    this.decorationBreak = decorationBreak ?? "clone";
     this.sizeMemory = { ...sizing, x: 0, y: 0, width, height };
+  }
+
+  /** The border above and below the content: none on an edge a slice cut open. */
+  private get insetTop(): number {
+    return this.open.top ? 0 : this.borderWidth;
+  }
+  private get insetBottom(): number {
+    return this.open.bottom ? 0 : this.borderWidth;
   }
 
   // A break before the FIRST child is a break before this stack (CSS propagates it): the whole stack
@@ -152,14 +183,6 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
   }
 
   /**
-   * Splits the bordered box across pages (box-decoration-break: clone - every fragment
-   * gets its own full border). The children stack is packed into the space left after
-   * reserving the border on top and bottom; each fragment then shrink-wraps its own
-   * content (explicit height = content + 2*border) so the border hugs the text instead of
-   * filling the page. An explicit box height is intentionally overridden here - a split
-   * box is sized by what it actually holds on each page.
-   */
-  /**
    * Where its children are packed in a region `width` wide: inside the border of the box's own width
    * (fixed, %, min/max resolved against the region - the same sizing path as `measure`).
    */
@@ -167,23 +190,42 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
     const boxWidth = this.measure(BoxConstraints.loose(width, Infinity), ctx).width;
     return {
       width: Math.max(0, boxWidth - 2 * this.borderWidth),
-      ctx: insetContext(this.paddingContext(ctx, width), 2 * this.borderWidth),
+      ctx: insetContext(this.paddingContext(ctx, width), this.insetTop + this.insetBottom),
     };
   }
 
+  /**
+   * Splits the bordered box across pages. The children stack is packed into the space left after
+   * reserving the border on top and bottom. `"clone"`: every fragment gets its own full border and
+   * shrink-wraps its own content (content + 2*border), so the border hugs the text instead of filling
+   * the page. `"slice"`: a fragment is open where it was cut - no border there, and down to the cut.
+   * An explicit box height is intentionally overridden here - a split box is sized by what it actually
+   * holds on each page.
+   */
   fragment(maxHeight: number, width: number, ctx: LayoutContext): FragmentResult {
     const inside = this.inside(width, ctx);
     const innerWidth = inside.width;
     // Border-box: the content is inset by the border on top and bottom, so a fragment
-    // holding `c` of content is `c + 2*border` tall. (Derived, not a fudge factor.)
-    const innerMaxHeight = maxHeight - 2 * this.borderWidth;
-
-    const { fitted, remainder, forceBreak } = packChildren(
-      this.children,
-      innerMaxHeight,
-      innerWidth,
-      inside.ctx,
-    );
+    // holding `c` of content is `c + top + bottom` tall. (Derived, not a fudge factor.)
+    const pack = (bottomOpen: boolean) =>
+      packChildren(
+        this.children,
+        maxHeight - this.insetTop - (bottomOpen ? 0 : this.insetBottom),
+        innerWidth,
+        inside.ctx,
+      );
+    const childCtx = this.paddingContext(ctx, width);
+    const contentHeight = (kids: PDFElement[]): number =>
+      kids.reduce(
+        (sum, child) =>
+          sum + child.measure(BoxConstraints.loose(innerWidth, Infinity), childCtx).height,
+        0,
+      );
+    const fitsClosed = (open: { fitted: PDFElement[] }) =>
+      contentHeight(open.fitted) <= maxHeight - this.insetTop - this.insetBottom;
+    const slice = this.decorationBreak === "slice";
+    const { fitted, remainder, forceBreak } =
+      slice && this.insetBottom > 0 ? splitSliced(pack, fitsClosed) : pack(false);
     // Fits with no forced cut: return the whole box unchanged. A trailing forced break is the
     // exception - fall through so the box is rebuilt from the packed children (without the consumed
     // break marker), rather than handing back the original that still holds it.
@@ -197,16 +239,15 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
     // Nothing fit below the content above: move on whole, not as an empty bordered box.
     if (fitted.length === 0 && !forceBreak) return { fitted: null, remainder: this };
 
-    const childCtx = this.paddingContext(ctx, width);
-    const contentHeight = (kids: PDFElement[]): number =>
-      kids.reduce(
-        (sum, child) =>
-          sum + child.measure(BoxConstraints.loose(innerWidth, Infinity), childCtx).height,
-        0,
-      );
-
+    const cut = slice && remainder.length > 0;
+    const fittedOpen = { top: this.open.top, bottom: cut || this.open.bottom };
+    const fittedInsets =
+      (fittedOpen.top ? 0 : this.borderWidth) + (fittedOpen.bottom ? 0 : this.borderWidth);
+    // A cut piece reaches down to the cut, as in a browser: the box goes on from the page's end, not
+    // from below its last line.
+    const fittedHeight = cut ? maxHeight : contentHeight(fitted) + fittedInsets;
     return {
-      fitted: this.cloneWithChildren(fitted, contentHeight(fitted) + 2 * this.borderWidth),
+      fitted: this.cloneWithChildren(fitted, fittedHeight, fittedOpen),
       // A trailing forced break leaves nothing to carry over: no remainder box, no extra page.
       // Only the CONTINUATION carries `breakAfter` (a box that splits still breaks after its LAST
       // fragment, not its first); `breakBefore` is dropped, already honored before the split.
@@ -215,7 +256,12 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
       remainder:
         remainder.length === 0
           ? null
-          : this.cloneWithChildren(remainder, undefined, this.breakAfter),
+          : this.cloneWithChildren(
+              remainder,
+              undefined,
+              { top: slice || this.open.top, bottom: this.open.bottom },
+              this.breakAfter,
+            ),
       forceBreak,
     };
   }
@@ -228,9 +274,10 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
   private cloneWithChildren(
     children: PDFElement[],
     height: number | undefined,
+    open: OpenEdges,
     breakAfter = false,
   ): RectangleElement {
-    return new RectangleElement({
+    const piece = new RectangleElement({
       x: 0,
       y: 0,
       ...widthRules(this.sizeMemory),
@@ -247,7 +294,10 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
       relative: this.relative,
       overflow: this.overflow,
       breakAfter,
-    }).asPieceOf(this);
+      decorationBreak: this.decorationBreak,
+    });
+    if (open.top || open.bottom) piece.open = open;
+    return piece.asPieceOf(this);
   }
 
   override relativeSizeFactor(horizontal: boolean): number | undefined {
@@ -299,8 +349,8 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
 
   /** A Box stacks its children vertically inside its border, which is on both sides of the axis. */
   override minIntrinsicMain(horizontal: boolean, ctx: LayoutContext): number {
-    const content =
-      stackMinIntrinsic(this.children, 0, !horizontal, horizontal, ctx) + 2 * this.borderWidth;
+    const border = horizontal ? 2 * this.borderWidth : this.insetTop + this.insetBottom;
+    const content = stackMinIntrinsic(this.children, 0, !horizontal, horizontal, ctx) + border;
     return withDeclaredExtent(
       content,
       horizontal ? this.sizeMemory.width : this.sizeMemory.height,
@@ -383,13 +433,13 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
       : Math.max(0, (width ?? 0) - 2 * this.borderWidth);
     const innerHeight = shrinkWrapHeight
       ? Infinity
-      : Math.max(0, (height ?? 0) - 2 * this.borderWidth);
+      : Math.max(0, (height ?? 0) - this.insetTop - this.insetBottom);
     let contentWidth = 0;
     let contentHeight = 0;
     // Children are placed relative to this box's top-left, inside the border.
-    let yCursor = this.borderWidth;
+    let yCursor = this.insetTop;
     for (const child of this.children) {
-      const consumed = yCursor - this.borderWidth;
+      const consumed = yCursor - this.insetTop;
       // Same rule the flex helper applies: a child gets a finite main extent when it cannot lay itself
       // out without one - a stack holding an `Expanded`/`Spacer`, or a child sized as a percentage of us.
       const needsBound =
@@ -417,7 +467,7 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
     // No explicit height and no bounded region: the border hugs its content.
     if (ratioSizesHeight) height = bounds.constrainHeight((width ?? 0) / ratio);
     else if (shrinkWrapHeight)
-      height = bounds.constrainHeight(contentHeight + 2 * this.borderWidth);
+      height = bounds.constrainHeight(contentHeight + this.insetTop + this.insetBottom);
 
     if (offset) {
       this.x = x;
@@ -433,9 +483,10 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
       const b = this.borderWidth;
       const inside = {
         width: Math.max(0, (width ?? 0) - 2 * b),
-        height: Math.max(0, (height ?? 0) - 2 * b),
+        height: Math.max(0, (height ?? 0) - this.insetTop - this.insetBottom),
       };
-      for (const p of positionedIn(this.children)) p.placeIn(inside, childCtx, { x: b, y: b });
+      for (const p of positionedIn(this.children))
+        p.placeIn(inside, childCtx, { x: b, y: this.insetTop });
     }
 
     // Border-box model: width/height ARE the outer box (the rect we draw); the content
@@ -477,6 +528,7 @@ export class RectangleElement extends SizedPDFElement implements Fragmentable {
       sideBorders: this.sideBorders,
       overflow: this.overflow,
       relative: this.relative,
+      open: this.open,
     };
   }
 }

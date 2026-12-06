@@ -1,6 +1,10 @@
 import { ContainerElement } from "../elements/container-element.ts";
 import { RowElement } from "../elements/row-element.ts";
-import { RectangleElement, type BorderAlign } from "../elements/rectangle-element.ts";
+import {
+  RectangleElement,
+  type BorderAlign,
+  type DecorationBreak,
+} from "../elements/rectangle-element.ts";
 import { SizedBoxElement } from "../elements/layout/sized-box-element.ts";
 import { DeferredElement } from "../elements/layout/deferred-element.ts";
 import { ExpandedElement } from "../elements/layout/expanded-element.ts";
@@ -194,6 +198,10 @@ export interface BoxOptions extends BoundsInput {
   /** Try to keep this box on one page (CSS `break-inside: avoid`). Moves whole to a fresh page if it
    *  would fit there; splits anyway if it is taller than a whole page. */
   keepTogether?: boolean;
+  /** How the box looks where it splits across pages (CSS `box-decoration-break`): `"clone"` (default)
+   *  gives every piece its own border, padding and corners; `"slice"` cuts one box apart, open at the
+   *  cut. */
+  decorationBreak?: DecorationBreak;
 }
 
 /**
@@ -214,6 +222,7 @@ export function Box(a: BoxOptions | PDFElement[], b?: PDFElement[]): PDFElement 
             child:
               children.length === 1 && !flexibleOf(children[0]!) ? children[0]! : Column(children),
             ofBox: true,
+            decorationBreak: opts.decorationBreak,
           }),
         ]
       : // A Spacer/Expanded - also one inside a transparent wrapper such as a Link - needs a flex parent,
@@ -266,6 +275,7 @@ export function Box(a: BoxOptions | PDFElement[], b?: PDFElement[]): PDFElement 
       overflow: opts.overflow,
       breakBefore: opts.breakBefore,
       breakAfter: opts.breakAfter,
+      decorationBreak: opts.decorationBreak,
     }),
   );
 }

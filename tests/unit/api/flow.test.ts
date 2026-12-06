@@ -18,6 +18,7 @@ import { Text } from "../../../src/lib/api/text.ts";
 import { Table } from "../../../src/lib/api/table.ts";
 import {
   ColumnBreak,
+  ColumnSpan,
   Flow,
   FlowRegionsEmptyError,
   FlowUnboundedError,
@@ -30,6 +31,7 @@ import {
 } from "../../../src/lib/api/flow.ts";
 import type { Diagnostic } from "../../../src/lib/common/diagnostics.ts";
 import type { PDFElement } from "../../../src/lib/elements/pdf-element.ts";
+import { FlowElement } from "../../../src/lib/elements/layout/flow-element.ts";
 import { drawnPages } from "../support/drawn.ts";
 
 // A 300pt page with a 20pt margin: a 260 x 260 body. Two columns of 120 with a 20 gap: x 20 and 160.
@@ -65,6 +67,176 @@ describe("Flow", () => {
     expect(find(pages[0]!, "L24").x).toBe(RIGHT);
     expect(find(pages[0]!, "L24").y).toBe(find(pages[0]!, "L0").y);
     expect(find(pages[1]!, "L48").x).toBe(LEFT);
+  });
+
+  it("two Flows in a box with a height: one that ends early leaves the rest to the other", async () => {
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow({ template: twoColumns, balance: true }, lines(0, 2, "A")),
+            Flow({ template: twoColumns, balance: true }, lines(0, 30, "B")),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toContain("B29");
+    expect(find(page!, "B0").y - find(page!, "A0").y).toBeCloseTo(10.55, 1);
+  });
+
+  it("two Flows in a box with a height: one with a `%` Region keeps the room the `%` is of", async () => {
+    // It draws half of what it is given; given only that half, its Region would hold a quarter.
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow({ template: () => Region({ height: "50%" }) }, [
+              Box({ height: 50, bg: "red" }, []),
+            ]),
+            Flow({ template: () => Region() }, lines(0, 1)),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toEqual(["L0"]);
+  });
+
+  it("two Flows in a box with a height: a Flow inside a `%` Region is only asked, never thrown at", async () => {
+    const inner = Flow(
+      { template: () => Column([Canvas({ width: 50, height: 30 }, () => {}), Expanded(Region())]) },
+      [Box({ height: 20, bg: "red" }, [])],
+    );
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow({ template: () => Region({ height: "50%" }) }, [inner]),
+            Flow({ template: () => Region() }, lines(0, 1)),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toEqual(["L0"]);
+  });
+
+  it("two Flows in a box with a height: what only a trial size would report is not reported", async () => {
+    // Given the full 200pt, the square takes 200 and leaves its Region too narrow for a word; finally
+    // it is about 105, and every word fits.
+    const words = Array.from({ length: 18 }, () => "abcdefghijkl").join(" ");
+    const found: Diagnostic[] = [];
+    await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow(
+              {
+                template: () =>
+                  Row([Canvas({ height: "100%", aspectRatio: 1 }, () => {}), Expanded(Region())]),
+              },
+              [Text(words, mono)],
+            ),
+            Flow({ template: () => Region() }, lines(0, 9)),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it("two Flows in a box with a height: a trial size no Region fits leaves the line shared as before", async () => {
+    // Given the full 200pt, the square takes 200 and leaves the inner Flow's Region 0 wide.
+    const inner = Flow(
+      { template: () => Row([Canvas({ width: 80, height: 10 }, () => {}), Expanded(Region())]) },
+      [Box({ height: 20, bg: "red" }, [])],
+    );
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow(
+              {
+                template: () =>
+                  Row([Canvas({ height: "100%", aspectRatio: 1 }, () => {}), Expanded(Region())]),
+              },
+              [inner],
+            ),
+            Flow({ template: () => Region() }, lines(0, 1)),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toEqual(["L0"]);
+  });
+
+  it("two Flows in a box with a height: one that ends only at less room is given that, not all", async () => {
+    // Given all 200pt, the square leaves a 60pt Region where each block is 80 tall: it never ends.
+    // At an even 100 the Region is 160 wide, each block 20 tall, and all three fit.
+    const block = (text: string) =>
+      LayoutBuilder(({ width }) => Box({ height: width < 100 ? 80 : 20 }, [Text(text, mono)]));
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow(
+              {
+                template: () =>
+                  Row([Canvas({ height: "100%", aspectRatio: 1 }, () => {}), Expanded(Region())]),
+              },
+              [block("A0"), block("A1"), block("A2")],
+            ),
+            Flow({ template: () => Region() }, [Box({ height: 1 }, [])]),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toEqual(["A0", "A1", "A2"]);
+  });
+
+  it("three Flows in a box with a height: the room one held its content in is never cut", async () => {
+    // At an even 66.7 the Region is about 193 wide: three blocks of 20. Given all 200, it is 68 wide and
+    // needs 192; at the 170 left after the others, 90 wide, three blocks of 80 would not fit.
+    const block = (text: string) =>
+      LayoutBuilder(({ width }) =>
+        Box({ height: width < 70 ? 64 : width < 180 ? 80 : 20 }, [Text(text, mono)]),
+      );
+    const small = () => Flow({ template: () => Region() }, [Box({ height: 15 }, [])]);
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          Column([
+            Flow(
+              {
+                template: () =>
+                  Row([Canvas({ height: "100%", aspectRatio: 1 }, () => {}), Expanded(Region())]),
+              },
+              [block("A0"), block("A1"), block("A2")],
+            ),
+            small(),
+            small(),
+          ]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toEqual(["A0", "A1", "A2"]);
   });
 
   it("between other content, it continues on the next page and what follows comes after it", async () => {
@@ -647,5 +819,99 @@ describe("Flow - named errors", () => {
     await expect(render([Row([Flow({ template: twoColumns }, lines(0, 3))])])).rejects.toThrow(
       FlowUnboundedError,
     );
+  });
+});
+
+describe("ColumnSpan", () => {
+  const across = (text: string) => ColumnSpan(Text(text, mono));
+
+  it("ends the columns before it balanced, runs across them, and new columns start below", async () => {
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [SplitView({ colGap: 20 }, [...lines(0, 6), across("ACROSS"), ...lines(6, 12)])],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect([find(page!, "L2").x, find(page!, "L3").x]).toEqual([LEFT, RIGHT]);
+    expect(find(page!, "L3").y).toBe(find(page!, "L0").y);
+    expect(find(page!, "ACROSS").x).toBe(LEFT);
+    expect(find(page!, "ACROSS").y - find(page!, "L2").y).toBeCloseTo(10.55, 1);
+    expect(find(page!, "L6").y - find(page!, "ACROSS").y).toBeCloseTo(10.55, 1);
+    expect([find(page!, "L8").x, find(page!, "L9").x]).toEqual([LEFT, RIGHT]);
+    expect(find(page!, "L9").y).toBe(find(page!, "L6").y);
+  });
+
+  it("the columns below it run on across pages, and balance on their last", async () => {
+    const pages = await render([
+      SplitView({ colGap: 20 }, [...lines(0, 4), across("ACROSS"), ...lines(4, 70)]),
+    ]);
+    expect(pages.length).toBe(2);
+    const last = pages[1]!;
+    const left = last.filter((r) => r.x === LEFT);
+    const right = last.filter((r) => r.x === RIGHT);
+    expect(left[0]!.y).toBe(find(pages[0]!, "L0").y); // the first baseline of a page
+    expect(right[0]!.y).toBe(left[0]!.y);
+    expect(Math.abs(left.length - right.length)).toBeLessThanOrEqual(1);
+  });
+
+  it("is spaced from the columns by `rowGap`, as the content is", async () => {
+    const [page] = await render([
+      SplitView({ colGap: 20, rowGap: 5 }, [...lines(0, 2), across("ACROSS"), ...lines(2, 4)]),
+    ]);
+    expect(find(page!, "ACROSS").y - find(page!, "L0").y).toBeCloseTo(15.55, 1);
+    expect(find(page!, "L2").y - find(page!, "ACROSS").y).toBeCloseTo(15.55, 1);
+  });
+
+  it("first, last or two in a row, it leaves no empty columns between", async () => {
+    const [page] = await render([
+      SplitView({ colGap: 20 }, [across("A"), across("B"), ...lines(0, 4), across("C")]),
+    ]);
+    const [plain] = await render([Text("top", mono)]);
+    expect(find(page!, "A").y).toBe(find(plain!, "top").y);
+    expect(find(page!, "B").y - find(page!, "A").y).toBeCloseTo(10.55, 1);
+    expect(find(page!, "L0").y - find(page!, "B").y).toBeCloseTo(10.55, 1);
+    expect(find(page!, "C").y - find(page!, "L1").y).toBeCloseTo(10.55, 1);
+  });
+
+  it("ends the columns before it balanced even with `balance: false`, which is about the last page", async () => {
+    const [page] = await render([
+      SplitView({ colGap: 20, balance: false }, [...lines(0, 4), across("ACROSS"), ...lines(4, 8)]),
+    ]);
+    expect([find(page!, "L1").x, find(page!, "L2").x]).toEqual([LEFT, RIGHT]);
+    expect(lines(4, 8).map((_, i) => find(page!, `L${4 + i}`).x)).toEqual([LEFT, LEFT, LEFT, LEFT]);
+  });
+
+  it("in a box with a height, each part of the columns takes the height it needs", async () => {
+    // Equal halves would give the long part below the span 95pt for its 127.
+    const found: Diagnostic[] = [];
+    const [page] = await render(
+      [
+        Box({ height: 200 }, [
+          SplitView({ colGap: 20 }, [...lines(0, 2), across("X"), ...lines(2, 26)]),
+        ]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(found).toEqual([]);
+    expect(page!.map((r) => r.text)).toEqual(expect.arrayContaining(["L25", "L13", "X"]));
+    expect(find(page!, "L2").y - find(page!, "X").y).toBeCloseTo(10.55, 1);
+  });
+
+  it("changes nothing for a SplitView without one", () => {
+    expect(SplitView({}, lines(0, 3))).toBeInstanceOf(FlowElement);
+  });
+
+  it("outside a SplitView's columns it is its content, reported once", async () => {
+    const found: Diagnostic[] = [];
+    const pages = await render(
+      [
+        ColumnSpan(Column(lines(0, 40))),
+        SplitView({}, [Box([across("NESTED")]), ...lines(40, 42)]),
+      ],
+      (d) => found.push(d),
+    );
+    expect(pages.flat().map((r) => r.text)).toContain("L39");
+    expect(pages.flat().map((r) => r.text)).toContain("NESTED");
+    expect(found.map((d) => d.code)).toEqual(["column-span-ignored", "column-span-ignored"]);
   });
 });

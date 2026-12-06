@@ -151,6 +151,7 @@ const boxProps = {
   radius: radiusProp,
   relative: { type: Boolean, default: undefined },
   overflow: String as PropType<BoxOptions["overflow"]>,
+  decorationBreak: String as PropType<BoxOptions["decorationBreak"]>,
   ...breakProps,
 };
 const imageProps = {
@@ -464,6 +465,12 @@ export const ColumnBreak = defineComponent({
   name: "JasyColumnBreak",
   inheritAttrs: false,
   setup: fwd("column-break"),
+});
+// Across all columns of the `<SplitView>` it is a direct child of (CSS `column-span: all`).
+export const ColumnSpan = defineComponent({
+  name: "JasyColumnSpan",
+  inheritAttrs: false,
+  setup: fwd("column-span"),
 });
 // Newspaper columns: a `<Flow>` with a ready #page of `columns` equally wide Regions side by side.
 export const SplitView = defineComponent({

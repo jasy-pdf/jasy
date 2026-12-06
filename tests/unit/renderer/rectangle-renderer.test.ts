@@ -20,6 +20,7 @@ describe("RectangleRenderer", () => {
     const mockRectangleElement = {
       isStackingContext: () => false,
       getProps: vi.fn().mockReturnValue({
+        open: { top: false, bottom: false },
         x: 10,
         y: 20,
         width: 100,
@@ -44,6 +45,7 @@ describe("RectangleRenderer", () => {
     const mockRectangleElement = {
       isStackingContext: () => false,
       getProps: vi.fn().mockReturnValue({
+        open: { top: false, bottom: false },
         x: 10,
         y: 20,
         width: 100,
@@ -68,6 +70,7 @@ describe("RectangleRenderer", () => {
     const mockRectangleElement = {
       isStackingContext: () => false,
       getProps: vi.fn().mockReturnValue({
+        open: { top: false, bottom: false },
         x: 10,
         y: 20,
         width: 100,
@@ -91,6 +94,7 @@ describe("RectangleRenderer", () => {
   it("should render a rectangle and its children", async () => {
     const mockChildElement = {
       getProps: vi.fn().mockReturnValue({
+        open: { top: false, bottom: false },
         x: 10,
         y: 20,
         width: 50,
@@ -114,6 +118,7 @@ describe("RectangleRenderer", () => {
     const mockRectangleElement = {
       isStackingContext: () => false,
       getProps: vi.fn().mockReturnValue({
+        open: { top: false, bottom: false },
         x: 10,
         y: 20,
         width: 100,
@@ -156,6 +161,7 @@ describe("RectangleRenderer", () => {
     const box = {
       isStackingContext: () => true,
       getProps: vi.fn().mockReturnValue({
+        open: { top: false, bottom: false },
         x: 10,
         y: 20,
         width: 100,

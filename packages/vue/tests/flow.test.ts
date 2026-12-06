@@ -11,6 +11,7 @@ import {
   Flow,
   Region,
   ColumnBreak,
+  ColumnSpan,
   SplitView,
   renderToPdf,
   toDocumentDescriptor,
@@ -136,6 +137,28 @@ describe("<Flow> with a #page slot", () => {
           ),
         ),
         h(Text, { size: 8 }, () => "After."),
+      ]),
+    );
+    await same(vue, ts);
+  });
+
+  it("takes a ColumnSpan in a SplitView, as the TypeScript API does", async () => {
+    const ts = await pdf.renderToBytes(
+      tsDoc([
+        pdf.SplitView({ gap: 3 }, [
+          ...lines(8).map((s) => pdf.Text(s, { size: 7 })),
+          pdf.ColumnSpan(pdf.Text("Across", { size: 14 })),
+          ...lines(40, 9).map((s) => pdf.Text(s, { size: 7 })),
+        ]),
+      ]),
+    );
+    const vue = await renderToPdf(
+      vueDoc(() => [
+        h(SplitView, { gap: 3 }, () => [
+          ...lines(8).map((s) => h(Text, { size: 7 }, () => s)),
+          h(ColumnSpan, () => h(Text, { size: 14 }, () => "Across")),
+          ...lines(40, 9).map((s) => h(Text, { size: 7 }, () => s)),
+        ]),
       ]),
     );
     await same(vue, ts);

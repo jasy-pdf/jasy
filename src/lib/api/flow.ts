@@ -2,9 +2,10 @@ import { ContainerElement } from "../elements/container-element.ts";
 import { FlowElement, type FlowTemplate } from "../elements/layout/flow-element.ts";
 import { RegionElement } from "../elements/layout/region-element.ts";
 import { ColumnBreakElement } from "../elements/layout/column-break-element.ts";
+import { ColumnSpanElement } from "../elements/layout/column-span-element.ts";
 import { PDFElement } from "../elements/pdf-element.ts";
 import { BoundsInput, SizeInput, toBounds, toDimension } from "./dimension.ts";
-import { Expanded, Row } from "./layout.ts";
+import { Column, Expanded, Row } from "./layout.ts";
 
 export type { FlowPage, FlowTemplate } from "../elements/layout/flow-element.ts";
 export {
@@ -69,6 +70,14 @@ export function ColumnBreak(): ColumnBreakElement {
   return new ColumnBreakElement();
 }
 
+/**
+ * `child` across all columns of the SplitView it is a direct child of (CSS `column-span: all`): the
+ * columns before it end balanced, it takes the full width, and the columns go on below it.
+ */
+export function ColumnSpan(child: PDFElement): ColumnSpanElement {
+  return new ColumnSpanElement({ child });
+}
+
 /** A value as the author wrote it: `"2"` quoted, `NaN` as NaN. */
 const shown = (value: unknown) =>
   typeof value === "string" ? JSON.stringify(value) : String(value);
@@ -92,7 +101,7 @@ export interface SplitViewOptions {
  *
  * @experimental
  */
-export function SplitView(opts: SplitViewOptions, content: PDFElement[]): FlowElement {
+export function SplitView(opts: SplitViewOptions, content: PDFElement[]): PDFElement {
   const columns = opts.columns ?? 2;
   if (!Number.isInteger(columns) || columns < 1) {
     throw new Error(
@@ -108,16 +117,35 @@ export function SplitView(opts: SplitViewOptions, content: PDFElement[]): FlowEl
     }
   }
   const colGap = opts.colGap ?? opts.gap;
-  return Flow(
-    {
-      gap: opts.rowGap ?? opts.gap,
-      balance: opts.balance ?? true,
-      template: () =>
-        Row(
-          { gap: colGap },
-          Array.from({ length: columns }, () => Expanded(Region())),
-        ),
-    },
-    content,
-  );
+  const rowGap = opts.rowGap ?? opts.gap;
+  // Columns that end at a span are always balanced, as CSS does; `balance` is about the last page.
+  const columnsOf = (part: PDFElement[], balance = true) =>
+    Flow(
+      {
+        gap: rowGap,
+        balance,
+        template: () =>
+          Row(
+            { gap: colGap },
+            Array.from({ length: columns }, () => Expanded(Region())),
+          ),
+      },
+      part,
+    );
+  const last = opts.balance ?? true;
+  if (!content.some((el) => el instanceof ColumnSpanElement)) return columnsOf(content, last);
+  // Cut at every span: the columns before it end there, it runs across, and new columns start below.
+  const stack: PDFElement[] = [];
+  let part: PDFElement[] = [];
+  for (const el of content) {
+    if (!(el instanceof ColumnSpanElement)) {
+      part.push(el);
+      continue;
+    }
+    if (part.length > 0) stack.push(columnsOf(part));
+    stack.push(el.spanned);
+    part = [];
+  }
+  if (part.length > 0) stack.push(columnsOf(part, last));
+  return Column({ gap: rowGap }, stack);
 }

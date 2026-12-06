@@ -12,6 +12,7 @@ import {
   Checkbox,
   Column,
   ColumnBreak,
+  ColumnSpan,
   DefaultTextStyle,
   Divider,
   Document,
@@ -394,6 +395,31 @@ describe("React itself works inside a document", () => {
 describe("<Flow page={...}>", () => {
   const lines = (n: number) =>
     Array.from({ length: n }, (_, i) => `${i + 1}. A line of content that flows on.`);
+
+  it("takes a ColumnSpan in a SplitView, as the TypeScript API does", async () => {
+    await same(
+      tsDoc([
+        pdf.SplitView({ gap: 4 }, [
+          ...lines(8).map((l) => pdf.Text(l)),
+          pdf.ColumnSpan(pdf.Text("Across", { size: 16 })),
+          ...lines(40).map((l) => pdf.Text(l)),
+        ]),
+      ]),
+      jsxDoc(
+        <SplitView gap={4}>
+          {lines(8).map((l) => (
+            <Text key={l}>{l}</Text>
+          ))}
+          <ColumnSpan>
+            <Text size={16}>Across</Text>
+          </ColumnSpan>
+          {lines(40).map((l) => (
+            <Text key={`b${l}`}>{l}</Text>
+          ))}
+        </SplitView>,
+      ),
+    );
+  });
 
   it("draws what the same Flow in TypeScript draws, page for page", async () => {
     await same(

@@ -93,7 +93,7 @@ BoxConstraints, offset: Offset, ctx: LayoutContext): Size` — constraints (min/
   `ExpandedElement`s by `flex` and offsetting children per `main`/`cross` alignment.
 - **Pagination is real.** A `fragment(maxHeight, width, ctx) → { fitted, remainder }` protocol
   (`layout/fragmentation.ts`, shared `packChildren`) splits content across pages: text at line boxes,
-  padding/border cloned per fragment, flex containers re-packed. The page driver (`PDFDocumentRenderer`)
+  padding/border cloned per fragment (or cut open, `decorationBreak: "slice"`), flex containers re-packed. The page driver (`PDFDocumentRenderer`)
   loops the remainder into fresh physical pages; `header`/`footer` repeat on each.
 - **The Y-flip lives at the IR→backend seam, NOT in elements.** Elements lay out in a top-left
   origin and are coordinate-blind; `PdfBackend.flipY(nodes, pageHeight)` flips once per page. `grep
@@ -259,6 +259,7 @@ shared state.
 | `FlowElement`           | `elements/layout/flow-element.ts`          | `FlowRenderer`         | content poured through the Regions of a per-page template; `SplitView` is one             |
 | `RegionElement`         | `elements/layout/region-element.ts`        | `RegionRenderer`       | a place in a Flow's template the content flows into, in order                             |
 | `ColumnBreakElement`    | `elements/layout/column-break-element.ts`  | `ColumnBreakRenderer`  | continue in the next Region; zero-size, like `PageBreak`                                  |
+| `ColumnSpanElement`     | `elements/layout/column-span-element.ts`   | `ColumnSpanRenderer`   | across all columns of a `SplitView`, which takes it out; elsewhere its child, reported    |
 
 Every renderer's `render()` returns `Promise<IRNode[]>`. Adding an element =
 new element + renderer that returns IR + (if it draws something new) a primitive in `ir/display-list.ts`
@@ -560,22 +561,21 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
 
 ## Genuine remaining gaps
 
-1. **`slice` border mode** at a page break (a split box left open) and `column-span`.
-2. **OTF/CFF fonts** are not parsed (TTF, TrueType-flavoured OTF, WOFF1, WOFF2 are); a CFF font or a
+1. **OTF/CFF fonts** are not parsed (TTF, TrueType-flavoured OTF, WOFF1, WOFF2 are); a CFF font or a
    `.ttc` is refused by name in `TTFParser` (`FontFormatError`), on every path. Color-emoji
    deferrals: COLR v1 rotate/skew, variable paints, sweep gradients, CFF/sbix/CBDT bitmap fonts (so no
    Apple Color Emoji).
-3. **A form field inside a transform keeps an unturned widget.** Links and jump targets follow the `cm`
+2. **A form field inside a transform keeps an unturned widget.** Links and jump targets follow the `cm`
    (`sideChannels` in `page-renderer.ts`: the same matrices the content is drawn with, a link as
    `/QuadPoints`); a widget would need its appearance drawn turned. LOW.
-4. **XMP stays unencrypted** (`/EncryptMetadata false`, the industry norm), so the title is readable
+3. **XMP stays unencrypted** (`/EncryptMetadata false`, the industry norm), so the title is readable
    without the password in accessible mode.
-5. **The test tree is not type-checked** (ISSUE-6): `tsc` covers `src/**` only; tests that import
+4. **The test tree is not type-checked** (ISSUE-6): `tsc` covers `src/**` only; tests that import
    without the `.ts` extension resolve to `any`. New tests follow the convention above; the backlog
    does not.
-6. **GPOS mark positioning** and GSUB type 6 are not built; react-pdf does neither either (measured).
-7. `manual-test` has machine-specific paths.
-8. **`fillForm` uses a field's own font only when it is a whole embedded TrueType** (Type0,
+5. **GPOS mark positioning** and GSUB type 6 are not built; react-pdf does neither either (measured).
+6. `manual-test` has machine-specific paths.
+7. **`fillForm` uses a field's own font only when it is a whole embedded TrueType** (Type0,
    Identity-H, untagged) - what jasy writes. A subset, a Type1 or a simple TrueType falls back to
    Helvetica (or `font`). A face falls back across the embedded fonts of its stack and draws color
    emoji from a FONT (`forms/field-text.ts`), never from an image source; the viewer types in the `/DA` font only.

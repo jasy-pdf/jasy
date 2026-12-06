@@ -63,6 +63,8 @@ import { RegionElement } from "../elements/layout/region-element.ts";
 import { FlowPieceRenderer, FlowRenderer, RegionRenderer } from "./flow-renderer.ts";
 import { ColumnBreakElement } from "../elements/layout/column-break-element.ts";
 import { ColumnBreakRenderer } from "./column-break-renderer.ts";
+import { ColumnSpanElement } from "../elements/layout/column-span-element.ts";
+import { ColumnSpanRenderer } from "./column-span-renderer.ts";
 import { RotatedElement } from "../elements/layout/rotated-element.ts";
 import { RotatedBoxElement } from "../elements/layout/rotated-box-element.ts";
 import { RotatedRenderer } from "./rotated-renderer.ts";
@@ -110,6 +112,7 @@ export class PDFRenderer {
     RendererRegistry.register(FlowPieceElement, FlowPieceRenderer.render);
     RendererRegistry.register(RegionElement, RegionRenderer.render);
     RendererRegistry.register(ColumnBreakElement, ColumnBreakRenderer.render);
+    RendererRegistry.register(ColumnSpanElement, ColumnSpanRenderer.render);
     RendererRegistry.register(RotatedElement, RotatedRenderer.render);
     RendererRegistry.register(RotatedBoxElement, RotatedRenderer.render);
 

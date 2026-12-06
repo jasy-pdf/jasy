@@ -300,3 +300,10 @@ export interface Offset {
   x: number;
   y: number;
 }
+
+/**
+ * An element that cannot be laid out at all in the space it was given (a template whose Regions are
+ * left no room). A parent trying sizes out may catch it as "not this size"; at the real size it is the
+ * author's error.
+ */
+export class NoRoomError extends Error {}

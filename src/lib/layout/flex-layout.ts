@@ -1,6 +1,6 @@
 import { alignSelfOf, flexibleOf, flexShrinkOf, orderOf } from "./flex-item.ts";
 import { PDFElement, LayoutContext, type FlexiblePDFElement } from "../elements/pdf-element.ts";
-import { BoxConstraints, Offset, Size } from "./box-constraints.ts";
+import { BoxConstraints, NoRoomError, Offset, Size } from "./box-constraints.ts";
 
 /** `layout` places every child (one `calculateLayout` each); `measure` only sizes, with no side effects. */
 export type FlexMode = "layout" | "measure";
@@ -648,13 +648,63 @@ function shareLeftover(line: FlexLine, remaining: number): number {
       child.needsBoundedMain(axis.mainHorizontal),
   );
   const weight = line.totalFlex + sharing.length;
-  if (remaining > 0) {
-    for (const child of sharing) {
-      const grown = axis.mainOf(line.sizes.get(child)!) + remaining / weight;
-      line.sharedCap.set(child, grown);
-      remeasure(line, child, grown);
-    }
+  if (!(remaining > 0) || sharing.length === 0) return weight;
+  const used = (child: PDFElement) => axis.mainOf(line.sizes.get(child)!);
+  const grow = (child: PDFElement, cap: number) => {
+    line.sharedCap.set(child, cap);
+    remeasure(line, child, cap);
+  };
+  let pot = (remaining * sharing.length) / weight;
+  if (sharing.length === 1) {
+    grow(sharing[0]!, used(sharing[0]!) + pot);
+    return weight;
   }
+  // One that needs less than an even share (content that ends early) takes what it needs and
+  // leaves the rest to the others, as CSS freezes a flex item held at its limit. What each needs is asked
+  // with all of the room, so none is measured into less than it could have. Asking moves none of the
+  // line's totals.
+  const ask = (child: PDFElement, cap: number): number => {
+    line.sharedCap.set(child, cap);
+    return axis.mainOf(child.measure(constraintsFor(line, child, line.crossAvail, cap), line.ctx));
+  };
+  // A trial size it cannot be laid out in at all (more height can leave less width) answers nothing.
+  const tried = (child: PDFElement, cap: number): number | undefined => {
+    try {
+      return ask(child, cap);
+    } catch (error) {
+      if (error instanceof NoRoomError) return undefined;
+      throw error;
+    }
+  };
+  // A need is what it took of an offer and still takes when given just that: a Region of "50%" takes
+  // half of what it is given. It is asked with all of the room and with an even share, and needs the
+  // less of the two, as more height can leave it less width. Shared out from the smallest need up, one
+  // that held its content in an even share is given at least what it held it in. One that cannot be
+  // asked at all leaves the whole line shared evenly, as before any of this.
+  const basis = new Map(sharing.map((child) => [child, used(child)]));
+  const needAt = (child: PDFElement, offer: number): number => {
+    const from = basis.get(child)!;
+    const took = (tried(child, from + offer) ?? Infinity) - from;
+    if (took >= offer - 1e-6) return Infinity;
+    const given = tried(child, from + took);
+    return given !== undefined && given >= from + took - 1e-6 ? took : Infinity;
+  };
+  const need = new Map<PDFElement, number>();
+  for (const child of sharing) {
+    if (tried(child, basis.get(child)! + pot) === undefined) {
+      for (const each of sharing) grow(each, basis.get(each)! + pot / sharing.length);
+      return weight;
+    }
+    const all = needAt(child, pot);
+    const even = needAt(child, pot / sharing.length);
+    need.set(child, even < all - 1e-6 ? even : all);
+  }
+  const byNeed = [...sharing].sort((a, b) => need.get(a)! - need.get(b)!);
+  byNeed.forEach((child, i) => {
+    const share = Math.min(need.get(child)!, pot / (byNeed.length - i));
+    pot -= share;
+    grow(child, basis.get(child)! + share);
+  });
   return weight;
 }
 
