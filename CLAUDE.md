@@ -59,7 +59,7 @@ find it.
 | Layer                                                                    | Hands on                                                                                        | Never                                                                                 |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | 1 Build - `api/`, element constructors, Vue/React/Nuxt                   | the element tree; files named by path are read HERE                                             | lays out, draws, knows PDF syntax                                                     |
-| 2 Load - `layout/collect-images.ts`, font registration, metrics preload  | the tree, every reachable image knowing its size; the standard font metrics                     | lays out; the async steps before layout                                               |
+| 2 Load - `load/` (`prepare.ts`, `resources.ts`), font registration       | the tree, every URL it needs loaded (`Resources`); the standard font metrics                    | lays out; the async steps before and between layouts                                  |
 | 3 Layout + pagination - `elements/`, `layout/`, `text/`, the page driver | sizes and offsets relative to the parent                                                        | file or network I/O, `await`, PDF syntax, the writer other than through `FontMetrics` |
 | 4 Producers - `renderer/*-renderer.ts`                                   | `IRNode[]`, absolute, top-left; the facts of a source file (image type, color space)            | lays out again, reads privates, writes a PDF operator                                 |
 | 5 IR - `ir/display-list.ts`                                              | meaning: geometry, a `Color`, `{ space: "cmyk" }`                                               | PDF names, operators, font indices, object numbers                                    |
@@ -554,6 +554,15 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
 - **A `Positioned` with no frame THROWS** (it used to draw in the page corner). The page's frame is
   its content box, threaded into header, footer and body alike; a `relative` Box's frame is the inside
   of its border, where its flow content starts (Flutter's Container, CSS's padding box).
+- **Everything behind a URL is loaded by the Load layer, never by an element or a renderer.** One
+  `Resources` per render, created by the Load layer and handed to the object manager (which imports
+  only its TYPE, or the writer would pull in elements and the SVG reader), each URL fetched once
+  whatever it is used as. Layout only READS it; what it
+  asks for and does not find is NOTED, and the driver loads it and lays that pass out once more - never
+  more (`withLoaded` in the page driver; the first run's diagnostics are dropped). That is how an image
+  a `PageBuilder` builds on page 3 alone is drawn at its real ratio. A new size input from the network
+  goes through `Resources` and the `loadEpoch` in the layout-cache key. Emoji images are the one
+  exception to "per render": kept process-wide (successes only), one CDN file per emoji.
 - **Font URLs resolve at REGISTRATION**, like a file path - a dead link fails on the line that asked.
   15 s timeout, 32 MB ceiling enforced while the body arrives, `FontUrlError`.
 - **Element constructors take one options object; renderers read `getProps()`, never privates;

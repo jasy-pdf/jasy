@@ -165,7 +165,9 @@ New rule:
   inputs change (`BuiltFromContext`: the context half of the size key; the page counts only if the
   built subtree depends on it). A table is built once per render instead of once per layout call.
 - **`PageBuilder`** builds with the real page info on each page, so its size may differ per page (a
-  conditional header may shrink on later pages). `dependsOnPage()` is true for it, for `Page`, and for
+  conditional header may shrink on later pages).
+- What a built subtree needs from the network (an image from a URL) is noted by its layout in the
+  render's `Resources`; the driver loads it and repeats that pass once (`withLoaded`). `dependsOnPage()` is true for it, for `Page`, and for
   every element holding one (asked through `layoutChildren`, remembered - the tree is immutable). A
   `Deferred` that has not built yet answers true. Only those elements key on the page; every other
   size is reused across pages and across the pagination and render passes.

@@ -9,7 +9,8 @@ import { PageSize, pageFormats } from "../constants/page-sizes.ts";
 import { resolveEdges } from "../layout/insets.ts";
 import { Orientation, PDFConfig } from "../common/pdf-config.ts";
 import { PDFDocument } from "../renderer/pdf-document-class.ts";
-import { layoutContext, prepareLayout } from "../renderer/pdf-renderer.ts";
+import { layoutContext } from "../renderer/pdf-renderer.ts";
+import { prepareLayout } from "../load/prepare.ts";
 import { BoxConstraints } from "../layout/box-constraints.ts";
 import { FontStyle } from "../common/font-style.ts";
 import { getArrayBuffer } from "../utils/utf8-to-windows1252-encoder.ts";
@@ -485,12 +486,17 @@ export async function measure(
     kerning: options.kerning,
   });
   new Engine(); // sets the object manager up: fonts, kerning, emoji
-  await prepareLayout(element);
-  const { width, height } = element.measure(
-    BoxConstraints.loose(options.width ?? Infinity, options.height ?? Infinity),
-    layoutContext(doc, manager()!),
-  );
-  return { width, height };
+  const om = manager()!;
+  const resources = await prepareLayout(element, om);
+  const constraints = BoxConstraints.loose(options.width ?? Infinity, options.height ?? Infinity);
+  const ctx = layoutContext(doc, om);
+  let size = element.measure(constraints, ctx);
+  // What a builder created during the measure is loaded, and the size asked once more - as a render does.
+  if (resources.noted.changesSize) {
+    await resources.loadNoted();
+    size = element.measure(constraints, ctx);
+  }
+  return { width: size.width, height: size.height };
 }
 
 /** Renders a `Document(...)` tree to PDF bytes (e.g. for a download / save dialog). */

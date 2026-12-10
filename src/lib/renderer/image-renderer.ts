@@ -1,5 +1,10 @@
 import type { RenderScope } from "../utils/renderer-registry.ts";
-import { BoxFit, ImageElement } from "../elements/image-element.ts";
+import {
+  BoxFit,
+  CustomUrlImage,
+  ImageElement,
+  type CustomBytesImage,
+} from "../elements/image-element.ts";
 import { bytesFromLatin1 } from "../utils/bytes.ts";
 import {
   applyContainFit,
@@ -26,7 +31,7 @@ export class ImageRenderer {
       y: ownY,
       width,
       height,
-      image,
+      image: given,
       fit,
       radius: radiusSpec,
       align,
@@ -35,7 +40,8 @@ export class ImageRenderer {
     // Its own position is relative to `scope.origin`; the IR wants page coordinates.
     const x = scope.origin.x + (ownX ?? 0);
     const y = scope.origin.y + (ownY ?? 0);
-    await image.init(); // Load and initialize the image
+    // An image from a URL is read from what the Load layer fetched; any other carries its own bytes.
+    const image = given instanceof CustomUrlImage ? loadedImage(objectManager, given.url) : given;
     const imageType = await image.getImageType(); // For the moment we can handle `png` and `jpg/jpeg` files
     const fileData = await image.getFileData();
     const dimensions = await image.getImageDimensions();
@@ -108,4 +114,11 @@ export class ImageRenderer {
 
     return [node];
   }
+}
+
+/** An image the Load layer fetched before the layout that is drawn; not there is a bug, not a gap. */
+function loadedImage(om: PDFObjectManager, url: string): CustomBytesImage {
+  const image = om.resources?.image(url, false);
+  if (!image) throw new Error(`@jasy/pdf: the image at ${url} was drawn before it was loaded`);
+  return image;
 }

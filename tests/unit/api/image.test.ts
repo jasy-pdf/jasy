@@ -7,6 +7,7 @@ import {
   BoxFit,
 } from "../../../src/lib/elements/image-element";
 import { pngFile } from "../support/image-file.ts";
+import { Resources } from "../../../src/lib/load/resources.ts";
 
 const props = (i: ImageElement) => i.getProps();
 
@@ -37,11 +38,14 @@ describe("Image factory", () => {
   });
 });
 
-describe("the async pass before layout", () => {
-  it("fetches only what layout cannot read itself: a file or bytes in hand is left alone", async () => {
+describe("the Load layer before layout", () => {
+  it("loads only what layout cannot read itself: a file or bytes in hand is left alone", async () => {
     const image = Image(pngFile()) as ImageElement;
     const init = vi.spyOn(props(image).image, "init");
-    await image.resolveIntrinsicSize();
+    const resources = new Resources();
+    image.noteLoads(resources);
+    expect(resources.noted.any).toBe(false);
+    await resources.loadNoted();
     expect(init).not.toHaveBeenCalled();
   });
 });

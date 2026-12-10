@@ -10,6 +10,7 @@ import { LayoutContext, PDFElement } from "../elements/pdf-element.ts";
 import { BoxConstraints } from "../layout/box-constraints.ts";
 import { isFragmentable, reportOverflow } from "../layout/fragmentation.ts";
 import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
+import { resourcesOf } from "../load/resources.ts";
 import { PageRenderer } from "./page-renderer.ts";
 
 /**
@@ -44,15 +45,9 @@ export class PDFDocumentRenderer {
     // Pass A - paginate the whole document WITHOUT drawing anything. Fragmentation is synchronous and
     // pure (`{ fitted, remainder }`), so the full list of physical pages can be settled up front. Only
     // then is the total page count known, which is what page numbers in a header/footer need.
-    const physicalPages: PhysicalPage[] = [];
-    // Where each sheet sits WITHIN the logical page it came from. Pass A already knows: one logical
-    // `Page` element produces one run of sheets, so the run's length is that section's total.
-    const section: { number: number; total: number }[] = [];
-    for (const page of document.getProps().children) {
-      const sheets = PDFDocumentRenderer.paginateLogicalPage(page, ctx, physicalPages.length + 1);
-      sheets.forEach((_, i) => section.push({ number: i + 1, total: sheets.length }));
-      physicalPages.push(...sheets);
-    }
+    const { physicalPages, section } = await withLoaded(objectManager, () =>
+      PDFDocumentRenderer.paginate(document, ctx),
+    );
 
     // Pass B - draw them, in order, so the emitted page objects keep their previous numbering. Each page
     // is laid out again with its own PageInfo, which is how a `PageBuilder` anywhere in the tree (header,
@@ -66,12 +61,11 @@ export class PDFDocumentRenderer {
         subPageTotalPages: section[index].total,
         pageSize: resolvePageSize(PDFDocumentRenderer.configOf(physical, ctx)),
       };
-      pageNumbers.push(
-        await PDFDocumentRenderer.renderPhysicalPage(physical, objectManager, {
-          ...ctx,
-          pageInfo,
-        }),
+      const pageCtx = { ...ctx, pageInfo };
+      const page = await withLoaded(objectManager, () =>
+        PDFDocumentRenderer.layoutPhysicalPage(physical, pageCtx),
       );
+      pageNumbers.push(await PageRenderer.render(page, objectManager));
     }
 
     // We must update the pages object with the real physical page numbers and count.
@@ -83,6 +77,23 @@ export class PDFDocumentRenderer {
     objectManager.replaceObject(pagesObjectNumber, updatedPagesObject);
 
     return pagesObjectNumber;
+  }
+
+  /** Splits every logical page into the physical pages it will occupy, and where each sits in its run. */
+  private static paginate(
+    document: PDFDocumentElement,
+    ctx: LayoutContext,
+  ): { physicalPages: PhysicalPage[]; section: { number: number; total: number }[] } {
+    const physicalPages: PhysicalPage[] = [];
+    // Where each sheet sits WITHIN the logical page it came from. Pass A already knows: one logical
+    // `Page` element produces one run of sheets, so the run's length is that section's total.
+    const section: { number: number; total: number }[] = [];
+    for (const page of document.getProps().children) {
+      const sheets = PDFDocumentRenderer.paginateLogicalPage(page, ctx, physicalPages.length + 1);
+      sheets.forEach((_, i) => section.push({ number: i + 1, total: sheets.length }));
+      physicalPages.push(...sheets);
+    }
+    return { physicalPages, section };
   }
 
   /** The page geometry a physical page will use: resolved, never read back from an earlier layout. */
@@ -185,27 +196,49 @@ export class PDFDocumentRenderer {
   }
 
   /**
-   * Lays out one physical page and renders it. A fragment gets a fresh `PageElement` of the same
-   * geometry; the header/footer are attached to every physical page so they repeat, and `PageElement`
-   * re-places them and the body in the band between.
+   * Lays out one physical page. A fragment gets a fresh `PageElement` of the same geometry; the
+   * header/footer are attached to every physical page so they repeat, and `PageElement` re-places them
+   * and the body in the band between.
    */
-  private static async renderPhysicalPage(
-    physical: PhysicalPage,
-    objectManager: PDFObjectManager,
-    ctx: LayoutContext,
-  ): Promise<number> {
-    if (physical.kind === "whole") {
-      physical.page.calculateLayout(new BoxConstraints(), { x: 0, y: 0 }, ctx);
-      return PageRenderer.render(physical.page, objectManager);
-    }
-
-    const page = new PageElement({
-      config: physical.config,
-      header: physical.header,
-      footer: physical.footer,
-      children: [physical.content],
-    });
+  private static layoutPhysicalPage(physical: PhysicalPage, ctx: LayoutContext): PageElement {
+    const page =
+      physical.kind === "whole"
+        ? physical.page
+        : new PageElement({
+            config: physical.config,
+            header: physical.header,
+            footer: physical.footer,
+            children: [physical.content],
+          });
     page.calculateLayout(new BoxConstraints(), { x: 0, y: 0 }, ctx);
-    return PageRenderer.render(page, objectManager);
+    return page;
   }
+}
+
+/**
+ * Runs a layout pass. What it noted and the Load layer has not loaded yet (an image a builder created,
+ * an emoji image) is loaded afterwards; when a size waited for it, the pass runs once more with it in.
+ * The first run measured without it, so what it reported - or threw, an overflow under `"error"` - is
+ * dropped. Never more than one repeat: what the second run notes is loaded for the drawing alone.
+ */
+async function withLoaded<T>(objectManager: PDFObjectManager, pass: () => T): Promise<T> {
+  const { diagnostics } = objectManager;
+  const resources = resourcesOf(objectManager);
+  diagnostics.hold();
+  let result: { value: T } | { error: unknown };
+  try {
+    result = { value: pass() };
+  } catch (error) {
+    result = { error };
+  }
+  const repeat = resources.noted.changesSize;
+  diagnostics.release(!repeat);
+  if (!repeat && "error" in result) throw result.error;
+  await resources.loadNoted();
+  if (repeat) {
+    const value = pass();
+    await resources.loadNoted();
+    return value;
+  }
+  return (result as { value: T }).value;
 }

@@ -6,6 +6,8 @@ import { FontStyle } from "../common/font-style.ts";
 import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import { IRNode, TextRun, Line, Link } from "../ir/display-list.ts";
 import { emojiImageNode } from "./emoji-image.ts";
+import { emojiImageUrl } from "../load/emoji-url.ts";
+import type { CustomBytesImage } from "../elements/image-element.ts";
 import { colorGlyphNodes } from "./color-glyph.ts";
 import {
   MAX_SPACE_SHRINK,
@@ -150,8 +152,7 @@ export class TextRenderer {
     const sequence = om.emojiSequence(run.text, run.fontFamily, run.fontStyle);
     if (sequence) {
       if ("image" in sequence) {
-        const node = await emojiImageNode(run.text, sequence.image, run.x, run.y, run.fontSize);
-        return node ? [node] : [];
+        return [await emojiImageNode(loadedEmoji(om, sequence.image), run.x, run.y, run.fontSize)];
       }
       const layers = sequence.font.getColorGlyph(sequence.glyph)!;
       return colorGlyphNodes(sequence.font, layers, run.x, run.y, run.fontSize, run.color);
@@ -196,12 +197,11 @@ export class TextRenderer {
         const layers = source.getColorGlyph(source.getGlyphIndex(cp))!;
         nodes.push(...colorGlyphNodes(source, layers, cursorX, run.y, run.fontSize, run.color));
       } else if (source === "image" && imageSource) {
-        // Image emoji source: fetch + embed a 1em square. The emoji breaks the text run either way;
-        // a failed fetch (offline/404) leaves a blank em gap (advance already applied) rather than
-        // drawing a broken glyph.
+        // Image emoji source: a 1em square. One that did not load never gets here - layout already
+        // gave its code point to a font, or removed it.
         flushPending();
-        const node = await emojiImageNode(ch, imageSource, cursorX, run.y, run.fontSize);
-        if (node) nodes.push(node);
+        const image = loadedEmoji(om, emojiImageUrl(ch, imageSource));
+        nodes.push(await emojiImageNode(image, cursorX, run.y, run.fontSize));
       } else {
         if (!pending) pendingX = cursorX;
         pending += ch;
@@ -581,4 +581,12 @@ export class TextRenderer {
 
     return { runs, links, decorations, linkGroups };
   }
+}
+
+/** An emoji image the Load layer fetched before the layout that is drawn; not there is a bug, not a gap. */
+function loadedEmoji(om: PDFObjectManager, url: string): CustomBytesImage {
+  const image = om.resources?.emojiImage(url);
+  if (!image)
+    throw new Error(`@jasy/pdf: the emoji image at ${url} was drawn before it was loaded`);
+  return image;
 }

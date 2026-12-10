@@ -1,6 +1,8 @@
 import { pageFormats, PageSize } from "../constants/page-sizes.ts";
 import type { OverflowPolicy } from "../layout/fragmentation.ts";
 import { md5Hex } from "./md5.ts";
+import type { Resources } from "../load/resources.ts";
+import { emojiImageUrl } from "../load/emoji-url.ts";
 import { FontStyle } from "../common/font-style.ts";
 import { zlibSync } from "fflate";
 import { bytesFromLatin1, latin1FromBytes } from "./bytes.ts";
@@ -70,10 +72,8 @@ const IMAGE_COLOR_SPACE = {
   cmyk: { name: "DeviceCMYK", channels: 4 },
 } as const;
 
-/** How an emoji sequence of several code points is drawn: one color glyph of a font, or an image. */
-export type EmojiDrawing =
-  | { font: TTFParser; glyph: number }
-  | { image: { url: string; format: string } };
+/** How an emoji sequence of several code points is drawn: one color glyph of a font, or the image at a URL. */
+export type EmojiDrawing = { font: TTFParser; glyph: number } | { image: string };
 
 export interface FontIndexes {
   fontIndex: number;
@@ -232,9 +232,18 @@ export class PDFObjectManager implements FontMetrics {
    *  key would carry the whole run's text, so every lookup would copy it into a fresh string. */
   private shapeCache = new Map<TTFParser, Map<string, Map<string, ShapedGlyph[] | null>>>();
 
-  /** Bumped when a face is really ADDED (a repeat registration returns early, untouched); every
-   *  memoised measurement watches it, since a family name can mean a different face afterwards. */
+  /** Bumped when a face is really ADDED (a repeat registration returns early, untouched), and when an
+   *  emoji image arrives or fails; every memoised measurement watches it, since a family name can mean
+   *  a different face afterwards and a failed emoji falls back to a font. */
   fontEpoch = 0;
+
+  /** What this render loaded from URLs; layout reads it, the Load layer fills it. One per render. */
+  /** What this render loaded; the Load layer hands it in before the first layout. Read, never filled. */
+  resources?: Resources;
+
+  glyphSourcesChanged(): void {
+    this.fontEpoch++;
+  }
   // Per font, glyph -> the code points it stands for. A shaped glyph is often absent from the cmap (a
   // ligature) or maps back to a presentation form, so `ToUnicode` cannot come from the cmap alone.
   private shapedOrigins = new Map<string, Map<number, number[]>>();
@@ -952,7 +961,25 @@ endstream`;
       const emoji = this.getColorFont(this.emojiFontName, fontStyle);
       if (emoji && this.colorRenders(emoji, codePoint)) return emoji;
     }
-    return this.emojiImage !== undefined && isEmojiCodePoint(codePoint) ? "image" : undefined;
+    // An image not tried yet counts as there: layout assumes it, the Load layer fetches it before the
+    // layout that is drawn. One that failed falls back to a font, or is removed and reported.
+    return this.emojiImage !== undefined &&
+      isEmojiCodePoint(codePoint) &&
+      this.resources?.emojiImage(this.emojiCodePointUrl(codePoint)) !== null
+      ? "image"
+      : undefined;
+  }
+
+  // Per code point, the URL of its emoji image - built once, since `emojiSource` runs per glyph.
+  private readonly emojiUrls = new Map<number, string>();
+
+  private emojiCodePointUrl(codePoint: number): string {
+    let url = this.emojiUrls.get(codePoint);
+    if (url === undefined) {
+      url = emojiImageUrl(String.fromCodePoint(codePoint), this.emojiImage!);
+      this.emojiUrls.set(codePoint, url);
+    }
+    return url;
   }
 
   /**
@@ -981,7 +1008,26 @@ endstream`;
       const glyph = emoji && this.ligatedEmoji(emoji, text);
       if (emoji && glyph !== undefined) return { font: emoji, glyph };
     }
-    return this.emojiImage ? { image: this.emojiImage } : undefined;
+    if (!this.emojiImage) return undefined;
+    const url = emojiImageUrl(text, this.emojiImage);
+    const fallback = () => this.emojiFallbackUrls(text, this.emojiImage!);
+    return this.resources?.emojiImage(url, fallback) !== null ? { image: url } : undefined;
+  }
+
+  /**
+   * Every image a sequence can fall back to when its own does not load: each code point's, and each
+   * shorter sequence starting inside it - with "👨" gone, "👩‍👧" of "👨‍👩‍👧" is a sequence of its own.
+   */
+  private emojiFallbackUrls(text: string, source: { url: string; format: string }): string[] {
+    const urls: string[] = [];
+    for (let i = 0; i < text.length; ) {
+      const cp = text.codePointAt(i)!;
+      if (isEmojiCodePoint(cp)) urls.push(this.emojiCodePointUrl(cp));
+      const length = i > 0 ? emojiSequenceAt(text, i) : 0;
+      if (length) urls.push(emojiImageUrl(text.slice(i, i + length), source));
+      i += cp > 0xffff ? 2 : 1;
+    }
+    return urls;
   }
 
   drawsAsOneEmoji(text: string, fontFamily: string, fontStyle: FontStyle): boolean {

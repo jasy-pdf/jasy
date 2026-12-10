@@ -1,6 +1,7 @@
 import type { FontStyle } from "../common/font-style.ts";
 import type { FontVerticals } from "../text/line-metrics.ts";
 import type { FontDecoration } from "../text/text-decoration.ts";
+import type { Resources } from "../load/resources.ts";
 
 /**
  * Read-only font measurement - the slice of the object manager that the layout pass
@@ -39,8 +40,13 @@ export interface FontMetrics {
   readonly kerningEnabled: boolean;
 
   /** Bumped whenever a face is registered, so a memoised measurement knows to drop it: the same family
-   *  name can mean a different face afterwards. Optional - leaving it out means never invalidating. */
+   *  name can mean a different face afterwards - and when an emoji image arrives or fails, which changes
+   *  what draws it. Optional - leaving it out means never invalidating. */
   readonly fontEpoch?: number;
+
+  /** What the render loaded from URLs (and the author's own images), read by layout; asking for what is
+   *  not there notes it for the Load layer. Optional: a metrics object used only for measuring has none. */
+  readonly resources?: Resources;
 
   /** Per-adjacent-pair kerning of `text`, in em/1000 (negative tightens); length `codePoints - 1`,
    *  zero next to a space. Only meaningful when `kerningEnabled`. */

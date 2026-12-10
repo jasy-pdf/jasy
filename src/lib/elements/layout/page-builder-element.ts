@@ -57,9 +57,9 @@ export class PageBuilderElement extends PDFElement {
     return this.build(this.infoFrom(ctx)).measure(constraints, ctx);
   }
 
-  // Named `composed` (not `child`) like DeferredElement: the pre-layout image walk keys on `child`, and
-  // this subtree does not exist yet when it runs. An Image built here reads its own size when layout
-  // asks; only one from a URL cannot, and reports `image-unsized`.
+  // Named `composed` (not `child`) like DeferredElement: the image walk before layout keys on `child`,
+  // and this subtree does not exist yet when it runs. What an Image built here needs loaded, its layout
+  // notes, and the driver loads it and lays the page out again (`Resources`).
   override layoutChildren(): readonly PDFElement[] {
     return this.composed ? [this.composed] : [];
   }

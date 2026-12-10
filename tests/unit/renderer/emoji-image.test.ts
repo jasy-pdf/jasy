@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { emojiImageUrl } from "../../../src/lib/renderer/emoji-image";
+import { emojiImageUrl } from "../../../src/lib/load/emoji-url.ts";
 import { PDFObjectManager } from "../../../src/lib/utils/pdf-object-manager";
 import { FontStyle } from "../../../src/lib/common/font-style";
 import { buildTestTtf } from "../utils/ttf-fixture";

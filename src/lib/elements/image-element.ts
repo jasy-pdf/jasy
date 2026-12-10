@@ -8,7 +8,6 @@ import {
 } from "../utils/image-helper.ts";
 import { latin1FromBytes } from "../utils/bytes.ts";
 import { readFileBytes } from "../platform/node-fs.ts";
-import { fetchBytes } from "../utils/fetch-bytes.ts";
 import {
   BoxConstraints,
   Offset,
@@ -21,6 +20,7 @@ import {
 } from "../layout/box-constraints.ts";
 import { LayoutContext, SizedPDFElement } from "./pdf-element.ts";
 import { diagnose, pageOf } from "../common/diagnostics.ts";
+import type { Resources } from "../load/resources.ts";
 
 // path.extname without node:path (browser-safe): the substring from the last dot, if it sits after the
 // last slash (so a dot in a directory name does not count). Enough for image file extensions.
@@ -46,7 +46,7 @@ export abstract class CustomImage {
 
   /**
    * Its dimensions if its bytes are already in hand (bytes, a local file), else `undefined` - then the
-   * async pass before layout fetches them. Reading a header from memory is all this may do: layout
+   * Load layer calls `init()` and asks `getImageDimensions()`. Reading a header from memory is all this may do: layout
    * asks it, so an image built during layout (in a `PageBuilder`, a table cell) knows its size too.
    */
   dimensionsNow(): ImageDimensions | undefined {
@@ -171,67 +171,34 @@ export const IMAGE_FETCH_LIMITS = { timeoutMs: 15_000, maxBytes: 32 * 1024 * 102
 export const isImageUrl = (src: string): boolean => /^(https?:|data:)/i.test(src.trim());
 
 /**
- * An image from a URL - `http(s):` or a `data:` URL - fetched in the async pass before layout, with
- * the same timeout and size ceiling as a font. What it IS comes from its bytes, never from the
- * address, so `.../photo?id=7` works. A dead link stops the render with an `ImageUrlError` naming it.
+ * An image from a URL - `http(s):` or a `data:` URL. It holds only the address: the Load layer fetches
+ * it, once per render, with the same timeout and size ceiling as a font, and layout and the renderer
+ * read it from there (`Resources`). What it IS comes from its bytes, never from the address, so
+ * `.../photo?id=7` works. A dead link stops the render with an `ImageUrlError` naming it.
  */
 export class CustomUrlImage extends CustomImage {
-  private loading?: Promise<CustomBytesImage>;
-  private loaded?: CustomBytesImage;
-  private failed = false;
-
-  constructor(private readonly url: string) {
+  constructor(readonly url: string) {
     super();
   }
 
-  // One fetch per render, however often it is asked: the pre-layout size pass and the renderer both
-  // call init(). A failure sticks for that render only - the next one asks again (`fresh`).
-  async init(fresh = false): Promise<void> {
-    if (fresh && this.failed) this.loading = undefined;
-    this.loading ??= this.load().then(
-      (image) => ((this.failed = false), image),
-      (e: unknown) => {
-        this.failed = true;
-        throw e;
-      },
+  init(): void {}
+
+  private unread(): never {
+    throw new Error(
+      `@jasy/pdf: the image at ${this.url} is read from the render's loaded resources`,
     );
-    this.loaded = await this.loading;
   }
 
-  private async load(): Promise<CustomBytesImage> {
-    const bytes = await fetchBytes(this.url, "image", ImageUrlError, IMAGE_FETCH_LIMITS);
-    const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
-    const png = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
-    if (!jpeg && !png) {
-      // An error page answers with a 200 often enough to name it rather than fail deep inside.
-      const looksLikeMarkup =
-        new TextDecoder().decode(bytes.subarray(0, 64)).trimStart()[0] === "<";
-      throw new ImageUrlError(
-        `the file at ${this.url} is ${looksLikeMarkup ? "markup (an HTML page, or an SVG - pass that to Svg(url))" : "not an image we can embed"} - jasy embeds PNG and JPEG`,
-      );
-    }
-    return new CustomBytesImage(bytes);
-  }
-
-  private image(): CustomBytesImage {
-    if (!this.loaded) throw new Error("@jasy/pdf: an image was measured before it was loaded");
-    return this.loaded;
-  }
-
-  getImageType(): Promise<string> {
-    return this.image().getImageType();
+  getImageType(): string {
+    return this.unread();
   }
 
   getFileData(): string {
-    return this.image().getFileData();
+    return this.unread();
   }
 
   getImageDimensions(): Promise<ImageDimensions> {
-    return this.image().getImageDimensions();
-  }
-
-  override dimensionsNow(): ImageDimensions | undefined {
-    return this.loaded?.dimensionsNow();
+    return this.unread();
   }
 }
 
@@ -279,9 +246,6 @@ export class ImageElement extends SizedPDFElement {
   private requested: { width?: number; height?: number };
   /** min/max/aspectRatio, kept as given so every layout pass re-resolves them. */
   private sizing: SizingParams;
-  // Its own size in points (`naturalSize`), resolved asynchronously before layout (see resolveIntrinsicSize). Layout
-  // reads it to derive a proportional height for a width-only image (and vice versa).
-  private intrinsic?: { width: number; height: number };
 
   constructor({
     image,
@@ -312,28 +276,32 @@ export class ImageElement extends SizedPDFElement {
   }
 
   /**
-   * Fetches what layout cannot wait for (an image from a URL) and records its own size. Runs in the
-   * async pass before layout; an image whose bytes are in hand has nothing to fetch. Best-effort: a
-   * failed fetch leaves the size unresolved (the renderer surfaces the real error) and the image keeps
-   * whatever explicit size it was given.
+   * Its own size in points: read from bytes in hand, or from what the Load layer loaded (`Resources`).
+   * Not loaded yet, it is noted there - `forSize` when the layout waits for it, so the driver lays out
+   * again once it is in.
    */
-  async resolveIntrinsicSize(): Promise<void> {
-    if (this.ownSize()) return;
-    try {
-      await this.image.init(true); // a render begins here
-      this.intrinsic = naturalSize(await this.image.getImageDimensions());
-    } catch {
-      // leave intrinsic undefined - aspect derivation simply doesn't fire
-    }
+  private ownSize(
+    ctx: LayoutContext,
+    forSize: boolean,
+  ): { width: number; height: number } | undefined {
+    return this.ownFrom(ctx.metrics?.resources, forSize);
   }
 
-  /** Its own size in points: known now, or resolved by the pass before layout; `undefined` if neither. */
-  private ownSize(): { width: number; height: number } | undefined {
-    if (!this.intrinsic) {
-      const dims = this.image.dimensionsNow();
-      if (dims) this.intrinsic = naturalSize(dims);
-    }
-    return this.intrinsic;
+  /** Notes what it needs loaded, before anything is laid out - the same question layout asks. */
+  noteLoads(resources: Resources): void {
+    this.ownFrom(resources, true);
+  }
+
+  private ownFrom(
+    resources: Resources | undefined,
+    forSize: boolean,
+  ): { width: number; height: number } | undefined {
+    const image = this.image;
+    const dims =
+      image instanceof CustomUrlImage
+        ? resources?.image(image.url, forSize)?.dimensionsNow()
+        : (image.dimensionsNow() ?? resources?.ownImage(image, forSize));
+    return dims && naturalSize(dims);
   }
 
   override relativeSizeFactor(horizontal: boolean): number | undefined {
@@ -346,7 +314,7 @@ export class ImageElement extends SizedPDFElement {
 
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
     reportUnresolvedPercent(this, this.specs(), constraints, ctx);
-    const size = this.sizeFor(constraints);
+    const size = this.sizeFor(constraints, ctx);
     if (size.guessed) this.reportUnsized(ctx);
     this.x = offset.x;
     this.y = offset.y;
@@ -356,8 +324,8 @@ export class ImageElement extends SizedPDFElement {
     return { width: size.width ?? 0, height: size.height ?? 0 };
   }
 
-  protected override computeSize(constraints: BoxConstraints): Size {
-    const size = this.sizeFor(constraints);
+  protected override computeSize(constraints: BoxConstraints, ctx: LayoutContext): Size {
+    const size = this.sizeFor(constraints, ctx);
     return { width: size.width ?? 0, height: size.height ?? 0 };
   }
 
@@ -367,9 +335,10 @@ export class ImageElement extends SizedPDFElement {
       code: "image-unsized",
       severity: "warning",
       message:
-        "An image's own size was not known when it was laid out - an image from a URL that is first " +
-        "built during layout, in a PageBuilder or a LayoutBuilder, cannot be fetched before it. Its " +
-        "open side fills what it is offered. Give it a width and a height, or place it outside the builder.",
+        "An image's own size was not known when it was laid out: a CustomImage created anew inside a " +
+        "PageBuilder or a LayoutBuilder on every layout cannot be loaded before it is placed. Its open " +
+        "side fills what it is offered. Create the image once, outside the builder, or give it a width " +
+        "and a height.",
       about: this,
       page: pageOf(ctx),
     });
@@ -388,7 +357,10 @@ export class ImageElement extends SizedPDFElement {
 
   /** Its size under these constraints - the one computation both `measure` and layout use. `guessed`:
    *  a side that would have followed the file's own size did not, because that size was unknown. */
-  private sizeFor(constraints: BoxConstraints): {
+  private sizeFor(
+    constraints: BoxConstraints,
+    ctx: LayoutContext,
+  ): {
     width?: number;
     height?: number;
     guessed?: boolean;
@@ -402,8 +374,8 @@ export class ImageElement extends SizedPDFElement {
     let h = resolved.height;
     const bounds = resolved.constraints;
 
-    // Its own ratio fills an open axis, once the pre-pass resolved its own size.
-    const own = this.ownSize();
+    // Its own ratio fills an open axis. Only an open axis waits for the file.
+    const own = this.ownSize(ctx, w === undefined || h === undefined);
     if (this.sizing.aspectRatio === undefined && own && own.width > 0 && own.height > 0) {
       ({ width: w, height: h } = sizeAtOwnRatio(w, h, own, bounds));
     }
@@ -415,22 +387,26 @@ export class ImageElement extends SizedPDFElement {
       w ??
       (bounds.hasBoundedWidth
         ? bounds.maxWidth
-        : (this.requested.width ?? this.ownExtent(bounds, "width")));
+        : (this.requested.width ?? this.ownExtent(own, bounds, "width")));
     const height =
       h ??
       (bounds.hasBoundedHeight
         ? bounds.maxHeight
-        : (this.requested.height ?? this.ownExtent(bounds, "height")));
+        : (this.requested.height ?? this.ownExtent(own, bounds, "height")));
 
     // Top-left coordinates; the fit logic (renderer) and the Y-flip (seam) run later.
     return { width, height, guessed };
   }
 
-  /** The image's own extent on one axis, clamped by its min/max; unknown before the pre-pass. */
-  private ownExtent(bounds: BoxConstraints, axis: "width" | "height"): number | undefined {
-    const own = this.ownSize()?.[axis];
-    if (own === undefined) return undefined;
-    return axis === "width" ? bounds.constrainWidth(own) : bounds.constrainHeight(own);
+  /** The image's own extent on one axis, clamped by its min/max; unknown until it is loaded. */
+  private ownExtent(
+    own: { width: number; height: number } | undefined,
+    bounds: BoxConstraints,
+    axis: "width" | "height",
+  ): number | undefined {
+    const extent = own?.[axis];
+    if (extent === undefined) return undefined;
+    return axis === "width" ? bounds.constrainWidth(extent) : bounds.constrainHeight(extent);
   }
 
   override getProps() {

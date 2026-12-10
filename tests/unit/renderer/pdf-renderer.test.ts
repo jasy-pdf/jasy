@@ -9,6 +9,7 @@ import { RectangleElement } from "../../../src/lib/elements/rectangle-element";
 import { ImageElement } from "../../../src/lib/elements/image-element";
 import { ExpandedElement, PaddingElement } from "../../../src/lib/elements";
 import { PDFDocumentRenderer } from "../../../src/lib/renderer/pdf-document-renderer";
+import { Resources } from "../../../src/lib/load/resources.ts";
 
 describe("PDFRenderer", () => {
   let mockObjectManager: PDFObjectManager;
@@ -36,6 +37,7 @@ describe("PDFRenderer", () => {
       outline: { isEmpty: true, finalize: vi.fn().mockReturnValue("") },
       dests: { isEmpty: true, finalize: vi.fn().mockReturnValue("") },
       acroform: { isEmpty: true, finalize: vi.fn().mockReturnValue("") },
+      resources: new Resources(),
     } as unknown as PDFObjectManager;
 
     vi.spyOn(PDFDocumentRenderer, "render").mockResolvedValue(1);
