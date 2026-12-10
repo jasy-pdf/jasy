@@ -375,9 +375,11 @@ yourself computing an advance, a baseline or a fit anywhere else, stop.
   length mismatch - a short list once silently dropped the last glyph of "Verpflichtung".
 - `%` children in a flex line resolve against **the line minus its gaps**, in BOTH the measure and the
   wrap pass; a mismatch wrapped the third of three 33% chips for no reason.
-- Page numbers are drawn after the whole document is paginated, so `pageCount` exists on page 1. The
-  cost: dynamic BODY content reserves its box from a provisional "1 of 1" build, and a conditional
-  header may SHRINK on later pages but never GROW.
+- Page numbers are drawn after the whole document is paginated, so `pageCount` exists on page 1.
+  Pagination builds each page's header and footer with that page's real NUMBER, so a header taller
+  on page 3 gets page 3's body paginated around it. Only the COUNT is provisional ("this is the last
+  page"): dynamic body content reserves its box from that build, and a header that GROWS with the
+  real count clips the body - reported as `overflow-clipped`, never silent.
 
 **Glyph metric ≠ line metric** - see the font-verticals section above. Never invent a constant; that is
 how `BASELINE_RATIO = 683/1000` happened. Test with an ALL-CAPS word in a bordered box.

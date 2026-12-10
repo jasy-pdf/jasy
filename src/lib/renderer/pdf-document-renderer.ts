@@ -8,7 +8,7 @@ import {
 } from "../elements/page-element.ts";
 import { LayoutContext, PDFElement } from "../elements/pdf-element.ts";
 import { BoxConstraints } from "../layout/box-constraints.ts";
-import { isFragmentable, reportOverflow } from "../layout/fragmentation.ts";
+import { isFragmentable, reportClipped, reportOverflow } from "../layout/fragmentation.ts";
 import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import { resourcesOf } from "../load/resources.ts";
 import { PageRenderer } from "./page-renderer.ts";
@@ -26,6 +26,8 @@ type PhysicalPage =
       content: PDFElement;
       header: PDFElement | undefined;
       footer: PDFElement | undefined;
+      /** The body band the content was paginated into. */
+      band: number;
     };
 
 export class PDFDocumentRenderer {
@@ -123,11 +125,11 @@ export class PDFDocumentRenderer {
       return [{ kind: "whole", page }];
     }
 
-    // Header/footer repeat on every physical page, so the body only ever flows into the
-    // band between them. Resolve that band once.
     // The frame is a throwaway: this pass only wants the band HEIGHTS, and an out-of-flow child
     // contributes none. It exists because a `Positioned` in a band demands one; pass 2 builds the
     // real frame (in `PageElement`) and drains it.
+    // pageCtx, not the document ctx: a descendant that reads `pageConfig` while being measured (a
+    // `PageBuilder` sizing its provisional build) must see THIS page's geometry, not the document default.
     const pageCtx: LayoutContext = {
       metrics: ctx.metrics,
       pageConfig: config,
@@ -135,31 +137,40 @@ export class PDFDocumentRenderer {
       onOverflow: ctx.onOverflow,
       diagnostics: ctx.diagnostics,
       frame: pageFrame(config),
-      paginatingPage: firstPage, // the bands are laid out here once, for the first sheet
     };
-    const { bodyWidth: width, bodyHeight: height } = layoutPageBands(
-      config,
-      header,
-      footer,
-      pageCtx,
-    );
-    // A `keepTogether` group compares its height against a FULL fresh page (this band), so thread it in.
-    pageCtx.pageBodyHeight = height;
 
     const pages: PhysicalPage[] = [];
     let region: PDFElement | null = children[0];
     let isFirstRegion = true;
 
     while (region) {
+      // Header/footer repeat on every sheet, and the body flows into the band between them - built
+      // for THIS sheet, with its real number: a header that is taller on page 3 leaves page 3 less
+      // room. Only the page count is not known yet; the provisional one is "this is the last page".
+      const sheet = firstPage + pages.length;
+      pageCtx.paginatingPage = sheet;
+      pageCtx.pageInfo = {
+        pageNumber: sheet,
+        pageCount: sheet,
+        subPageNumber: pages.length + 1,
+        subPageTotalPages: pages.length + 1,
+        pageSize: resolvePageSize(config),
+      };
+      const { bodyWidth: width, bodyHeight: height } = layoutPageBands(
+        config,
+        header,
+        footer,
+        pageCtx,
+      );
+      // A `keepTogether` group compares its height against a FULL fresh page (this band).
+      pageCtx.pageBodyHeight = height;
+
       if (!isFragmentable(region)) {
         // A non-fragmentable remainder is placed whole on its own page.
-        pages.push({ kind: "fragment", config, content: region, header, footer });
+        pages.push({ kind: "fragment", config, content: region, header, footer, band: height });
         break;
       }
 
-      // pageCtx, not the document ctx: a descendant that reads `pageConfig` while being measured (a
-      // `PageBuilder` sizing its provisional build) must see THIS page's geometry, not the document default.
-      pageCtx.paginatingPage = firstPage + pages.length;
       const { fitted, remainder, forceBreak } = region.fragment(height, width, pageCtx);
 
       // Everything fits on one page: keep the ORIGINAL page so output is unchanged. Measuring inside
@@ -173,7 +184,7 @@ export class PDFDocumentRenderer {
         break;
       }
 
-      // TERMINATION GUARANTEE. Every page here has the full body height, so `fitted === null` means
+      // TERMINATION GUARANTEE. Every page here has a whole fresh body band, so `fitted === null` means
       // nothing fit even on a whole page - the region did not get smaller. Advancing to the
       // (identical) remainder would loop forever. So we stop: place the region whole (clipped to the
       // page) and surface it per the overflow policy. A step that shrinks nothing ends the loop, for
@@ -183,11 +194,11 @@ export class PDFDocumentRenderer {
         // pass B lays it out again, so this mutation does not leak.
         const needed = region.measure(BoxConstraints.loose(width, Infinity), pageCtx).height;
         reportOverflow(region, needed, height, pageCtx);
-        pages.push({ kind: "fragment", config, content: region, header, footer });
+        pages.push({ kind: "fragment", config, content: region, header, footer, band: height });
         break;
       }
 
-      pages.push({ kind: "fragment", config, content: fitted, header, footer });
+      pages.push({ kind: "fragment", config, content: fitted, header, footer, band: height });
       region = remainder;
       isFirstRegion = false;
     }
@@ -211,6 +222,7 @@ export class PDFDocumentRenderer {
             children: [physical.content],
           });
     page.calculateLayout(new BoxConstraints(), { x: 0, y: 0 }, ctx);
+    if (physical.kind === "fragment") reportBandShrink(page, physical, ctx);
     return page;
   }
 }
@@ -241,4 +253,28 @@ async function withLoaded<T>(objectManager: PDFObjectManager, pass: () => T): Pr
     return value;
   }
   return (result as { value: T }).value;
+}
+
+/**
+ * A header or footer that reads the page COUNT is sized against a provisional one while paginating;
+ * built with the real count it can come out taller and leave the body less room than it was
+ * paginated for. What then runs past the band is cut off - reported, never in silence.
+ */
+function reportBandShrink(
+  page: PageElement,
+  physical: Extract<PhysicalPage, { kind: "fragment" }>,
+  ctx: LayoutContext,
+): void {
+  const band = page.bodyBand();
+  const shrunk = physical.band - band.height;
+  if (shrunk <= 1e-6) return;
+  const needs = physical.content.measure(BoxConstraints.loose(band.width, Infinity), ctx).height;
+  if (needs <= band.height + 1e-6) return;
+  reportClipped(
+    physical.header ?? physical.footer ?? physical.content,
+    `the header or footer is ${Math.round(shrunk)}pt taller than when the body was paginated (it ` +
+      `depends on the page count), so ${Math.round(needs - band.height)}pt of the body is cut off - ` +
+      `keep a header or footer that reads pageCount the same height on every page.`,
+    ctx,
+  );
 }

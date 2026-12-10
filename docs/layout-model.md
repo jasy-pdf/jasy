@@ -164,13 +164,14 @@ New rule:
 - **`Deferred`** (tables with measured columns) keeps its built subtree and rebuilds only when its
   inputs change (`BuiltFromContext`: the context half of the size key; the page counts only if the
   built subtree depends on it). A table is built once per render instead of once per layout call.
-- **`PageBuilder`** builds with the real page info on each page, so its size may differ per page (a
-  conditional header may shrink on later pages).
-- What a built subtree needs from the network (an image from a URL) is noted by its layout in the
-  render's `Resources`; the driver loads it and repeats that pass once (`withLoaded`). `dependsOnPage()` is true for it, for `Page`, and for
-  every element holding one (asked through `layoutChildren`, remembered - the tree is immutable). A
+- **`PageBuilder`** builds with the page info of the page it lands on, so its size may differ per page.
+  Pagination already knows each page's number (only the count is provisional), so a header taller on
+  page 3 leaves page 3's body less room. `dependsOnPage()` is true for it, for `Page`, and for every
+  element holding one (asked through `layoutChildren`, remembered - the tree is immutable). A
   `Deferred` that has not built yet answers true. Only those elements key on the page; every other
   size is reused across pages and across the pagination and render passes.
+- What a built subtree needs from the network (an image from a URL) is noted by its layout in the
+  render's `Resources`; the driver loads it and repeats that pass once (`withLoaded`).
 
 ### 3.6 Pages and pagination
 
