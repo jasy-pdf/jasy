@@ -49,3 +49,4 @@ layout benchmark against them would be a win we did not earn.
 | `svg`        | vector marks: paths, strokes, joins                     |
 | `canvas`     | the imperative pen                                      |
 | `document`   | the mixed case: repeating header/footer, prose, a table |
+| `page-count` | `document` with "Page X of Y" in the footer             |
