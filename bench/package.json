@@ -8,9 +8,9 @@
   },
   "dependencies": {
     "@jasy/pdf": "link:..",
-    "@react-pdf/renderer": "4.9.0",
+    "@react-pdf/renderer": "4.9.2",
     "jspdf": "4.2.1",
-    "pdfmake": "0.3.11",
-    "react": "18.3.1"
+    "pdfmake": "0.3.16",
+    "react": "19.3.1"
   }
 }
