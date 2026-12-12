@@ -85,7 +85,7 @@ leaves the width out of the key.
   `origin + its own offset` (`within()` in `renderer-registry.ts`). The IR stays absolute, exactly as
   before, so `PdfBackend`, `flipY` and serialization do not change.
 - Offsets are **not** emitted as PDF `cm` transforms. Links, anchors, outlines and form fields need
-  absolute page rectangles (`page-renderer.ts` reads them straight from the nodes), and the backend has
+  absolute page rectangles (`writer/page.ts` reads them straight from the nodes), and the backend has
   no matrix stack.
 
 ### 3.2 Measuring without laying out
