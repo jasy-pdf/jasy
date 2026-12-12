@@ -129,8 +129,6 @@ export class PageElement extends PDFElement {
   private children: PDFElement[];
   private header?: PDFElement;
   private footer?: PDFElement;
-  /** The body band of the last layout. */
-  private body = { width: 0, height: 0 };
 
   constructor({ children, config, header, footer }: PDFPageParams) {
     super();
@@ -174,7 +172,6 @@ export class PageElement extends PDFElement {
     this.children.forEach((child) =>
       child.calculateLayout(childConstraints, bands.bodyOrigin, frameCtx),
     );
-    this.body = { width: bands.bodyWidth, height: bands.bodyHeight };
 
     // Last, once the bands and the body are laid out: the page's out-of-flow descendants, placed
     // relative to its content box. Each is drawn at its own place in the tree (tree order).
@@ -182,11 +179,6 @@ export class PageElement extends PDFElement {
       p.placeIn(frame.size, frameCtx);
 
     return { width: frame.size.width, height: frame.size.height };
-  }
-
-  /** The body band of the last layout: what the header and footer left. */
-  bodyBand(): { width: number; height: number } {
-    return this.body;
   }
 
   /** Its size is its own page config. */

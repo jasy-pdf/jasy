@@ -5,17 +5,8 @@ import { resolvePageSize } from "../page-element.ts";
 /**
  * Builds its subtree from the page it lands on, so a header, a footer or plain body content can show
  * `pageNumber` / `pageCount`. The closure runs on EVERY layout, because the numbers differ between the
- * two driver passes: pagination knows each page's number but not yet the total, so it builds with a
- * provisional count (this page is the last); the render pass rebuilds it with the real `PageInfo`.
- *
- * Two consequences of the content deciding the page count that the content displays:
- *
- * 1. In the flowing BODY the box is reserved by the provisional build, so a much wider final string
- *    (`"9 of 10"` vs `"9 of 9"`) can paint slightly past it. Keep dynamic body content roughly constant
- *    in width.
- * 2. A header/footer that GROWS with the real count leaves its body less room than it was paginated
- *    for; what runs past is clipped and reported (`overflow-clipped`). One that depends on the page
- *    NUMBER is exact.
+ * two driver passes: pagination knows each page's number, and the count once it has been paginated with
+ * it (the driver repeats pagination when the count is read); the render pass builds with the final ones.
  */
 export class PageBuilderElement extends PDFElement {
   static override readonly displayName: string = "PageBuilder";

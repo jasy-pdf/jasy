@@ -31,7 +31,9 @@ export type DiagnosticCode =
   | "image-unsized"
   /** A `%` size or inset where the axis it resolves against is open (a `%` height in a Column that
    *  grows with its content), so it does nothing. */
-  | "percent-unresolved";
+  | "percent-unresolved"
+  /** Content that reads the page count changes how many pages there are, round and round. */
+  | "page-count-unstable";
 
 export interface Diagnostic {
   code: DiagnosticCode;
@@ -57,7 +59,8 @@ type Report = Omit<Diagnostic, "element" | "text"> & { about?: object; fallback?
 export class Diagnostics {
   private handler?: DiagnosticHandler;
   private readonly seen = new WeakMap<object, Set<DiagnosticCode>>();
-  private held?: Report[];
+  /** One buffer per open `hold`, innermost last: a repeated pass may run inside another. */
+  private readonly held: Report[][] = [];
 
   setHandler(handler: DiagnosticHandler | undefined): void {
     this.handler = handler;
@@ -68,20 +71,21 @@ export class Diagnostics {
    * loaded measured without what it waited for, and what it found then is not the document's.
    */
   hold(): void {
-    this.held = [];
+    this.held.push([]);
   }
 
-  /** Ends `hold`: reports what was kept (`keep`), or drops it - the repeated layout reports again. */
+  /** Ends the innermost `hold`: reports what was kept (`keep`) - to the hold around it, if any - or
+   *  drops it, since the repeated layout reports again. */
   release(keep: boolean): void {
-    const held = this.held ?? [];
-    this.held = undefined;
+    const held = this.held.pop() ?? [];
     if (keep) for (const d of held) this.report(d);
   }
 
   /** Report once per `about` and code. `about` is the element the message is about, or any key. */
   report(d: Report): void {
-    if (this.held) {
-      this.held.push(d);
+    const held = this.held[this.held.length - 1];
+    if (held) {
+      held.push(d);
       return;
     }
     const { about, fallback = "warn", ...rest } = d;

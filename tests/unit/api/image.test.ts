@@ -39,13 +39,14 @@ describe("Image factory", () => {
 });
 
 describe("the Load layer before layout", () => {
-  it("loads only what layout cannot read itself: a file or bytes in hand is left alone", async () => {
+  it("loads only what layout cannot read itself: a file or bytes in hand only gets its init()", async () => {
     const image = Image(pngFile()) as ImageElement;
     const init = vi.spyOn(props(image).image, "init");
     const resources = new Resources();
     image.noteLoads(resources);
-    expect(resources.noted.any).toBe(false);
+    // Its size is read in place, so no layout waits for it; `init()` still runs before it is drawn.
+    expect(resources.noted.changesSize).toBe(false);
     await resources.loadNoted();
-    expect(init).not.toHaveBeenCalled();
+    expect(init).toHaveBeenCalledTimes(1);
   });
 });

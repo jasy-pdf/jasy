@@ -297,10 +297,14 @@ export class ImageElement extends SizedPDFElement {
     forSize: boolean,
   ): { width: number; height: number } | undefined {
     const image = this.image;
-    const dims =
-      image instanceof CustomUrlImage
-        ? resources?.image(image.url, forSize)?.dimensionsNow()
-        : (image.dimensionsNow() ?? resources?.ownImage(image, forSize));
+    if (image instanceof CustomUrlImage) {
+      const dims = resources?.image(image.url, forSize)?.dimensionsNow();
+      return dims && naturalSize(dims);
+    }
+    // Asked even when the image knows its size: its `init()` still has to run before it is drawn.
+    const now = image.dimensionsNow();
+    const dims = now ?? resources?.ownImage(image, forSize);
+    if (now) resources?.ownImage(image, false);
     return dims && naturalSize(dims);
   }
 

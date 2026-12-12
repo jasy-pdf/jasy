@@ -6,9 +6,10 @@ import {
   PDFPageConfig,
   resolvePageSize,
 } from "../elements/page-element.ts";
-import { LayoutContext, PDFElement } from "../elements/pdf-element.ts";
+import { LayoutContext, PageInfo, PDFElement } from "../elements/pdf-element.ts";
 import { BoxConstraints } from "../layout/box-constraints.ts";
-import { isFragmentable, reportClipped, reportOverflow } from "../layout/fragmentation.ts";
+import { isFragmentable, reportOverflow } from "../layout/fragmentation.ts";
+import { diagnose } from "../common/diagnostics.ts";
 import { PDFObjectManager } from "../utils/pdf-object-manager.ts";
 import { resourcesOf } from "../load/resources.ts";
 import { PageRenderer } from "./page-renderer.ts";
@@ -26,9 +27,41 @@ type PhysicalPage =
       content: PDFElement;
       header: PDFElement | undefined;
       footer: PDFElement | undefined;
-      /** The body band the content was paginated into. */
-      band: number;
     };
+
+type Pagination = { physicalPages: PhysicalPage[]; section: { number: number; total: number }[] };
+
+/** The page counts a pagination came out with: the total, and each sheet's section total. */
+interface Counts {
+  total: number;
+  sections: number[];
+  key: string;
+}
+
+function countsOf(run: Pagination): Counts {
+  const sections = run.section.map((s) => s.total);
+  return {
+    total: run.physicalPages.length,
+    sections,
+    key: `${sections.length}:${sections.join(",")}`,
+  };
+}
+
+/** `info`, telling `read` when its counts are read - only content that reads them repaginates. */
+function countedInfo(info: PageInfo, read: () => void): PageInfo {
+  const { pageCount, subPageTotalPages } = info;
+  return {
+    ...info,
+    get pageCount() {
+      read();
+      return pageCount;
+    },
+    get subPageTotalPages() {
+      read();
+      return subPageTotalPages;
+    },
+  };
+}
 
 export class PDFDocumentRenderer {
   static async render(
@@ -81,17 +114,70 @@ export class PDFDocumentRenderer {
     return pagesObjectNumber;
   }
 
-  /** Splits every logical page into the physical pages it will occupy, and where each sits in its run. */
-  private static paginate(
+  /**
+   * Splits every logical page into the physical pages it will occupy, and where each sits in its run.
+   *
+   * Content that reads the page COUNT (a footer's "of 12") is built with a provisional one - this page
+   * is the last. When the count it was given and the count that came out differ, the document is
+   * paginated again with the real one until they agree, as LaTeX reruns for its page references; only
+   * documents that read the count pay for it. A count that comes round again would never agree: that
+   * is reported, and the run with the most pages is kept - it gave every band the most room.
+   */
+  private static paginate(document: PDFDocumentElement, ctx: LayoutContext): Pagination {
+    const diagnostics = ctx.diagnostics;
+    const tried = new Map<string, { counts?: Counts; pages: number }>();
+    let counts: Counts | undefined;
+    for (;;) {
+      let readsCount = false;
+      diagnostics?.hold();
+      let run: Pagination;
+      try {
+        run = PDFDocumentRenderer.paginateWith(document, ctx, counts, () => (readsCount = true));
+      } catch (error) {
+        diagnostics?.release(true);
+        throw error;
+      }
+      const next = countsOf(run);
+      const settled = !readsCount || (counts !== undefined && next.key === counts.key);
+      diagnostics?.release(settled);
+      if (settled) return run;
+      tried.set(counts?.key ?? "", { counts, pages: run.physicalPages.length });
+      if (tried.has(next.key)) {
+        const best = [...tried.values()].reduce((a, b) => (b.pages > a.pages ? b : a));
+        const kept = PDFDocumentRenderer.paginateWith(document, ctx, best.counts, () => {});
+        diagnose(diagnostics, {
+          code: "page-count-unstable",
+          severity: "warning",
+          message:
+            "The page count never settles: content that reads it changes how many pages there are " +
+            `(${[...tried.values()].map((t) => t.pages).join(", ")} pages, and round again). Kept the ` +
+            `run with ${best.pages} pages - keep a header or footer that reads pageCount the same height.`,
+        });
+        return kept;
+      }
+      counts = next;
+    }
+  }
+
+  /** One pagination, with the page counts of the run before (`counts`), or provisional ones. */
+  private static paginateWith(
     document: PDFDocumentElement,
     ctx: LayoutContext,
-  ): { physicalPages: PhysicalPage[]; section: { number: number; total: number }[] } {
+    counts: Counts | undefined,
+    readsCount: () => void,
+  ): Pagination {
     const physicalPages: PhysicalPage[] = [];
     // Where each sheet sits WITHIN the logical page it came from. Pass A already knows: one logical
     // `Page` element produces one run of sheets, so the run's length is that section's total.
     const section: { number: number; total: number }[] = [];
     for (const page of document.getProps().children) {
-      const sheets = PDFDocumentRenderer.paginateLogicalPage(page, ctx, physicalPages.length + 1);
+      const sheets = PDFDocumentRenderer.paginateLogicalPage(
+        page,
+        ctx,
+        physicalPages.length + 1,
+        counts,
+        readsCount,
+      );
       sheets.forEach((_, i) => section.push({ number: i + 1, total: sheets.length }));
       physicalPages.push(...sheets);
     }
@@ -116,6 +202,8 @@ export class PDFDocumentRenderer {
     page: PageElement,
     ctx: LayoutContext,
     firstPage: number,
+    counts: Counts | undefined,
+    readsCount: () => void,
   ): PhysicalPage[] {
     const { children, header, footer } = page.getProps();
     // Resolved here, not read back from an earlier layout pass that happened to merge it.
@@ -146,16 +234,19 @@ export class PDFDocumentRenderer {
     while (region) {
       // Header/footer repeat on every sheet, and the body flows into the band between them - built
       // for THIS sheet, with its real number: a header that is taller on page 3 leaves page 3 less
-      // room. Only the page count is not known yet; the provisional one is "this is the last page".
+      // room. The counts are the run before's, or provisional (`paginate`).
       const sheet = firstPage + pages.length;
       pageCtx.paginatingPage = sheet;
-      pageCtx.pageInfo = {
-        pageNumber: sheet,
-        pageCount: sheet,
-        subPageNumber: pages.length + 1,
-        subPageTotalPages: pages.length + 1,
-        pageSize: resolvePageSize(config),
-      };
+      pageCtx.pageInfo = countedInfo(
+        {
+          pageNumber: sheet,
+          pageCount: Math.max(sheet, counts?.total ?? 0),
+          subPageNumber: pages.length + 1,
+          subPageTotalPages: Math.max(pages.length + 1, counts?.sections[sheet - 1] ?? 0),
+          pageSize: resolvePageSize(config),
+        },
+        readsCount,
+      );
       const { bodyWidth: width, bodyHeight: height } = layoutPageBands(
         config,
         header,
@@ -167,7 +258,7 @@ export class PDFDocumentRenderer {
 
       if (!isFragmentable(region)) {
         // A non-fragmentable remainder is placed whole on its own page.
-        pages.push({ kind: "fragment", config, content: region, header, footer, band: height });
+        pages.push({ kind: "fragment", config, content: region, header, footer });
         break;
       }
 
@@ -194,11 +285,11 @@ export class PDFDocumentRenderer {
         // pass B lays it out again, so this mutation does not leak.
         const needed = region.measure(BoxConstraints.loose(width, Infinity), pageCtx).height;
         reportOverflow(region, needed, height, pageCtx);
-        pages.push({ kind: "fragment", config, content: region, header, footer, band: height });
+        pages.push({ kind: "fragment", config, content: region, header, footer });
         break;
       }
 
-      pages.push({ kind: "fragment", config, content: fitted, header, footer, band: height });
+      pages.push({ kind: "fragment", config, content: fitted, header, footer });
       region = remainder;
       isFirstRegion = false;
     }
@@ -222,59 +313,41 @@ export class PDFDocumentRenderer {
             children: [physical.content],
           });
     page.calculateLayout(new BoxConstraints(), { x: 0, y: 0 }, ctx);
-    if (physical.kind === "fragment") reportBandShrink(page, physical, ctx);
     return page;
   }
 }
 
 /**
  * Runs a layout pass. What it noted and the Load layer has not loaded yet (an image a builder created,
- * an emoji image) is loaded afterwards; when a size waited for it, the pass runs once more with it in.
- * The first run measured without it, so what it reported - or threw, an overflow under `"error"` - is
- * dropped. Never more than one repeat: what the second run notes is loaded for the drawing alone.
+ * an emoji image) is loaded afterwards; when a size waited for it, the pass runs again with it in, until
+ * a run waits for nothing - each round loads something no round had, so it ends. A discarded run's
+ * reports, or its throw (an overflow under `"error"`), are dropped: it measured without what it lacked.
  */
 async function withLoaded<T>(objectManager: PDFObjectManager, pass: () => T): Promise<T> {
   const { diagnostics } = objectManager;
   const resources = resourcesOf(objectManager);
-  diagnostics.hold();
-  let result: { value: T } | { error: unknown };
-  try {
-    result = { value: pass() };
-  } catch (error) {
-    result = { error };
+  for (let round = 1; ; round++) {
+    diagnostics.hold();
+    let outcome: { value: T } | { error: unknown };
+    try {
+      outcome = { value: pass() };
+    } catch (error) {
+      outcome = { error };
+    }
+    // The first repeat is for anything a size waited for; later ones only for URLs (`noted`).
+    const noted = resources.noted;
+    const again = round === 1 ? noted.changesSize : noted.urlChangesSize;
+    diagnostics.release(!again);
+    if (!again && "error" in outcome) throw outcome.error;
+    await resources.loadNoted(); // what only the drawing needs, too
+    if (!again) return (outcome as { value: T }).value;
+    // A builder whose URLs differ on every layout (a timestamp in the query) would never settle.
+    if (round === MAX_LOAD_ROUNDS)
+      throw new Error(
+        `@jasy/pdf: content built during layout asked for new images ${round} times in a row - a ` +
+          `builder that names a different URL on every layout (a timestamp, a random id) never settles.`,
+      );
   }
-  const repeat = resources.noted.changesSize;
-  diagnostics.release(!repeat);
-  if (!repeat && "error" in result) throw result.error;
-  await resources.loadNoted();
-  if (repeat) {
-    const value = pass();
-    await resources.loadNoted();
-    return value;
-  }
-  return (result as { value: T }).value;
 }
 
-/**
- * A header or footer that reads the page COUNT is sized against a provisional one while paginating;
- * built with the real count it can come out taller and leave the body less room than it was
- * paginated for. What then runs past the band is cut off - reported, never in silence.
- */
-function reportBandShrink(
-  page: PageElement,
-  physical: Extract<PhysicalPage, { kind: "fragment" }>,
-  ctx: LayoutContext,
-): void {
-  const band = page.bodyBand();
-  const shrunk = physical.band - band.height;
-  if (shrunk <= 1e-6) return;
-  const needs = physical.content.measure(BoxConstraints.loose(band.width, Infinity), ctx).height;
-  if (needs <= band.height + 1e-6) return;
-  reportClipped(
-    physical.header ?? physical.footer ?? physical.content,
-    `the header or footer is ${Math.round(shrunk)}pt taller than when the body was paginated (it ` +
-      `depends on the page count), so ${Math.round(needs - band.height)}pt of the body is cut off - ` +
-      `keep a header or footer that reads pageCount the same height on every page.`,
-    ctx,
-  );
-}
+const MAX_LOAD_ROUNDS = 100;

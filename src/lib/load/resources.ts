@@ -67,6 +67,8 @@ export function resourcesOf(owner: ResourceOwner): Resources {
 export class Resources {
   /** The bytes behind each URL this render fetched, whatever they were asked for as. */
   private readonly bytes = new Map<string, Uint8Array>();
+  /** A file's fetch while it runs: an emoji at the same URL waits for it instead of asking again. */
+  private readonly fetchingFile = new Map<string, Promise<Uint8Array>>();
   private readonly images = new Map<string, CustomBytesImage>();
   private readonly svgs = new Map<string, LoadedSvg>();
   /** An emoji image, or `null` for one that did not load - the text then falls back. */
@@ -79,8 +81,10 @@ export class Resources {
   private readonly notedParts = new Map<string, readonly string[]>();
   private readonly notedOwn = new Set<CustomImage>();
   private sizeNoted = false;
+  /** A size waits for a URL - something with a name, that a later layout asks for by the same one. */
+  private urlSizeNoted = false;
 
-  /** Moves whenever an image or an SVG arrives: a size measured before it is stale. */
+  /** Moves whenever something a size waited for arrives: a size measured before it is stale. */
   epoch = 0;
 
   /** `glyphsChanged`: an emoji arrived or failed, so what the metrics answer has changed. */
@@ -129,17 +133,21 @@ export class Resources {
     return dims ?? undefined;
   }
 
-  /** Whether anything was noted, and whether a size waits for it. */
-  get noted(): { any: boolean; changesSize: boolean } {
+  /**
+   * Whether anything was noted, whether a size waits for it, and whether a size waits for a URL. An
+   * author's own image is known by identity: one a builder creates anew on every layout is new on every
+   * layout, so only URLs can keep a layout repeating.
+   */
+  get noted(): { any: boolean; changesSize: boolean; urlChangesSize: boolean } {
     const any = this.notedUrls.size > 0 || this.notedOwn.size > 0;
-    return { any, changesSize: any && this.sizeNoted };
+    return { any, changesSize: any && this.sizeNoted, urlChangesSize: this.urlSizeNoted };
   }
 
   private note(url: string, kind: Kind, forSize: boolean): void {
     let kinds = this.notedUrls.get(url);
     if (!kinds) this.notedUrls.set(url, (kinds = new Set()));
     kinds.add(kind);
-    if (forSize) this.sizeNoted = true;
+    if (forSize) this.sizeNoted = this.urlSizeNoted = true;
   }
 
   /**
@@ -151,17 +159,20 @@ export class Resources {
     const urls = [...this.notedUrls];
     const parts = new Map(this.notedParts);
     const own = [...this.notedOwn];
+    const sized = this.sizeNoted;
     this.notedUrls.clear();
     this.notedParts.clear();
     this.notedOwn.clear();
-    this.sizeNoted = false;
+    this.sizeNoted = this.urlSizeNoted = false;
     if (urls.length === 0 && own.length === 0) return;
 
     await Promise.all([
       ...urls.map(([url, kinds]) => this.loadUrl(url, kinds, parts.get(url))),
       ...own.map((image) => this.loadOwn(image)),
     ]);
-    this.epoch++;
+    // Only what a size waited for moves the epoch: a layout keeps what it built (a Flow its filled
+    // Regions) across a load that only the drawing needed.
+    if (sized) this.epoch++;
     if (urls.some(([, kinds]) => kinds.has("emoji"))) this.glyphsChanged();
   }
 
@@ -173,8 +184,8 @@ export class Resources {
       try {
         // An emoji alone takes the shared, short-fused fetch; a file the document needs, the full one.
         bytes = await (asFile
-          ? fetchBytes(url, kinds.has("svg") ? "SVG" : "image", ImageUrlError, IMAGE_FETCH_LIMITS)
-          : fetchEmoji(url));
+          ? this.fetchFile(url, kinds)
+          : (this.fetchingFile.get(url) ?? fetchEmoji(url)));
         this.bytes.set(url, bytes);
       } catch (e) {
         if (!(e instanceof ImageUrlError)) throw e;
@@ -193,6 +204,16 @@ export class Resources {
     if (failure && asFile) throw failure;
     if (kinds.has("image")) this.readImage(url, bytes!);
     if (kinds.has("svg")) this.readSvg(url, bytes!);
+  }
+
+  private fetchFile(url: string, kinds: Set<Kind>): Promise<Uint8Array> {
+    let pending = this.fetchingFile.get(url);
+    if (!pending) {
+      const what = kinds.has("svg") ? "SVG" : "image";
+      pending = fetchBytes(url, what, ImageUrlError, IMAGE_FETCH_LIMITS);
+      this.fetchingFile.set(url, pending);
+    }
+    return pending;
   }
 
   private readImage(url: string, bytes: Uint8Array): void {

@@ -376,10 +376,11 @@ yourself computing an advance, a baseline or a fit anywhere else, stop.
 - `%` children in a flex line resolve against **the line minus its gaps**, in BOTH the measure and the
   wrap pass; a mismatch wrapped the third of three 33% chips for no reason.
 - Page numbers are drawn after the whole document is paginated, so `pageCount` exists on page 1.
-  Pagination builds each page's header and footer with that page's real NUMBER, so a header taller
-  on page 3 gets page 3's body paginated around it. Only the COUNT is provisional ("this is the last
-  page"): dynamic body content reserves its box from that build, and a header that GROWS with the
-  real count clips the body - reported as `overflow-clipped`, never silent.
+  Pagination builds each page's header and footer with that page's real NUMBER; the COUNT is
+  provisional ("this is the last page") and, when something READ it, the document is paginated again
+  with the real count until the two agree (LaTeX's rerun; `countedInfo` notices the read, so a document
+  without "of N" paginates once). A count that cycles is `page-count-unstable`, the run with the most
+  pages is drawn. Never check a band AFTER pagination instead: a body that flex-shrinks into it fits.
 
 **Glyph metric ≠ line metric** - see the font-verticals section above. Never invent a constant; that is
 how `BASELINE_RATIO = 683/1000` happened. Test with an ALL-CAPS word in a bordered box.
@@ -560,8 +561,10 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
   `Resources` per render, created by the Load layer and handed to the object manager (which imports
   only its TYPE, or the writer would pull in elements and the SVG reader), each URL fetched once
   whatever it is used as. Layout only READS it; what it
-  asks for and does not find is NOTED, and the driver loads it and lays that pass out once more - never
-  more (`withLoaded` in the page driver; the first run's diagnostics are dropped). That is how an image
+  asks for and does not find is NOTED, and the driver loads it and lays that pass out again, until a run
+  waits for nothing (`withLoaded`; a discarded run's diagnostics are dropped) - each round loads something
+  new, so it ends; ONE repeat was not enough, the repeat can reach a page whose header nobody loaded.
+  Only a load a size waited for moves `loadEpoch`, or a Flow rebuilt its template and lost its content. That is how an image
   a `PageBuilder` builds on page 3 alone is drawn at its real ratio. A new size input from the network
   goes through `Resources` and the `loadEpoch` in the layout-cache key. Emoji images are the one
   exception to "per render": kept process-wide (successes only), one CDN file per emoji.
