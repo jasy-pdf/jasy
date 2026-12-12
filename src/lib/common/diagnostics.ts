@@ -25,12 +25,15 @@ export type DiagnosticCode =
   | "overflow-wide"
   /** Characters no font could draw, removed (PDF/A forbids `.notdef`). */
   | "missing-glyphs"
-  /** An image whose own size was not known at layout (a URL first built in a `PageBuilder`), so the
-   *  axis it would have derived fills what it is offered instead. */
+  /** An image whose own size was not known at layout (a `CustomImage` a builder creates anew on every
+   *  layout, so it cannot be loaded before it is placed): the axis it would have derived fills what it
+   *  is offered instead. */
   | "image-unsized"
   /** A `%` size or inset where the axis it resolves against is open (a `%` height in a Column that
    *  grows with its content), so it does nothing. */
-  | "percent-unresolved";
+  | "percent-unresolved"
+  /** Content that reads the page count changes how many pages there are, round and round. */
+  | "page-count-unstable";
 
 export interface Diagnostic {
   code: DiagnosticCode;
@@ -51,16 +54,40 @@ type Fallback = "warn" | "silent";
 
 const EXCERPT = 40;
 
+type Report = Omit<Diagnostic, "element" | "text"> & { about?: object; fallback?: Fallback };
+
 export class Diagnostics {
   private handler?: DiagnosticHandler;
   private readonly seen = new WeakMap<object, Set<DiagnosticCode>>();
+  /** One buffer per open `hold`, innermost last: a repeated pass may run inside another. */
+  private readonly held: Report[][] = [];
 
   setHandler(handler: DiagnosticHandler | undefined): void {
     this.handler = handler;
   }
 
+  /**
+   * Keeps what is reported from now on until `release`: a layout that may be repeated once more is
+   * loaded measured without what it waited for, and what it found then is not the document's.
+   */
+  hold(): void {
+    this.held.push([]);
+  }
+
+  /** Ends the innermost `hold`: reports what was kept (`keep`) - to the hold around it, if any - or
+   *  drops it, since the repeated layout reports again. */
+  release(keep: boolean): void {
+    const held = this.held.pop() ?? [];
+    if (keep) for (const d of held) this.report(d);
+  }
+
   /** Report once per `about` and code. `about` is the element the message is about, or any key. */
-  report(d: Omit<Diagnostic, "element" | "text"> & { about?: object; fallback?: Fallback }): void {
+  report(d: Report): void {
+    const held = this.held[this.held.length - 1];
+    if (held) {
+      held.push(d);
+      return;
+    }
     const { about, fallback = "warn", ...rest } = d;
     if (about) {
       const codes = this.seen.get(about) ?? new Set<DiagnosticCode>();

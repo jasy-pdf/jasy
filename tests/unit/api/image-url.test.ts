@@ -10,8 +10,8 @@ import {
 import { SvgElement } from "../../../src/lib/elements/svg-element.ts";
 import { ImageUrlError, type ImageElement } from "../../../src/lib/elements/image-element.ts";
 
-// An image from a URL is fetched when the document renders, with the same timeout and size ceiling as a
-// font from a URL. What it is comes from its bytes, never from the address. `fetch` is stubbed: no test
+// An image from a URL is fetched by the Load layer when the document renders, with the same timeout and
+// size ceiling as a font from a URL. What it is comes from its bytes, never from the address. `fetch` is stubbed: no test
 // may reach the network - except a `data:` URL, which never leaves the process.
 
 // A valid 1x1 PNG.
@@ -45,7 +45,7 @@ describe("an image from a URL", () => {
     const fetch = stubFetch(() => ok(PNG));
     const pdf = await pdfOf(Image("https://x.example/photo?id=7", { width: 20 }));
     expect(pdf).toMatch(/\/Subtype \/Image/);
-    // The size pass before layout and the renderer share one fetch.
+    // Layout and the renderer read the one fetch.
     expect(fetch).toHaveBeenCalledOnce();
   });
 
@@ -119,14 +119,11 @@ describe("an SVG from a URL", () => {
     expect(pdf).toMatch(/\bre\b|\bm\b/); // the rectangle's path
   });
 
-  it("asks for its whole box when it sits in content built during layout", async () => {
+  it("keeps its ratio when it sits in content built during layout", async () => {
     stubFetch(() => ok(text(SVG)));
-    const inBuilder = (opts: { width?: number; height?: number; aspectRatio?: number }) =>
-      renderToBytes(Document([Page([PageBuilder(() => Svg("https://x.example/logo.svg", opts))])]));
-    await expect(inBuilder({ width: 40 })).rejects.toThrow(
-      /built during layout .* width and a height/,
-    );
-    await expect(inBuilder({ width: 40, aspectRatio: 2 })).resolves.toBeInstanceOf(Uint8Array);
+    const svg = Svg("https://x.example/logo.svg", { width: 40 }) as SvgElement;
+    await renderToBytes(Document([Page([PageBuilder(() => svg)])]));
+    expect(svg.getProps().height).toBe(20);
   });
 
   it("stops the render naming the URL when the link is dead or the file is no SVG", async () => {

@@ -20,7 +20,8 @@ import type { LayoutContext } from "../elements/pdf-element.ts";
  * - Context values compare by IDENTITY. Code that derives one (a merged text style) returns the same
  *   object for the same input, or every element below it misses.
  * - `fontEpoch` moves when a font face is added, and kerning can be switched on the same metrics; both
- *   change widths.
+ *   change widths. `loadEpoch` moves when an image or an SVG from a URL arrives: a size measured before
+ *   it is stale.
  *
  * The same key, without the constraints, decides when a subtree built at layout time can be reused
  * (`BuiltFromContext`, below).
@@ -37,6 +38,7 @@ export const layoutCache = {
 interface ContextKey {
   metrics: LayoutContext["metrics"];
   fontEpoch: number;
+  loadEpoch: number;
   kerning: boolean | undefined;
   textStyle: LayoutContext["textStyle"];
   pageConfig: LayoutContext["pageConfig"] | undefined;
@@ -47,6 +49,7 @@ interface ContextKey {
 const contextKeyOf = (ctx: LayoutContext, onPage: boolean): ContextKey => ({
   metrics: ctx.metrics,
   fontEpoch: ctx.metrics?.fontEpoch ?? 0,
+  loadEpoch: ctx.metrics?.resources?.epoch ?? 0,
   kerning: ctx.metrics?.kerningEnabled,
   textStyle: ctx.textStyle,
   pageConfig: onPage ? ctx.pageConfig : undefined,
@@ -57,6 +60,7 @@ const contextKeyOf = (ctx: LayoutContext, onPage: boolean): ContextKey => ({
 const sameContext = (a: ContextKey, b: ContextKey): boolean =>
   a.metrics === b.metrics &&
   a.fontEpoch === b.fontEpoch &&
+  a.loadEpoch === b.loadEpoch &&
   a.kerning === b.kerning &&
   a.textStyle === b.textStyle &&
   a.pageConfig === b.pageConfig &&

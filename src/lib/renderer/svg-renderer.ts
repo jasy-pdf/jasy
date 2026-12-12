@@ -15,9 +15,14 @@ export class SvgRenderer {
     objectManager: PDFObjectManager,
     scope: RenderScope,
   ): Promise<IRNode[]> {
-    await element.load(); // an SVG from a URL; already done when the pre-layout pass reached it
-    const { x: ownX, y: ownY, width, height, source, alt } = element.getProps();
-    if (source === undefined) throw new Error("@jasy/pdf: an SVG was drawn before it was loaded");
+    const { x: ownX, y: ownY, width, height, url, alt } = element.getProps();
+    // An SVG from a URL is read from what the Load layer fetched; markup in hand is its own.
+    const source =
+      url === undefined
+        ? element.getProps().source
+        : objectManager.resources?.svg(url, false)?.source;
+    if (source === undefined)
+      throw new Error(`@jasy/pdf: the SVG at ${url} was drawn before it was loaded`);
     // Its own position is relative to `scope.origin`; the IR wants page coordinates.
     const x = scope.origin.x + (ownX ?? 0);
     const y = scope.origin.y + (ownY ?? 0);

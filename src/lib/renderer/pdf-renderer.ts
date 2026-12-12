@@ -68,9 +68,8 @@ import { ColumnSpanRenderer } from "./column-span-renderer.ts";
 import { RotatedElement } from "../elements/layout/rotated-element.ts";
 import { RotatedBoxElement } from "../elements/layout/rotated-box-element.ts";
 import { RotatedRenderer } from "./rotated-renderer.ts";
-import { collectImageElements } from "../layout/collect-images.ts";
-import { preloadStandardFonts } from "../utils/afm-parser.ts";
-import type { LayoutContext, PDFElement } from "../elements/pdf-element.ts";
+import { prepareLayout } from "../load/prepare.ts";
+import type { LayoutContext } from "../elements/pdf-element.ts";
 import { DEFAULT_TEXT_STYLE, mergeTextStyle } from "../text/text-style.ts";
 
 export class PDFRenderer {
@@ -118,7 +117,7 @@ export class PDFRenderer {
 
     let pdfContent = "";
 
-    await prepareLayout(document);
+    await prepareLayout(document, objectManager);
     const ctx: LayoutContext = {
       ...layoutContext(document, objectManager),
       onOverflow: objectManager.getOverflowPolicy(),
@@ -212,17 +211,6 @@ export class PDFRenderer {
 
     return pdfContent;
   }
-}
-
-/**
- * What layout needs loaded before it starts, since it runs synchronously: the standard font metrics,
- * and every image's intrinsic pixel size (so a width-only image gets a proportional height).
- * `resolveIntrinsicSize` is idempotent, so the renderer reuses what was resolved.
- */
-export async function prepareLayout(root: PDFElement): Promise<void> {
-  await preloadStandardFonts();
-  const images = collectImageElements(root);
-  if (images.length > 0) await Promise.all(images.map((img) => img.resolveIntrinsicSize()));
 }
 
 /**

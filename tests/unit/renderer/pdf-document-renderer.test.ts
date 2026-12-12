@@ -1,3 +1,5 @@
+import { Resources } from "../../../src/lib/load/resources.ts";
+import { Diagnostics } from "../../../src/lib/common/diagnostics.ts";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PDFDocumentRenderer } from "../../../src/lib/renderer/pdf-document-renderer";
 import { PDFObjectManager } from "../../../src/lib/utils/pdf-object-manager";
@@ -37,6 +39,8 @@ describe("PDFDocumentRenderer", () => {
       addObject: vi.fn().mockReturnValue(1),
       setParentObjectNumber: vi.fn(),
       replaceObject: vi.fn(),
+      resources: new Resources(),
+      diagnostics: new Diagnostics(),
     } as unknown as PDFObjectManager;
 
     const pagesObjectNumber = await PDFDocumentRenderer.render(
@@ -77,6 +81,8 @@ describe("PDFDocumentRenderer", () => {
       addObject: vi.fn().mockReturnValue(1),
       setParentObjectNumber: vi.fn(),
       replaceObject: vi.fn(),
+      resources: new Resources(),
+      diagnostics: new Diagnostics(),
     } as unknown as PDFObjectManager;
 
     const pagesObjectNumber = await PDFDocumentRenderer.render(

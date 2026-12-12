@@ -5,19 +5,8 @@ import { resolvePageSize } from "../page-element.ts";
 /**
  * Builds its subtree from the page it lands on, so a header, a footer or plain body content can show
  * `pageNumber` / `pageCount`. The closure runs on EVERY layout, because the numbers differ between the
- * two driver passes: pagination has to size the element before the page total exists, so it builds
- * against a provisional "1 of 1"; the render pass then rebuilds it with the real `PageInfo`.
- *
- * Two consequences, and neither is magic - both come from the same chicken-and-egg: the content decides
- * the page count that the content displays.
- *
- * 1. In the flowing BODY the box is reserved by the provisional build, so a much wider final string
- *    (`"9 of 10"` vs `"1 of 1"`) can paint slightly past it. Keep dynamic body content roughly constant
- *    in width.
- * 2. A header/footer is re-laid out per page, so its real height is honoured - but the BODY band was
- *    already sized against the provisional build. A later page whose header is SHORTER simply gains
- *    room (harmless). A later page whose header is TALLER shrinks the band its body was measured for,
- *    and that body can overflow. So: a conditional header may shrink on later pages, never grow.
+ * two driver passes: pagination knows each page's number, and the count once it has been paginated with
+ * it (the driver repeats pagination when the count is read); the render pass builds with the final ones.
  */
 export class PageBuilderElement extends PDFElement {
   static override readonly displayName: string = "PageBuilder";
@@ -29,7 +18,7 @@ export class PageBuilderElement extends PDFElement {
     this.build = build;
   }
 
-  /** The real page info during the render pass; a provisional "1 of 1" while paginating. */
+  /** The page info it is laid out with; "1 of 1" when laid out outside a document (`measure`). */
   private infoFrom(ctx: LayoutContext): PageInfo {
     return (
       ctx.pageInfo ?? {
@@ -57,9 +46,9 @@ export class PageBuilderElement extends PDFElement {
     return this.build(this.infoFrom(ctx)).measure(constraints, ctx);
   }
 
-  // Named `composed` (not `child`) like DeferredElement: the pre-layout image walk keys on `child`, and
-  // this subtree does not exist yet when it runs. An Image built here reads its own size when layout
-  // asks; only one from a URL cannot, and reports `image-unsized`.
+  // Named `composed` (not `child`) like DeferredElement: the image walk before layout keys on `child`,
+  // and this subtree does not exist yet when it runs. What an Image built here needs loaded, its layout
+  // notes, and the driver loads it and lays the page out again (`Resources`).
   override layoutChildren(): readonly PDFElement[] {
     return this.composed ? [this.composed] : [];
   }

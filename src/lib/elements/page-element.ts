@@ -149,7 +149,7 @@ export class PageElement extends PDFElement {
       textStyle: ctx.textStyle,
       onOverflow: ctx.onOverflow,
       diagnostics: ctx.diagnostics,
-      pageInfo: ctx.pageInfo, // the render pass supplies it; absent during pagination
+      pageInfo: ctx.pageInfo, // final in the render pass; a provisional count while paginating
     };
 
     // The PAGE is a positioning frame, and the frame is the content box - not the body region left

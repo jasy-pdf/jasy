@@ -12,8 +12,8 @@ import {
   percentBounds,
 } from "../layout/box-constraints.ts";
 import { LayoutContext, SizedPDFElement } from "./pdf-element.ts";
-import { IMAGE_FETCH_LIMITS, ImageUrlError, isImageUrl } from "./image-element.ts";
-import { fetchBytes } from "../utils/fetch-bytes.ts";
+import { isImageUrl } from "./image-element.ts";
+import type { Resources } from "../load/resources.ts";
 
 /** Markup, a URL (`http(s):`, `data:`), a file path (Node only), or the file's bytes. */
 export type SvgSource = string | Uint8Array;
@@ -53,16 +53,14 @@ function readSource(path: string): Uint8Array {
  * Unlike a bitmap it needs no decoder, so its intrinsic size is known SYNCHRONOUSLY, in the
  * constructor - which also means a broken file fails on the line that asked for it rather than deep
  * inside a later render, the same bargain `addFont` makes. An SVG from a URL is the exception: like
- * an image from a URL it is fetched when the document renders (`resolveIntrinsicSize`, or the
- * renderer for a subtree built during layout), and a dead link stops the render naming it.
+ * an image from a URL it is fetched by the Load layer (`Resources`) and read from there, and a dead
+ * link stops the render naming it.
  */
 export class SvgElement extends SizedPDFElement {
   static override readonly displayName: string = "Svg";
   private source?: string;
   private intrinsic?: SvgSize;
   private readonly url?: string;
-  private loading?: Promise<void>;
-  private failed = false;
   private alt?: string;
   private requested: { width?: number; height?: number };
   private sizing: SizingParams;
@@ -99,48 +97,6 @@ export class SvgElement extends SizedPDFElement {
     this.source = source;
   }
 
-  /**
-   * Fetches and parses an SVG from a URL - once per render, however often it is asked. A no-op
-   * otherwise. A failure sticks for that render only: `fresh` (a new render begins) asks again.
-   */
-  async load(fresh = false): Promise<void> {
-    const url = this.url;
-    if (url === undefined) return;
-    if (fresh && this.failed) this.loading = undefined;
-    this.loading ??= fetchBytes(url, "SVG", ImageUrlError, IMAGE_FETCH_LIMITS)
-      .then((bytes) => {
-        try {
-          this.parse(new TextDecoder().decode(bytes));
-        } catch (e) {
-          throw new ImageUrlError(
-            `the SVG at ${url} could not be read: ${String((e as Error)?.message ?? e)}`,
-          );
-        }
-      })
-      .then(
-        () => {
-          this.failed = false;
-        },
-        (e: unknown) => {
-          this.failed = true;
-          throw e;
-        },
-      );
-    await this.loading;
-  }
-
-  /**
-   * The pre-layout pass, as for an `ImageElement`: best-effort, so a failure leaves the size unknown
-   * and the renderer, which loads again, surfaces the real error.
-   */
-  async resolveIntrinsicSize(): Promise<void> {
-    try {
-      await this.load(true); // a render begins here
-    } catch {
-      // the renderer reports it
-    }
-  }
-
   override getProps() {
     return {
       x: this.x,
@@ -148,6 +104,7 @@ export class SvgElement extends SizedPDFElement {
       width: this.width,
       height: this.height,
       source: this.source,
+      url: this.url,
       intrinsic: this.intrinsic,
       alt: this.alt,
     };
@@ -159,7 +116,7 @@ export class SvgElement extends SizedPDFElement {
 
   calculateLayout(constraints: BoxConstraints, offset: Offset, ctx: LayoutContext): Size {
     reportUnresolvedPercent(this, this.specs(), constraints, ctx);
-    const size = this.sizeFor(constraints);
+    const size = this.sizeFor(constraints, ctx);
     this.x = offset.x;
     this.y = offset.y;
     this.width = size.width;
@@ -167,8 +124,23 @@ export class SvgElement extends SizedPDFElement {
     return size;
   }
 
-  protected override computeSize(constraints: BoxConstraints): Size {
-    return this.sizeFor(constraints);
+  protected override computeSize(constraints: BoxConstraints, ctx: LayoutContext): Size {
+    return this.sizeFor(constraints, ctx);
+  }
+
+  /** Its own size: parsed from markup in hand, or from what the Load layer fetched - noted if not yet. */
+  private own(ctx: LayoutContext, forSize: boolean): SvgSize | undefined {
+    return this.ownFrom(ctx.metrics?.resources, forSize);
+  }
+
+  /** Notes what it needs loaded, before anything is laid out - the same question layout asks. */
+  noteLoads(resources: Resources): void {
+    this.ownFrom(resources, true);
+  }
+
+  private ownFrom(resources: Resources | undefined, forSize: boolean): SvgSize | undefined {
+    if (this.url === undefined) return this.intrinsic;
+    return resources?.svg(this.url, forSize)?.size;
   }
 
   /** What it was asked for, per axis. */
@@ -183,31 +155,16 @@ export class SvgElement extends SizedPDFElement {
   }
 
   /** Its size under these constraints - the one computation both `measure` and layout use. */
-  private sizeFor(constraints: BoxConstraints): Size {
+  private sizeFor(constraints: BoxConstraints, ctx: LayoutContext): Size {
     const specs = this.specs();
     const resolved = resolveSize(specs.width, specs.height, this.sizing.aspectRatio, constraints);
     let w = resolved.width;
     let h = resolved.height;
     const bounds = resolved.constraints;
 
-    // An SVG from a URL that was never fetched sits in content built DURING layout (a PageBuilder, an auto
-    // table column), which the pass before layout cannot reach. Its ratio is unknown here, so it needs
-    // its whole box - a named error instead of a drawing sized to nothing. A FAILED fetch is not this
-    // case: the renderer reports that one by its URL.
-    if (
-      this.url !== undefined &&
-      this.loading === undefined &&
-      (w === undefined || h === undefined)
-    ) {
-      throw new ImageUrlError(
-        `the SVG at ${this.url} sits in content built during layout (a PageBuilder or an auto table ` +
-          `column), where its size cannot be read before it is placed - give it both a width and a ` +
-          `height, or an aspectRatio`,
-      );
-    }
     // Its own ratio fills an open axis, as for a bitmap - which needs a decode pass for it; an SVG
     // knows it from its viewBox. Unsized, it is its own size scaled down to fit: a 24pt icon stays 24pt.
-    const intrinsic = this.intrinsic ?? { width: 0, height: 0 };
+    const intrinsic = this.own(ctx, w === undefined || h === undefined) ?? { width: 0, height: 0 };
     if (this.sizing.aspectRatio === undefined && intrinsic.width > 0 && intrinsic.height > 0) {
       ({ width: w, height: h } = sizeAtOwnRatio(w, h, intrinsic, bounds));
     }

@@ -49,7 +49,7 @@ export interface LayoutContext {
   metrics: FontMetrics;
   pageConfig: PDFPageConfig;
   /** The page a `PageBuilder` is being laid out on. Only the render pass knows the real numbers, so
-   *  during pagination this is absent and a `PageBuilder` builds against a provisional "1 of 1". */
+   *  pagination sets the real page number with a provisional count until the real one is known. */
   pageInfo?: PageInfo;
   /** The nearest enclosing positioning frame, if any (set by a `relative` Box). */
   frame?: PositioningFrame;
