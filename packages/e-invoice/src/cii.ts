@@ -312,6 +312,15 @@ export function toCII(
   computed: ComputedInvoice,
   profile: CiiProfile = "en16931",
 ): string {
+  // XRechnung reads CII against D16B, where InvoiceReferencedDocument occurs once; Factur-X 1.08 widened
+  // it to any number. Dropping the rest would hide a correction's originals, so refuse instead.
+  const preceding = invoice.precedingInvoices?.length ?? 0;
+  if (profile === "xrechnung" && preceding > 1) {
+    throw new Error(
+      `XRechnung in CII holds one preceding invoice (BG-3), this invoice names ${preceding}. ` +
+        "Write it as UBL (toUBL), which holds any number, or name one.",
+    );
+  }
   // BG-1. SubjectCode follows Content in NoteType, and says what the note is ABOUT (BT-21).
   const notes = (invoice.notes ?? []).map((n) =>
     wrap("ram:IncludedNote", [
