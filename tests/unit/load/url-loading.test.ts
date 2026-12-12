@@ -327,7 +327,13 @@ describe("one URL in two roles", () => {
 });
 
 describe("the layers", () => {
-  it("the writer does not reach elements or the SVG reader through the Load layer", () => {
+  const files = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      return statSync(path).isDirectory() ? files(path) : path.endsWith(".ts") ? [path] : [];
+    });
+
+  it("the writer and its page and catalog assembly reach no element, no layout, no SVG reader", () => {
     // Every module the writer loads at run time, following value imports (an `import type` is erased).
     const seen = new Set<string>();
     // The field faces are the documented exception: they draw through the producers.
@@ -339,15 +345,10 @@ describe("the layers", () => {
         if (!names) walk(join(dirname(file), from!));
     };
     walk("src/lib/utils/pdf-object-manager.ts");
+    for (const file of files("src/lib/writer")) walk(file);
     expect(seen.size).toBeGreaterThan(10);
-    expect([...seen].filter((f) => /src\/lib\/(elements|svg)\//.test(f))).toEqual([]);
+    expect([...seen].filter((f) => /src\/lib\/(elements|svg|layout)\//.test(f))).toEqual([]);
   });
-
-  const files = (dir: string): string[] =>
-    readdirSync(dir).flatMap((name) => {
-      const path = join(dir, name);
-      return statSync(path).isDirectory() ? files(path) : path.endsWith(".ts") ? [path] : [];
-    });
 
   it("no element and no renderer fetches or loads - only the Load layer does", () => {
     const offenders = [...files("src/lib/elements"), ...files("src/lib/renderer")].filter((path) =>
