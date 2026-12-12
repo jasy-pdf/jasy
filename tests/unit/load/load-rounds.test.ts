@@ -15,6 +15,7 @@ import {
   renderToBytes,
 } from "../../../src/lib/api/index.ts";
 import { CustomBytesImage } from "../../../src/lib/elements/image-element.ts";
+import { Resources } from "../../../src/lib/load/resources.ts";
 import { drawnNodes } from "../support/drawn.ts";
 import { buildTestTtf } from "../utils/ttf-fixture.ts";
 
@@ -142,5 +143,24 @@ describe("loading around layout", () => {
           expect(n.y + n.height).toBeLessThanOrEqual(380 + 1e-6);
         }
     expect(drawn).toBe(7);
+  });
+
+  it("an own image created anew on every layout ends the repeats without moving the epoch", async () => {
+    class Lazy extends CustomBytesImage {
+      override dimensionsNow() {
+        return undefined;
+      }
+    }
+    const bytes = await png(40, 20);
+    const resources = new Resources();
+    resources.ownImage(new Lazy(bytes), true);
+    expect(resources.noted.changesSize).toBe(true);
+    await resources.loadNoted();
+    const epoch = resources.epoch;
+    // The next layout reads nothing the load brought: a new image again.
+    resources.ownImage(new Lazy(bytes), true);
+    expect(resources.noted.changesSize).toBe(false);
+    await resources.loadNoted();
+    expect(resources.epoch).toBe(epoch);
   });
 });

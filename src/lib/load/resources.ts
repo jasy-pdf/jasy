@@ -166,7 +166,7 @@ export class Resources {
     const urls = [...this.notedUrls];
     const parts = new Map(this.notedParts);
     const own = [...this.notedOwn];
-    const sized = this.sizeNoted;
+    const sized = this.noted.changesSize;
     if (this.ownSizeNoted) {
       this.ownLoaded = new Set(own);
       this.ownLoadUsed = false;
@@ -181,8 +181,8 @@ export class Resources {
       ...urls.map(([url, kinds]) => this.loadUrl(url, kinds, parts.get(url))),
       ...own.map((image) => this.loadOwn(image)),
     ]);
-    // Only what a size waited for moves the epoch: a layout keeps what it built (a Flow its filled
-    // Regions) across a load that only the drawing needed.
+    // Only a load the layout repeats for moves the epoch: a layout keeps what it built (a Flow its
+    // filled Regions) across a load that only the drawing needed.
     if (sized) this.epoch++;
     if (urls.some(([, kinds]) => kinds.has("emoji"))) this.glyphsChanged();
   }
