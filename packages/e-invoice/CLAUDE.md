@@ -131,8 +131,14 @@ silently would hide a typo.
      EN 16931 schematron plus the KoSIT XRechnung rules (compiled, `packages/cli/assets/validation/`).
      It caught BR-DE-18 (the line break after the last Skonto line) that no test of ours had. Run it on
      EVERY profile and syntax, and pass the profile to `toUBL` - it defaults to EN 16931.
-   - **The full KoSIT validator runs on server02 and is Flo's run.** Nothing here is "done" until he
-     has run it.
+   - **CI runs them all on every PR** (`Official validators`): `scripts/validation-set.mjs` writes a real
+     invoice (`hard-numbers.ts`) and the maximal one in both profiles and syntaxes, plus two files that
+     must FAIL; `scripts/validators.mjs` (root) runs veraPDF, xmllint and the full KoSIT validator with
+     the XRechnung configuration over them. Locally: the same two commands, with `VERAPDF`, `KOSIT_JAR`,
+     `KOSIT_CONFIG` set (versions and checksums in `.github/workflows/pr.yml`).
+   - **KoSIT reads CII against D16B, not Factur-X 1.08.** They differ: D16B holds ONE
+     `InvoiceReferencedDocument`, Factur-X any number, so `toCII` refuses a second one for XRechnung. An
+     XSD check against our vendored Factur-X schema does not find such a difference; KoSIT does.
 
 A demo render goes to `claude-data/out/<topic>/` and its path is named in the report, every time.
 

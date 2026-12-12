@@ -76,6 +76,51 @@ jobs:
       # dependents can't resolve its types. pnpm builds in topological order (engine first).
       - run: pnpm -r --include-workspace-root build
 
+  validators:
+    name: Official validators
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      KOSIT_VERSION: "1.6.3"
+      KOSIT_CONFIG_RELEASE: "2026-08-31"
+      KOSIT_CONFIG_ZIP: xrechnung-3.0.2-validator-configuration-2026-08-31.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: sudo apt-get install -y --no-install-recommends libxml2-utils
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r --include-workspace-root build
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.jasy/verapdf
+            ~/kosit
+          key: validators-${{ env.KOSIT_VERSION }}-${{ env.KOSIT_CONFIG_RELEASE }}-verapdf-1
+      # veraPDF through our own CLI, the way a user installs it; KoSIT pinned and checksummed.
+      - name: Install validators
+        run: |
+          [ -x ~/.jasy/verapdf/verapdf ] || node packages/cli/dist/index.js verapdf --install
+          if [ ! -f ~/kosit/validator.jar ]; then
+            mkdir -p ~/kosit/config
+            curl -fsSLo ~/kosit/validator.jar "https://github.com/itplr-kosit/validator/releases/download/v$KOSIT_VERSION/validator-$KOSIT_VERSION-standalone.jar"
+            curl -fsSLo ~/kosit/config.zip "https://github.com/itplr-kosit/validator-configuration-xrechnung/releases/download/v$KOSIT_CONFIG_RELEASE/$KOSIT_CONFIG_ZIP"
+            echo "799e64befca97d4080e03608c80b85dd5a5ecc5f4ae4f35d1116ec2855b9a7c9  $HOME/kosit/validator.jar" | sha256sum -c
+            echo "2530cd107c414511c5d0462ec10f886910395abfca820db82e83d70bf01221a8  $HOME/kosit/config.zip" | sha256sum -c
+            unzip -q ~/kosit/config.zip -d ~/kosit/config
+          fi
+      - run: node packages/e-invoice/scripts/validation-set.mjs validation
+      - run: >-
+          VERAPDF=$HOME/.jasy/verapdf/verapdf KOSIT_JAR=$HOME/kosit/validator.jar
+          KOSIT_CONFIG=$HOME/kosit/config node scripts/validators.mjs validation
+
   test:
     name: Test (changed)
     needs: build
