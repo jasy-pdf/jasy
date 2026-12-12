@@ -317,7 +317,9 @@ rendering. This is the standing visual check; prefer it over one-off `scripts/ru
 - `pnpm run lint` (oxlint) + `pnpm run fmt:check` (oxfmt `--check`); `pnpm run fmt` formats. **Run `pnpm run fmt`
   before committing** — CI fails on unformatted files.
 - **CI** (`.github/workflows/`): `pr.yml` = the PR gate (PR-title lint → lint+fmt → build →
-  only-changed tests via `vitest --changed`, staged + fail-fast, Node 24); `ci.yml` = full suite on `main`
+  only-changed tests via `vitest --changed`, staged + fail-fast, Node 24; beside the tests the
+  official validators - veraPDF, xmllint, KoSIT - over the e-invoice validation set, see
+  `packages/e-invoice/CLAUDE.md`); `ci.yml` = full suite on `main`
   (Node 22 + 24); `release.yml` = publish + GitHub Release on a `<pkg>-v*` tag.
 - `pnpm run manual-test` — compiles via `tsconfig.test.json`, copies AFM assets, runs
   `tests/manual/index.ts` (renders the `showcase.ts` capability demo). `tests/manual/` is **gitignored**

@@ -49,6 +49,21 @@ describe("XRechnung profile", () => {
     expect(en).not.toContain("BusinessProcess");
   });
 
+  it("writes one preceding invoice in CII, as the XRechnung schema (CII D16B) allows, and refuses two", () => {
+    const one: Invoice = { ...complete, precedingInvoices: [{ number: "RE-0" }] };
+    const two: Invoice = {
+      ...complete,
+      precedingInvoices: [{ number: "RE-0" }, { number: "RE-00" }],
+    };
+    const count = (xml: string) => xml.split("<ram:InvoiceReferencedDocument>").length - 1;
+    expect(count(toCII(one, computeInvoice(one), "xrechnung"))).toBe(1);
+    expect(() => toCII(two, computeInvoice(two), "xrechnung")).toThrow(
+      /one preceding invoice.*UBL/,
+    );
+    // Factur-X 1.08, which the EN 16931 profile follows, allows any number.
+    expect(count(toCII(two, computeInvoice(two), "en16931"))).toBe(2);
+  });
+
   it("pre-check passes a complete invoice, flags the missing B2G fields with guidance", () => {
     expect(xrechnungProblems(complete)).toEqual([]);
 
