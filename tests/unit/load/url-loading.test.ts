@@ -17,6 +17,7 @@ import {
 } from "../../../src/lib/api/index.ts";
 import type { Diagnostic } from "../../../src/lib/common/diagnostics.ts";
 import type { IRNode, TextRun } from "../../../src/lib/ir/display-list.ts";
+import type { PDFElement } from "../../../src/lib/elements/pdf-element.ts";
 import { drawnNodes } from "../support/drawn.ts";
 import { buildAstralTtf, buildTestTtf } from "../utils/ttf-fixture.ts";
 
@@ -56,7 +57,7 @@ const images = (nodes: IRNode[]) =>
 const render = (pages: ReturnType<typeof Page>[], seen: Diagnostic[] = []) =>
   drawnNodes(() => renderToBytes(Document(pages), { onDiagnostic: (d) => seen.push(d) }));
 
-const page = (children: ReturnType<typeof Image>[]) =>
+const page = (children: PDFElement[]) =>
   Page({ size: { width: 400, height: 400 }, margin: 20 }, children);
 
 describe("an image from a URL that is first built during layout", () => {
@@ -182,7 +183,7 @@ describe("a layout that is repeated once things are loaded", () => {
   it("reports what it finds once, as the same document without a builder does", async () => {
     serve({ [WIDE]: await png(40, 20) });
     const long = () => Text("Unbreakable".repeat(40));
-    const count = async (extra: ReturnType<typeof Image>[]) => {
+    const count = async (extra: PDFElement[]) => {
       const seen: Diagnostic[] = [];
       await render([page([long(), ...extra])], seen);
       return seen.map((d) => d.code);
@@ -350,7 +351,9 @@ describe("the layers", () => {
     walk("src/lib/utils/pdf-object-manager.ts");
     for (const file of files("src/lib/writer")) walk(file);
     expect(seen.size).toBeGreaterThan(10);
-    expect([...seen].filter((f) => /src\/lib\/(elements|svg|layout)\//.test(f))).toEqual([]);
+    expect(
+      [...seen].filter((f) => /src\/lib\/(elements|svg|layout)\//.test(f.split("\\").join("/"))),
+    ).toEqual([]);
   });
 
   it("no element and no renderer fetches or loads - only the Load layer does", () => {

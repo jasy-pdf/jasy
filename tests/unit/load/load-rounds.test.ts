@@ -39,7 +39,7 @@ describe("loading around layout", () => {
     const bytes = await png(10, 10);
     let inited = false;
     class Prepared extends CustomBytesImage {
-      override init() {
+      override async init() {
         inited = true;
       }
       override getFileData() {
