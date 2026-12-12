@@ -48,7 +48,8 @@ for (const xml of [...files("accept", ".xml"), ...files("schema", ".xml")]) {
   expect(r.status === 0, xml, `XSD-valid (xmllint)${r.status === 0 ? "" : `\n${r.stderr}`}`);
 }
 
-// KoSIT: one report per file; `valid` on the report is the acceptance, `val-xsd` the schema step.
+// KoSIT: one report per file. The assessment is the acceptance (a report can be `valid="false"` over a
+// rule the configuration only warns about and still accept); `val-xsd` is the schema step.
 const kosit = (dir) => {
   const out = mkdtempSync(join(tmpdir(), "kosit-"));
   run("java", [
@@ -69,7 +70,7 @@ const kosit = (dir) => {
       .slice(0, 3)
       .join("; ");
     return {
-      accepted: /<rep:report\b[^>]*\bvalid="true"/.test(report),
+      accepted: /<rep:assessment>\s*<rep:accept\b/.test(report),
       schemaValid: /id="val-xsd" valid="true"/.test(report),
       reason,
     };
