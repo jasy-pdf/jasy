@@ -83,6 +83,11 @@ export class Resources {
   private sizeNoted = false;
   /** A size waits for a URL - something with a name, that a later layout asks for by the same one. */
   private urlSizeNoted = false;
+  /** A size waits for an author's own image. */
+  private ownSizeNoted = false;
+  /** The own images the last load fetched for a size, and whether a layout has read one since. */
+  private ownLoaded = new Set<CustomImage>();
+  private ownLoadUsed = false;
 
   /** Moves whenever something a size waited for arrives: a size measured before it is stale. */
   epoch = 0;
@@ -128,19 +133,21 @@ export class Resources {
     const dims = this.own.get(image);
     if (dims === undefined) {
       this.notedOwn.add(image);
-      if (forSize) this.sizeNoted = true;
-    }
+      if (forSize) this.sizeNoted = this.ownSizeNoted = true;
+    } else if (this.ownLoaded.has(image)) this.ownLoadUsed = true;
     return dims ?? undefined;
   }
 
   /**
-   * Whether anything was noted, whether a size waits for it, and whether a size waits for a URL. An
-   * author's own image is known by identity: one a builder creates anew on every layout is new on every
-   * layout, so only URLs can keep a layout repeating.
+   * Whether anything was noted, and whether a size waits for it that loading will give. A URL always
+   * will. An author's own image is known only by identity, so one a builder creates anew on every
+   * layout is new on every layout and never read again once loaded: when no layout read what the last
+   * load brought, loading own images is getting nowhere, and the layout stops waiting for them.
    */
-  get noted(): { any: boolean; changesSize: boolean; urlChangesSize: boolean } {
+  get noted(): { any: boolean; changesSize: boolean } {
     const any = this.notedUrls.size > 0 || this.notedOwn.size > 0;
-    return { any, changesSize: any && this.sizeNoted, urlChangesSize: this.urlSizeNoted };
+    const ownProgress = this.ownLoaded.size === 0 || this.ownLoadUsed;
+    return { any, changesSize: this.urlSizeNoted || (this.ownSizeNoted && ownProgress) };
   }
 
   private note(url: string, kind: Kind, forSize: boolean): void {
@@ -160,10 +167,14 @@ export class Resources {
     const parts = new Map(this.notedParts);
     const own = [...this.notedOwn];
     const sized = this.sizeNoted;
+    if (this.ownSizeNoted) {
+      this.ownLoaded = new Set(own);
+      this.ownLoadUsed = false;
+    }
     this.notedUrls.clear();
     this.notedParts.clear();
     this.notedOwn.clear();
-    this.sizeNoted = this.urlSizeNoted = false;
+    this.sizeNoted = this.urlSizeNoted = this.ownSizeNoted = false;
     if (urls.length === 0 && own.length === 0) return;
 
     await Promise.all([

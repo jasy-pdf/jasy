@@ -112,6 +112,39 @@ describe("a header that is taller on a later page", () => {
     for (const run of all) expect(run.y + 0.225 * SIZE).toBeLessThanOrEqual(BOTTOM + 1e-6);
   });
 
+  it("that changes the count round and round is drawn as it was laid out - nothing overlaps", async () => {
+    // "of 2": a short header and a tall gap at the end make 3 pages; "of 3": a tall header and no gap, 2.
+    const seen: Diagnostic[] = [];
+    const header = PageBuilder(({ pageCount }) =>
+      pageCount === 3 ? tall() : Text("short", { size: SIZE }),
+    );
+    const gap = PageBuilder(({ pageCount }) => Box({ height: pageCount === 2 ? 200 : 0 }, []));
+    const pages = await drawnNodes(() =>
+      renderToBytes(
+        Document([
+          Page({ size: { width: 300, height: 300 }, margin: 20, header }, [
+            Column([...lines(30), gap]),
+          ]),
+        ]),
+        { onDiagnostic: (d) => seen.push(d) },
+      ),
+    );
+    expect(seen.map((d) => d.code)).toContain("page-count-unstable");
+    let drawn = 0;
+    for (const nodes of pages) {
+      const texts = nodes.flatMap((n) => (n.type === "text" ? [n] : []));
+      const headerBottom = Math.max(
+        ...texts.filter((r) => !r.text.startsWith("Line ")).map((r) => r.y + 0.225 * SIZE),
+      );
+      for (const r of texts.filter((r) => r.text.startsWith("Line "))) {
+        drawn++;
+        expect(r.y - 0.931 * SIZE).toBeGreaterThanOrEqual(headerBottom - 1e-6);
+        expect(r.y + 0.225 * SIZE).toBeLessThanOrEqual(BOTTOM + 1e-6);
+      }
+    }
+    expect(drawn).toBe(30);
+  });
+
   it("that grows where the body still fits is not reported", async () => {
     const seen: Diagnostic[] = [];
     await renderToBytes(

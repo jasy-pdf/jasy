@@ -106,4 +106,41 @@ describe("loading around layout", () => {
     );
     expect(pages.length).toBe(5);
   });
+
+  it("an image of the author's own that first appears in a later round still sizes its page", async () => {
+    // Pages 1-2 have URL headers; the third page, made by the second round, a reusable own image.
+    const svg = (n: number) => `https://own-late.example/h${n}.svg`;
+    const SVG =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><rect width="20" height="10"/></svg>';
+    serve({ [svg(1)]: new TextEncoder().encode(SVG), [svg(2)]: new TextEncoder().encode(SVG) });
+    class Lazy extends CustomBytesImage {
+      override dimensionsNow() {
+        return undefined;
+      }
+    }
+    const own = new Lazy(await png(40, 20));
+    const header = PageBuilder(({ pageNumber }) =>
+      pageNumber <= 2 ? Svg(svg(pageNumber), { width: 300 }) : Image(own, { width: 300 }),
+    );
+    const boxes = Array.from({ length: 7 }, () =>
+      Box({ height: 80, flexShrink: 0, bg: "red" }, []),
+    );
+    const pages = await drawnNodes(() =>
+      renderToBytes(
+        Document([
+          Page({ size: { width: 400, height: 400 }, margin: 20, header }, [Column(boxes)]),
+        ]),
+      ),
+    );
+    let drawn = 0;
+    for (const nodes of pages)
+      for (const n of nodes)
+        if (n.type === "rect") {
+          drawn++;
+          // Below a 150pt header, above the bottom margin.
+          expect(n.y).toBeGreaterThanOrEqual(170 - 1e-6);
+          expect(n.y + n.height).toBeLessThanOrEqual(380 + 1e-6);
+        }
+    expect(drawn).toBe(7);
+  });
 });

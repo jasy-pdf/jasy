@@ -29,7 +29,12 @@ type PhysicalPage =
       footer: PDFElement | undefined;
     };
 
-type Pagination = { physicalPages: PhysicalPage[]; section: { number: number; total: number }[] };
+type Pagination = {
+  physicalPages: PhysicalPage[];
+  section: { number: number; total: number }[];
+  /** Set when the count never settled: the counts the kept run was laid out with, drawn as they were. */
+  laidOutWith?: { counts: Counts | undefined };
+};
 
 /** The page counts a pagination came out with: the total, and each sheet's section total. */
 interface Counts {
@@ -44,6 +49,18 @@ function countsOf(run: Pagination): Counts {
     total: run.physicalPages.length,
     sections,
     key: `${sections.length}:${sections.join(",")}`,
+  };
+}
+
+/** The counts a sheet is laid out with: the run before's, or provisional - this page is the last. */
+function countsFor(
+  counts: Counts | undefined,
+  sheet: number,
+  subPageNumber: number,
+): { pageCount: number; subPageTotalPages: number } {
+  return {
+    pageCount: Math.max(sheet, counts?.total ?? 0),
+    subPageTotalPages: Math.max(subPageNumber, counts?.sections[sheet - 1] ?? 0),
   };
 }
 
@@ -80,7 +97,7 @@ export class PDFDocumentRenderer {
     // Pass A - paginate the whole document WITHOUT drawing anything. Fragmentation is synchronous and
     // pure (`{ fitted, remainder }`), so the full list of physical pages can be settled up front. Only
     // then is the total page count known, which is what page numbers in a header/footer need.
-    const { physicalPages, section } = await withLoaded(objectManager, () =>
+    const { physicalPages, section, laidOutWith } = await withLoaded(objectManager, () =>
       PDFDocumentRenderer.paginate(document, ctx),
     );
 
@@ -91,9 +108,10 @@ export class PDFDocumentRenderer {
     for (const [index, physical] of physicalPages.entries()) {
       const pageInfo = {
         pageNumber: index + 1,
-        pageCount: physicalPages.length,
+        ...(laidOutWith
+          ? countsFor(laidOutWith.counts, index + 1, section[index].number)
+          : { pageCount: physicalPages.length, subPageTotalPages: section[index].total }),
         subPageNumber: section[index].number,
-        subPageTotalPages: section[index].total,
         pageSize: resolvePageSize(PDFDocumentRenderer.configOf(physical, ctx)),
       };
       const pageCtx = { ...ctx, pageInfo };
@@ -144,6 +162,8 @@ export class PDFDocumentRenderer {
       tried.set(counts?.key ?? "", { counts, pages: run.physicalPages.length });
       if (tried.has(next.key)) {
         const best = [...tried.values()].reduce((a, b) => (b.pages > a.pages ? b : a));
+        // Drawn with the counts it was laid out with: with the real one, a header could be taller than
+        // the band its body was fitted to. So its pages may show a count that is not the total.
         const kept = PDFDocumentRenderer.paginateWith(document, ctx, best.counts, () => {});
         diagnose(diagnostics, {
           code: "page-count-unstable",
@@ -151,9 +171,10 @@ export class PDFDocumentRenderer {
           message:
             "The page count never settles: content that reads it changes how many pages there are " +
             `(${[...tried.values()].map((t) => t.pages).join(", ")} pages, and round again). Kept the ` +
-            `run with ${best.pages} pages - keep a header or footer that reads pageCount the same height.`,
+            `run with ${best.pages} pages, drawn as it was laid out, so the count it shows may be off - ` +
+            "keep a header or footer that reads pageCount the same height.",
         });
-        return kept;
+        return { ...kept, laidOutWith: { counts: best.counts } };
       }
       counts = next;
     }
@@ -240,9 +261,8 @@ export class PDFDocumentRenderer {
       pageCtx.pageInfo = countedInfo(
         {
           pageNumber: sheet,
-          pageCount: Math.max(sheet, counts?.total ?? 0),
+          ...countsFor(counts, sheet, pages.length + 1),
           subPageNumber: pages.length + 1,
-          subPageTotalPages: Math.max(pages.length + 1, counts?.sections[sheet - 1] ?? 0),
           pageSize: resolvePageSize(config),
         },
         readsCount,
@@ -334,9 +354,7 @@ async function withLoaded<T>(objectManager: PDFObjectManager, pass: () => T): Pr
     } catch (error) {
       outcome = { error };
     }
-    // The first repeat is for anything a size waited for; later ones only for URLs (`noted`).
-    const noted = resources.noted;
-    const again = round === 1 ? noted.changesSize : noted.urlChangesSize;
+    const again = resources.noted.changesSize;
     diagnostics.release(!again);
     if (!again && "error" in outcome) throw outcome.error;
     await resources.loadNoted(); // what only the drawing needs, too
