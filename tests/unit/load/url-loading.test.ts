@@ -334,14 +334,17 @@ describe("the layers", () => {
     });
 
   it("the writer and its page and catalog assembly reach no element, no layout, no SVG reader", () => {
-    // Every module the writer loads at run time, following value imports (an `import type` is erased).
+    // Every module the writer loads at run time: value imports, side-effect imports and re-exports
+    // (an `import type` / `export type` is erased).
     const seen = new Set<string>();
     // The field faces are the documented exception: they draw through the producers.
     const walk = (file: string) => {
       if (seen.has(file) || file.includes("forms/appearance")) return;
       seen.add(file);
       const source = readFileSync(file, "utf8");
-      for (const [, names, from] of source.matchAll(/^import (type )?[^"]*?from "(\.[^"]+)";/gm))
+      for (const [, names, from] of source.matchAll(
+        /^(?:import|export) (type )?(?:[^";]*?from )?"(\.[^"]+)";/gm,
+      ))
         if (!names) walk(join(dirname(file), from!));
     };
     walk("src/lib/utils/pdf-object-manager.ts");
