@@ -230,8 +230,13 @@ export const jsPdf = () => {
   };
   const room = (need) => {
     if (y + need > bodyBottom) {
+      // The bands set their own fonts; the body continues in the one it was in.
+      const { fontName, fontStyle } = doc.getFont();
+      const size = doc.getFontSize();
       doc.addPage();
       bands();
+      doc.setFont(fontName, fontStyle);
+      doc.setFontSize(size);
     }
   };
 
