@@ -49,7 +49,7 @@ export class MissingRendererError extends Error {
   constructor(readonly elementName: string) {
     super(
       `@jasy/pdf: no renderer registered for "${elementName}". Either the element was never registered ` +
-        `in PDFRenderer.render(), or two copies of @jasy/pdf are loaded - the registry is keyed on the ` +
+        `in registerRenderers(), or two copies of @jasy/pdf are loaded - the registry is keyed on the ` +
         `element's constructor, so elements built by one copy cannot be rendered by the other. ` +
         `Check the dependency tree for a duplicate (e.g. \`pnpm why @jasy/pdf\`).`,
     );

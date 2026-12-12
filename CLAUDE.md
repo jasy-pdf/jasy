@@ -39,12 +39,13 @@ PDF content-stream strings). Entry point is `PDFDocument.render()`.
 PDFDocument (abstract, user subclasses it, implements build())
   └─ build() → PDFDocumentElement
        ↓  PDFRenderer.render(documentElement)        src/lib/renderer/pdf-renderer.ts
-       ├─ RendererRegistry.register(...) all element→renderer pairs
-       └─ PDFDocumentRenderer.render(...)            ← the page driver
-            ├─ pass A: paginate every logical page (fragment + measure, nothing drawn) → page count
-            └─ pass B, per physical page: page.calculateLayout() then PageRenderer
-                 └─ element renderers → IRNode[] → PdfBackend.serialize → content stream
-       → assembles objects, xref table, trailer → returns the PDF as a string
+       ├─ registerRenderers()                       src/lib/renderer/register-renderers.ts
+       ├─ PDFDocumentRenderer.render(...)            ← the page driver
+       │    ├─ pass A: paginate every logical page (fragment + measure, nothing drawn) → page count
+       │    └─ pass B, per physical page: page.calculateLayout() then PageRenderer
+       │         └─ element renderers → IRNode[] → writePage (writer/page.ts):
+       │              PdfBackend.serialize → content stream, page object, annotations
+       └─ writeDocument (writer/document.ts): catalog, xref table, trailer → the PDF as a string
 ```
 
 Nothing is laid out before pagination: each page is laid out once, right before it is drawn, with
@@ -64,7 +65,7 @@ find it.
 | 4 Producers - `renderer/*-renderer.ts`                                   | `IRNode[]`, absolute, top-left; the facts of a source file (image type, color space)            | lays out again, reads privates, writes a PDF operator                                 |
 | 5 IR - `ir/display-list.ts`                                              | meaning: geometry, a `Color`, `{ space: "cmyk" }`                                               | PDF names, operators, font indices, object numbers                                    |
 | 6 Backend - `renderer/pdf-backend.ts`                                    | the content stream for the IR; the only content-operator writer besides the field faces (below) | reads `getProps()`, knows an element                                                  |
-| 7 Writer - `PDFObjectManager`, page/catalog assembly                     | the bytes; maps meaning to PDF names, enforces PDF/A                                            | knows elements or layout, parses a source format                                      |
+| 7 Writer - `PDFObjectManager`, `writer/` (page + catalog assembly)       | the bytes; maps meaning to PDF names, enforces PDF/A                                            | knows elements or layout, parses a source format                                      |
 
 **The second pipeline: changing an existing PDF** (`edit/`, the lazy `@jasy/pdf/edit` entry). Read
 (lexer, objects, xref, decryption) → change (`fillForm`, `flattenForm`, readers) → incremental write
@@ -118,8 +119,9 @@ sees a component:
   emits content-stream operators. It owns PDF resource creation (`registerFont`/`registerImage`) and
   color formatting. `PdfBackend.serialize(nodes, om)` is the page-level entry point; it is the only
   place that turns IR into bytes. **It never reads `getProps()`.**
-- `PageRenderer` collects the whole page's `IRNode[]`, calls `PdfBackend.serialize` **once**, wraps the
-  result in a `/Contents` stream object + `/Page` object with `MediaBox`, font and image `/Resources`.
+- `PageRenderer` collects the whole page's `IRNode[]` and hands it to `writePage` (`writer/page.ts`), which
+  calls `PdfBackend.serialize` **once** and wraps the result in a `/Contents` stream object + `/Page`
+  object with `MediaBox`, font and image `/Resources`.
   Serialize runs _before_ the resource section because that is what registers the fonts/images.
 - Coordinates in the IR are top-left (engine origin); `PdfBackend.flipY(nodes, pageHeight)` flips them
   to PDF's bottom-left once per page at this seam — no element does a Y-flip.
@@ -263,7 +265,7 @@ shared state.
 
 Every renderer's `render()` returns `Promise<IRNode[]>`. Adding an element =
 new element + renderer that returns IR + (if it draws something new) a primitive in `ir/display-list.ts`
-plus a `case` in `PdfBackend.serializeNode`. Register the renderer in `PDFRenderer.render()`.
+plus a `case` in `PdfBackend.serializeNode`. Register the renderer in `registerRenderers()` (`renderer/register-renderers.ts`).
 
 ## The intuitive API layer (`src/lib/api/`)
 
@@ -337,7 +339,7 @@ rendering. This is the standing visual check; prefer it over one-off `scripts/ru
   path (never override `measure` - the base class owns it). A wrapper that only MARKS its one child (a
   link, a role, inherited defaults) extends `ProxyElement` and adds `childContext`/`rewrap` - it then
   sizes and breaks across pages exactly like its child, export from `elements/index.ts`, write a renderer in
-  `renderer/` that returns `IRNode[]`, **register it in `PDFRenderer.render()`**, export from
+  `renderer/` that returns `IRNode[]`, **register it in `registerRenderers()`**, export from
   `renderer/index.ts`, add a test under `tests/unit/<group>/` (mirror the source path; import the
   subject via a relative path to `src/lib/<group>/<module>.ts` — count the `../` from the test's OWN
   depth (`tests/unit/<group>/` needs three, `tests/unit/elements/layout/` four) and **keep the `.ts`
@@ -580,7 +582,7 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
    deferrals: COLR v1 rotate/skew, variable paints, sweep gradients, CFF/sbix/CBDT bitmap fonts (so no
    Apple Color Emoji).
 2. **A form field inside a transform keeps an unturned widget.** Links and jump targets follow the `cm`
-   (`sideChannels` in `page-renderer.ts`: the same matrices the content is drawn with, a link as
+   (`sideChannels` in `writer/page.ts`: the same matrices the content is drawn with, a link as
    `/QuadPoints`); a widget would need its appearance drawn turned. LOW.
 3. **XMP stays unencrypted** (`/EncryptMetadata false`, the industry norm), so the title is readable
    without the password in accessible mode.
