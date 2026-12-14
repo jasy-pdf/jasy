@@ -46,11 +46,11 @@ const invoice = {
 const xml = toCII(invoice, computeInvoice(invoice));
 const xmlPath = path.join(os.tmpdir(), "zugferd-validate.xml");
 fs.writeFileSync(xmlPath, xml);
-const xsd = path.join(__dirname, "..", "schema", "cii", "Factur-X_1.08_EN16931.xsd");
+const xsd = path.join(__dirname, "..", "schema", "cii", "Factur-X_1.10.0_EN16931.xsd");
 
 try {
   execFileSync("xmllint", ["--noout", "--schema", xsd, xmlPath], { stdio: "inherit" });
-  console.log("✓ CII output is XSD-valid (Factur-X 1.08 EN16931).");
+  console.log("✓ CII output is XSD-valid (Factur-X 1.10 EN16931).");
 } catch {
   console.error("✗ XSD validation failed (see xmllint output above).");
   process.exit(1);

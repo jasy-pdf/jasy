@@ -312,7 +312,7 @@ export function toCII(
   computed: ComputedInvoice,
   profile: CiiProfile = "en16931",
 ): string {
-  // XRechnung reads CII against D16B, where InvoiceReferencedDocument occurs once; Factur-X 1.08 widened
+  // XRechnung reads CII against D16B, where InvoiceReferencedDocument occurs once; Factur-X (since 1.08) widened
   // it to any number. Dropping the rest would hide a correction's originals, so refuse instead.
   const preceding = invoice.precedingInvoices?.length ?? 0;
   if (profile === "xrechnung" && preceding > 1) {

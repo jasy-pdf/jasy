@@ -17,7 +17,7 @@ if (!set || !KOSIT_JAR || !KOSIT_CONFIG) {
   process.exit(2);
 }
 const XSD = {
-  cii: "packages/e-invoice/schema/cii/Factur-X_1.08_EN16931.xsd",
+  cii: "packages/e-invoice/schema/cii/Factur-X_1.10.0_EN16931.xsd",
   ubl: "packages/e-invoice/schema/ubl/maindoc/UBL-Invoice-2.1.xsd",
 };
 
@@ -42,7 +42,7 @@ for (const pdf of [...files("accept", ".pdf"), ...files("schema", ".pdf")])
   expect(compliant(pdf), pdf, "PDF/A-3b compliant (veraPDF)");
 for (const pdf of files("fail", ".pdf")) expect(!compliant(pdf), pdf, "rejected by veraPDF");
 
-// xmllint: the schemas the library writes against (Factur-X 1.08 for CII, UBL 2.1).
+// xmllint: the schemas the library writes against (Factur-X 1.10 for CII, UBL 2.1).
 for (const xml of [...files("accept", ".xml"), ...files("schema", ".xml")]) {
   const r = run("xmllint", ["--noout", "--schema", XSD[basename(xml).slice(0, 3)], xml]);
   expect(r.status === 0, xml, `XSD-valid (xmllint)${r.status === 0 ? "" : `\n${r.stderr}`}`);
