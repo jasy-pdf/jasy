@@ -10,7 +10,7 @@ const esc = (s: string) =>
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/[^\x20-\x7e]/g, (c) => `&#${c.codePointAt(0)};`); // non-ASCII -> numeric entity
+    .replace(/[^\x20-\x7e]/gu, (c) => `&#${c.codePointAt(0)};`); // non-ASCII -> numeric entity, per code point
 
 export interface XmpOptions {
   title?: string;
