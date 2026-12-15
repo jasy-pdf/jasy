@@ -48,7 +48,10 @@ describe("renderZugferd", () => {
     // embedded XML attachment
     expect(pdf).toContain("/Type /EmbeddedFile");
     expect(pdf).toContain("/F (factur-x.xml)");
-    expect(pdf).toContain("/AFRelationship /Data");
+    // Germany requires "Alternative" for the invoice XML (Factur-X 1.10, 5.3.1); France allows it.
+    expect(pdf).toContain("/AFRelationship /Alternative");
+    expect(pdf).toContain("<fx:DocumentFileName>factur-x.xml</fx:DocumentFileName>");
+    expect(pdf).toContain("<fx:Version>1.0</fx:Version>");
     // Factur-X XMP
     expect(pdf).toContain("/Type /Metadata");
     expect(pdf).toContain("<pdfaid:part>3</pdfaid:part>");
@@ -63,6 +66,26 @@ describe("renderZugferd", () => {
     // the returned XML is the EN16931 CII we embedded
     expect(xml).toContain("<rsm:CrossIndustryInvoice");
     expect(xml).toContain("urn:cen.eu:en16931:2017");
+  });
+
+  it("embeds an XRechnung as xrechnung.xml with the XRechnung version (Factur-X 1.10, 7.7)", async () => {
+    const xrechnung: Invoice = {
+      ...invoice,
+      seller: {
+        ...invoice.seller,
+        contact: { name: "Max Muster", phone: "+49 30 123456", email: "max@muster.de" },
+      },
+      buyer: { ...invoice.buyer, electronicAddress: "einkauf@kunde.de" },
+    };
+    const pdf = Buffer.from(
+      (await renderZugferd(xrechnung, { profile: "xrechnung" })).bytes,
+    ).toString("latin1");
+    expect(pdf).toContain("/F (xrechnung.xml)");
+    expect(pdf).toContain("<fx:DocumentFileName>xrechnung.xml</fx:DocumentFileName>");
+    expect(pdf).toContain("<fx:Version>3.0</fx:Version>");
+    expect(pdf).toContain("<fx:ConformanceLevel>XRECHNUNG</fx:ConformanceLevel>");
+    expect(pdf).toContain("/AFRelationship /Alternative");
+    expect(pdf).not.toContain("factur-x.xml");
   });
 
   it("carries the service period into the XML, structured - not as a note", () => {

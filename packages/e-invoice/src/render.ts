@@ -7,7 +7,7 @@ import { Invoice } from "./invoice.ts";
 import { computeInvoice } from "./compute.ts";
 import { CiiProfile, toCII } from "./cii.ts";
 import { bundledFonts } from "./fonts.ts";
-import { facturxXmp } from "./xmp.ts";
+import { facturxXmp, hybridEnvelope } from "./xmp.ts";
 import { defaultInvoiceTemplate } from "./template.ts";
 import { InvoiceLabels, Locale, makeFormatters, resolveLabels } from "./i18n.ts";
 import { en16931Problems, xrechnungProblems } from "./profile-check.ts";
@@ -32,7 +32,7 @@ export interface RenderZugferdOptions {
 export interface ZugferdResult {
   /** The ZUGFeRD PDF/A-3 bytes (the human-readable invoice + embedded XML). */
   bytes: Uint8Array;
-  /** The generated EN-16931 CII XML (the embedded `factur-x.xml`), for inspection. */
+  /** The generated EN-16931 CII XML (the embedded `factur-x.xml`, `xrechnung.xml` for XRechnung), for inspection. */
   xml: string;
   /**
    * Characters no embedded font could draw. They were removed rather than written as `.notdef`, which
@@ -45,7 +45,7 @@ export interface ZugferdResult {
 /**
  * Produces a ZUGFeRD PDF/A-3 from an `Invoice`: computes the totals, emits the CII XML, renders the
  * visual PDF (the default template or `options.pdf`) with embedded fonts, and assembles the PDF/A-3
- * (embedded `factur-x.xml`, Factur-X XMP, sRGB OutputIntent, version 1.7 + /ID). One data source →
+ * (embedded `factur-x.xml` or `xrechnung.xml`, Factur-X XMP, sRGB OutputIntent, version 1.7 + /ID). One data source →
  * XML and PDF stay in lockstep. Full PDF/A + EN-16931 conformance is verified by external validators
  * (veraPDF + KoSIT) in CI.
  */
@@ -80,6 +80,7 @@ export async function renderZugferd(
   // it vanishing into a server log. An invoice without a tick mark is usable; no invoice is not.
   let droppedCharacters: string[] = [];
 
+  const envelope = hybridEnvelope(profile);
   const bytes = await renderToBytes(doc, {
     onMissingGlyphs: (characters) => (droppedCharacters = characters),
     // The standard-14 names render as embedded Liberation substitutes (PDF/A needs all fonts in);
@@ -89,9 +90,10 @@ export async function renderZugferd(
     compress: options.compress,
     attachments: [
       {
-        name: "factur-x.xml",
+        name: envelope.documentFileName,
         data: Buffer.from(xml, "utf-8"),
-        relationship: "Data",
+        // Germany requires "Alternative" for every profile it accepts, France allows it (Factur-X 1.10, 5.3.1).
+        relationship: "Alternative",
         mimeType: "text/xml",
       },
       // BG-24 files ride along as PDF/A-3 attachments too - inside the XML a machine finds them, here
@@ -101,7 +103,7 @@ export async function renderZugferd(
     xmp: facturxXmp({
       title: `Invoice ${invoice.number}`,
       author: invoice.seller.name,
-      conformanceLevel: profile === "xrechnung" ? "XRECHNUNG" : "EN 16931",
+      ...envelope,
     }),
     outputIntent: fs.readFileSync(ICC_PATH),
     pdfVersion: "1.7",

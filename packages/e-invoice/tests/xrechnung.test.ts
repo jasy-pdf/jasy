@@ -60,7 +60,7 @@ describe("XRechnung profile", () => {
     expect(() => toCII(two, computeInvoice(two), "xrechnung")).toThrow(
       /one preceding invoice.*UBL/,
     );
-    // Factur-X 1.08, which the EN 16931 profile follows, allows any number.
+    // Factur-X, which the EN 16931 profile follows, allows any number.
     expect(count(toCII(two, computeInvoice(two), "en16931"))).toBe(2);
   });
 

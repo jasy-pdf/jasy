@@ -38,7 +38,7 @@ date), BT-15/16 (receiving/despatch advice).
 
 ## The schemas are the authority, not memory
 
-`schema/cii` (Factur-X 1.08) and `schema/ubl` (UBL 2.1) are vendored. **CII is sequence-bound**: a
+`schema/cii` (Factur-X 1.10.0 = ZUGFeRD 2.6.0) and `schema/ubl` (UBL 2.1) are vendored. **CII is sequence-bound**: a
 correct element in the wrong slot is an invalid file, and the business-rule validator does not check
 sequence. `tests/cii-order.test.ts` and `tests/ubl-order.test.ts` DERIVE the expected order from the
 XSDs, never from a hand-typed list; they caught `AccountingCost` before `BuyerReference` and
@@ -123,7 +123,7 @@ silently would hide a typo.
 2. **Arithmetic by construction** - `computeInvoice`. The one gate we can guarantee.
 3. **The official validators**, foreign software with the last word:
    - PDF/A-3b: `~/.jasy/verapdf/verapdf -f 3b <file>.pdf` → look for `isCompliant="true"`.
-   - Schema: `xmllint --noout --schema schema/cii/Factur-X_1.08_EN16931.xsd <cii>.xml` and
+   - Schema: `xmllint --noout --schema schema/cii/Factur-X_1.10.0_EN16931.xsd <cii>.xml` and
      `xmllint --noout --schema schema/ubl/maindoc/UBL-Invoice-2.1.xsd <ubl>.xml`.
    - Attachments really embedded: `pdfdetach -list <file>.pdf`, and `pdfdetach -save N` to prove the
      bytes survive.
@@ -136,7 +136,7 @@ silently would hide a typo.
      must FAIL; `scripts/validators.mjs` (root) runs veraPDF, xmllint and the full KoSIT validator with
      the XRechnung configuration over them. Locally: the same two commands, with `VERAPDF`, `KOSIT_JAR`,
      `KOSIT_CONFIG` set (versions and checksums in `.github/workflows/pr.yml`).
-   - **KoSIT reads CII against D16B, not Factur-X 1.08.** They differ: D16B holds ONE
+   - **KoSIT reads CII against D16B, not Factur-X.** They differ: D16B holds ONE
      `InvoiceReferencedDocument`, Factur-X any number, so `toCII` refuses a second one for XRechnung. An
      XSD check against our vendored Factur-X schema does not find such a difference; KoSIT does.
 
