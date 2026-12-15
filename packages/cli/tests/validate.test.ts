@@ -1,21 +1,21 @@
 import { describe, it, expect } from "vitest";
 import { renderZugferd } from "@jasy/e-invoice";
-import { extractEmbeddedXml } from "../src/core/extract";
-import { validateInvoiceXml } from "../src/core/validate";
+import { validateInvoiceXml } from "../src/core/validate.ts";
 
 // a complete, conformant invoice (mirrors the sample renderer - known EN16931-valid)
 const invoice = {
   number: "RE-2026-VAL",
   issueDate: "2026-06-19",
   currency: "EUR",
-  dueDate: "2026-07-03",
   buyerReference: "04011000-12345-34",
   seller: {
     name: "Muster Studio GmbH",
     vatId: "DE123456789",
-    electronicAddress: "rechnung@muster-studio.de",
+    electronicAddress: { id: "rechnung@muster-studio.de", scheme: "EM" },
     address: { line1: "Hauptstraße 1", city: "Berlin", postCode: "10115", country: "DE" },
-    contact: { name: "Erika Muster", phone: "+49 30 1234567", email: "kontakt@muster-studio.de" },
+    contacts: [
+      { name: "Erika Muster", phone: "+49 30 1234567", email: "kontakt@muster-studio.de" },
+    ],
   },
   buyer: {
     name: "Beispiel Kunde AG",
@@ -39,13 +39,16 @@ const invoice = {
       vat: { category: "S" as const, ratePercent: 7 },
     },
   ],
-  payment: { iban: "DE02120300000000202051", terms: "Zahlbar innerhalb 14 Tagen netto." },
+  payment: {
+    means: [{ code: "58", account: { iban: "DE02120300000000202051" } }],
+    terms: [{ description: "Zahlbar innerhalb 14 Tagen netto.", dueDate: "2026-07-03" }],
+  },
 };
 
 describe("validateInvoiceXml - EN16931 CII (saxon-js, local)", () => {
   it("passes a conformant ZUGFeRD invoice (0 errors)", async () => {
-    const { bytes } = await renderZugferd(invoice);
-    const report = validateInvoiceXml(extractEmbeddedXml(bytes), "en16931-cii");
+    const { xml } = await renderZugferd(invoice);
+    const report = validateInvoiceXml(xml, "en16931-cii");
     expect(report.errors).toHaveLength(0);
     expect(report.valid).toBe(true);
   });

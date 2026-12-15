@@ -2,25 +2,24 @@ import { describe, it, expect } from "vitest";
 import { renderZugferd, toCII, toUBL, computeInvoice } from "@jasy/e-invoice";
 import type { Invoice } from "@jasy/e-invoice";
 import { hardInvoice } from "../../e-invoice/tests/support/hard-numbers.ts";
-import { validateInvoiceXml, profileFor } from "../src/core/validate";
+import { validateInvoiceXml, profileFor } from "../src/core/validate.ts";
 
 // a fully XRechnung-ready invoice (Leitweg-ID, seller contact + e-address, buyer e-address, IBAN …)
 const xrechnung = {
   number: "RE-X-1",
   issueDate: "2026-06-20",
   currency: "EUR",
-  dueDate: "2026-07-04",
   buyerReference: "04011000-12345-34", // Leitweg-ID (BT-10)
   seller: {
     name: "Muster GmbH",
     vatId: "DE123456789",
-    electronicAddress: "rechnung@muster.de",
+    electronicAddress: { id: "rechnung@muster.de", scheme: "EM" },
     address: { line1: "Hauptstraße 1", city: "Berlin", postCode: "10115", country: "DE" },
-    contact: { name: "Erika Muster", phone: "+49 30 1234567", email: "kontakt@muster.de" },
+    contacts: [{ name: "Erika Muster", phone: "+49 30 1234567", email: "kontakt@muster.de" }],
   },
   buyer: {
     name: "Behörde XY",
-    electronicAddress: "einkauf@behoerde.de",
+    electronicAddress: { id: "einkauf@behoerde.de", scheme: "EM" },
     address: { line1: "Amtsplatz 1", city: "Bonn", postCode: "53113", country: "DE" },
   },
   delivery: { date: "2026-06-19" },
@@ -34,7 +33,10 @@ const xrechnung = {
       vat: { category: "S" as const, ratePercent: 19 },
     },
   ],
-  payment: { iban: "DE02120300000000202051", terms: "Zahlbar innerhalb 14 Tagen netto." },
+  payment: {
+    means: [{ code: "58", account: { iban: "DE02120300000000202051" } }],
+    terms: [{ description: "Zahlbar innerhalb 14 Tagen netto.", dueDate: "2026-07-04" }],
+  },
 };
 
 describe("XRechnung validation (EN 16931 + BR-DE delta)", () => {
@@ -73,8 +75,8 @@ describe("XRechnung validation (EN 16931 + BR-DE delta)", () => {
 describe("what we write passes the official rules in both syntaxes", () => {
   const rich: Invoice = {
     ...hardInvoice,
-    lines: hardInvoice.lines.map((l, i) => (i === 0 ? { ...l, objectRef: "OBJ-7" } : l)),
-    supportingDocuments: [{ reference: "TS-1", url: "https://example.com/timesheet.pdf" }],
+    lines: hardInvoice.lines.map((l, i) => (i === 0 ? { ...l, objectRefs: [{ id: "OBJ-7" }] } : l)),
+    supportingDocuments: [{ id: "TS-1", url: "https://example.com/timesheet.pdf" }],
     paidAmount: 10,
   };
   const c = computeInvoice(rich);

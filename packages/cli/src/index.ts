@@ -15,15 +15,15 @@ const cmd = argv[0];
 // the process). Wrapped in an async fn so `verapdf` can await without needing top-level await.
 async function dispatch(): Promise<boolean> {
   if (cmd === "read") {
-    readCommand(argv.slice(1));
+    await readCommand(argv.slice(1));
     return true;
   }
   if (cmd === "validate") {
-    validateCommand(argv.slice(1));
+    await validateCommand(argv.slice(1));
     return true;
   }
   if (cmd === "export") {
-    exportCommand(argv.slice(1));
+    await exportCommand(argv.slice(1));
     return true;
   }
   if (cmd === "verapdf") {
@@ -32,7 +32,7 @@ async function dispatch(): Promise<boolean> {
   }
   // shorthand: `jasy some-invoice.pdf` == `jasy read some-invoice.pdf`
   if (cmd && /\.(pdf|xml)$/i.test(cmd)) {
-    readCommand(argv);
+    await readCommand(argv);
     return true;
   }
   if (cmd === "-h" || cmd === "--help") {

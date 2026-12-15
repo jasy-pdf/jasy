@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { toCII, toUBL, computeInvoice } from "@jasy/e-invoice";
-import { detectInvoice, describeInvoice } from "../src/core/detect";
+import { describeInvoice } from "../src/core/detect.ts";
+import { readInvoice } from "../src/core/read.ts";
 
 const invoice = {
   number: "RE-1",
@@ -23,23 +24,20 @@ const invoice = {
   ],
 };
 const c = computeInvoice(invoice);
+const label = async (xml: string) => describeInvoice((await readInvoice(Buffer.from(xml))).meta);
 
-describe("detectInvoice", () => {
-  it("identifies CII / EN16931", () => {
-    expect(detectInvoice(toCII(invoice, c))).toMatchObject({ syntax: "CII", profile: "en16931" });
+describe("describeInvoice", () => {
+  it("calls an EN 16931 CII ZUGFeRD", async () => {
+    expect(await label(toCII(invoice, c))).toBe("ZUGFeRD · EN 16931 (CII)");
   });
-  it("identifies CII / XRechnung", () => {
-    expect(detectInvoice(toCII(invoice, c, "xrechnung"))).toMatchObject({
-      syntax: "CII",
-      profile: "xrechnung",
-    });
+  it("names XRechnung in both syntaxes", async () => {
+    expect(await label(toCII(invoice, c, "xrechnung"))).toBe("XRechnung (CII)");
+    expect(await label(toUBL(invoice, c, "xrechnung"))).toBe("XRechnung (UBL)");
   });
-  it("identifies UBL / EN16931", () => {
-    expect(detectInvoice(toUBL(invoice, c))).toMatchObject({ syntax: "UBL", profile: "en16931" });
+  it("never calls a UBL ZUGFeRD", async () => {
+    expect(await label(toUBL(invoice, c))).toBe("EN 16931 (UBL)");
   });
-  it("identifies UBL / XRechnung and describes it", () => {
-    const meta = detectInvoice(toUBL(invoice, c, "xrechnung"));
-    expect(meta).toMatchObject({ syntax: "UBL", profile: "xrechnung" });
-    expect(describeInvoice(meta)).toContain("XRechnung");
+  it("says so when it is no e-invoice", async () => {
+    expect(await label("<html/>")).toBe("not an e-invoice");
   });
 });

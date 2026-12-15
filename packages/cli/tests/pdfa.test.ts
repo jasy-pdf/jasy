@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { renderZugferd } from "@jasy/e-invoice";
-import { checkPdfA3 } from "../src/core/pdfa";
+import { checkPdfA3 } from "../src/core/pdfa.ts";
 
 const invoice = {
   number: "RE-1",
@@ -34,7 +34,9 @@ describe("checkPdfA3 — structural PDF/A-3 + ZUGFeRD checks", () => {
   it("flags a PDF that lost its PDF/A identification", async () => {
     const { bytes } = await renderZugferd(invoice);
     const tampered = Buffer.from(
-      Buffer.from(bytes).toString("latin1").replaceAll("pdfaid:part", "pdfaid:xxxx"),
+      Buffer.from(bytes)
+        .toString("latin1")
+        .replace(/pdfaid:part/g, "pdfaid:xxxx"),
       "latin1",
     );
     const report = checkPdfA3(tampered);

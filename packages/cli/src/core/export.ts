@@ -16,24 +16,46 @@ import {
 
 export type ExportFormat = "json" | "txt" | "xlsx";
 
-const addressLine = (a: {
+const addressLine = (a?: {
   line1?: string;
   postCode?: string;
   city?: string;
   country: string;
 }): string =>
-  [a.line1, [a.postCode, a.city].filter(Boolean).join(" "), a.country].filter(Boolean).join(", ");
+  a
+    ? [a.line1, [a.postCode, a.city].filter(Boolean).join(" "), a.country]
+        .filter(Boolean)
+        .join(", ")
+    : "";
 
-/** A flat totals summary, the four amounts a reader cares about. */
-function summary(inv: Invoice, t: ComputedInvoice) {
+/**
+ * The four amounts a reader cares about, as the invoice STATES them: a received invoice is what it
+ * says, and a Minimum invoice has no lines to compute them from. Whether the figures agree is for
+ * `jasy validate` (BR-CO), which checks them against the stated line amounts, not our arithmetic.
+ */
+export function summary(inv: Invoice, t: ComputedInvoice | undefined) {
+  const stated = inv.totals;
+  const pick = (value: number | undefined, computed: Decimal | undefined) =>
+    value !== undefined ? cents(value) : (computed ?? cents(0));
   return {
-    net: t.taxBasisTotal, // BT-109
-    vat: t.taxTotal, // BT-110
-    gross: t.grandTotal, // BT-112
-    due: t.duePayable, // BT-115
+    net: pick(stated?.taxBasisTotal, t?.taxBasisTotal), // BT-109
+    vat: pick(stated?.taxTotal, t?.taxTotal), // BT-110
+    gross: pick(stated?.grandTotal, t?.grandTotal), // BT-112
+    due: pick(stated?.duePayable, t?.duePayable), // BT-115
     currency: inv.currency,
   };
 }
+
+/** A line's net amount (BT-131) as stated, or computed for an invoice we write. */
+export function lineNet(t: ComputedInvoice | undefined, inv: Invoice, i: number): string {
+  const stated = inv.lines[i]?.totals?.net;
+  const net = stated === undefined ? t?.lineNets[i] : cents(stated);
+  return net ? money(net) : "";
+}
+
+/** BT-113 and BT-114 as the invoice states them. */
+const paidOf = (inv: Invoice) => cents(inv.paidAmount ?? 0);
+const roundingOf = (inv: Invoice) => cents(inv.roundingAmount ?? 0);
 
 /** JSON and spreadsheets take numbers. Built from the exact text, so it is the cent the XML states. */
 const asNumber = (value: Decimal): number => Number(money(value));
@@ -42,34 +64,38 @@ const asNumber = (value: Decimal): number => Number(money(value));
  * Everything on the invoice beyond the receipt - references, payment, discounts, attachments - as
  * plain text lines. ONE function for both readers (`jasy read` and the TXT export) so the two can
  * never disagree about what an invoice carries; each only decides how to colour it.
- *
- * The order is the order someone opening a SUPPLIER invoice looks for things: how do I pay, is
- * there a discount for paying early, what does this correct, what came with it.
  */
-export function detailLines(inv: Invoice, t: ComputedInvoice): string[] {
+export function detailLines(inv: Invoice, t: ComputedInvoice | undefined): string[] {
   const L: string[] = [];
   // A space after the pad, not inside it: "Direct debit" is exactly twelve wide and would glue on.
   const row = (label: string, value: string | undefined) => {
     if (value) L.push(`${label.padEnd(12)} ${value}`);
   };
+  const ids = (refs: { id?: string }[] | undefined) =>
+    refs
+      ?.map((r) => r.id)
+      .filter(Boolean)
+      .join(", ");
 
   // references - the buyer's booking keys first, then the seller's
-  row("Order", inv.purchaseOrderRef);
-  row("Sales order", inv.salesOrderRef);
-  row("Contract", inv.contractRef);
-  row("Project", inv.projectRef);
-  row("Tender", inv.tenderRef);
-  row("Object", inv.objectRef);
-  row("Cost centre", inv.buyerAccountingRef);
+  row("Order", inv.purchaseOrder?.id);
+  row("Sales order", inv.salesOrder?.id);
+  row("Contract", inv.contract?.id);
+  row("Project", inv.project && [inv.project.id, inv.project.name].filter(Boolean).join(" "));
+  row("Tender", ids(inv.tenders));
+  row("Object", ids(inv.invoicedObjects));
+  row("Cost centre", ids(inv.buyerAccountingRefs));
+  row("Despatch", inv.delivery?.despatchAdvice?.id);
+  row("Receipt", inv.delivery?.receivingAdvice?.id);
   // BG-1, what the seller wrote to the reader; the subject code (BT-21) says what it is about.
   for (const note of inv.notes ?? []) {
-    row("Note", inv.noteSubjectCode ? `[${inv.noteSubjectCode}] ${note}` : note);
+    row("Note", note.subjectCode ? `[${note.subjectCode}] ${note.text}` : note.text);
   }
   if (inv.precedingInvoices?.length) {
     row(
       "Corrects",
       inv.precedingInvoices
-        .map((p) => (p.issueDate ? `${p.number} (${p.issueDate})` : p.number))
+        .map((p) => (p.issueDate ? `${p.id} (${p.issueDate})` : p.id))
         .join(", "),
     );
   }
@@ -78,28 +104,38 @@ export function detailLines(inv: Invoice, t: ComputedInvoice): string[] {
   const p = inv.payment;
   if (p) {
     if (L.length) L.push("");
-    row("Terms", p.terms);
-    if (p.iban)
-      row(
-        "IBAN",
-        `${p.iban}${p.bic ? `  BIC ${p.bic}` : ""}${p.accountName ? `  ${p.accountName}` : ""}`,
-      );
-    if (p.directDebit) {
-      row("Direct debit", `mandate ${p.directDebit.mandateReference}`);
-      row("", p.directDebit.creditorId ? `creditor ${p.directDebit.creditorId}` : undefined);
-      row("", p.directDebit.debitedIban ? `debited ${p.directDebit.debitedIban}` : undefined);
+    for (const m of p.means ?? []) {
+      const a = m.account;
+      if (a?.iban || a?.accountNumber) {
+        const bic = a.bic ? `  BIC ${a.bic}` : "";
+        row(
+          a.iban ? "IBAN" : "Account",
+          `${a.iban ?? a.accountNumber}${bic}${a.name ? `  ${a.name}` : ""}`,
+        );
+      }
+      if (m.card) row("Card", [m.card.number, m.card.holder].filter(Boolean).join("  "));
+      if (m.debitedAccount) row("Debited", m.debitedAccount.iban);
     }
-    for (const d of resolveDiscounts(p.cashDiscounts, inv.issueDate, t.grandTotal)) {
-      row(
-        "Skonto",
-        `${d.percent}% if paid by ${d.deadline}: ${money(d.discountedTotal)} ${inv.currency} (saves ${money(d.discountAmount)})`,
-      );
+    row("Reference", p.reference);
+    row("Creditor", p.creditorId);
+    for (const terms of p.terms ?? []) {
+      row("Terms", terms.description?.split("\n").filter((l) => !l.startsWith("#"))[0]);
+      row("Due", terms.dueDate);
+      row("Direct debit", terms.mandateReference && `mandate ${terms.mandateReference}`);
+      for (const d of resolveDiscounts(terms.cashDiscounts, inv.issueDate, summary(inv, t).gross)) {
+        row(
+          "Skonto",
+          `${d.percent}% if paid by ${d.deadline}: ${money(d.discountedTotal)} ${inv.currency} (saves ${money(d.discountAmount)})`,
+        );
+      }
     }
   }
 
   // what moved the money between the lines and the total
   const acs = inv.allowancesCharges ?? [];
-  if (acs.length || !isZero(t.paidAmount) || !isZero(t.roundingAmount) || inv.taxCurrency) {
+  const paid = paidOf(inv);
+  const rounding = roundingOf(inv);
+  if (acs.length || !isZero(paid) || !isZero(rounding) || inv.taxCurrency) {
     L.push("");
     for (const ac of acs) {
       const rate = hasPercentage(ac) ? ` (${ac.percent}% of ${money(cents(ac.baseAmount))})` : "";
@@ -108,11 +144,9 @@ export function detailLines(inv: Invoice, t: ComputedInvoice): string[] {
         `${ac.reason ?? ""}${rate}  ${ac.isCharge ? "+" : "-"}${money(acAmount(ac))}`,
       );
     }
-    if (!isZero(t.paidAmount)) {
-      row("Paid", `${isNegative(t.paidAmount) ? "+" : "-"}${money(abs(t.paidAmount))}`);
-    }
-    if (!isZero(t.roundingAmount)) {
-      row("Rounding", `${isNegative(t.roundingAmount) ? "-" : "+"}${money(abs(t.roundingAmount))}`);
+    if (!isZero(paid)) row("Paid", `${isNegative(paid) ? "+" : "-"}${money(abs(paid))}`);
+    if (!isZero(rounding)) {
+      row("Rounding", `${isNegative(rounding) ? "-" : "+"}${money(abs(rounding))}`);
     }
     if (inv.taxCurrency && inv.taxTotalInTaxCurrency !== undefined) {
       row(`VAT in ${inv.taxCurrency}`, money(cents(inv.taxTotalInTaxCurrency)));
@@ -123,7 +157,7 @@ export function detailLines(inv: Invoice, t: ComputedInvoice): string[] {
   if (inv.supportingDocuments?.length) {
     L.push("");
     for (const d of inv.supportingDocuments) {
-      const what = d.description ? `${d.description} (${d.reference})` : d.reference;
+      const what = d.name ? `${d.name} (${d.id})` : d.id;
       const where = d.file ? d.file.filename : d.url ? d.url : "";
       row("Attached", where ? `${what} - ${where}` : what);
     }
@@ -131,8 +165,12 @@ export function detailLines(inv: Invoice, t: ComputedInvoice): string[] {
   return L;
 }
 
+/** The first due date of the payment terms (BT-9). */
+export const dueDateOf = (inv: Invoice): string | undefined =>
+  inv.payment?.terms?.find((t) => t.dueDate)?.dueDate;
+
 /** Full invoice model + a computed totals block, pretty-printed. */
-export function exportJson(inv: Invoice, t: ComputedInvoice): string {
+export function exportJson(inv: Invoice, t: ComputedInvoice | undefined): string {
   const s = summary(inv, t);
   const totals = {
     net: asNumber(s.net),
@@ -145,10 +183,11 @@ export function exportJson(inv: Invoice, t: ComputedInvoice): string {
 }
 
 /** A plain-text receipt - no ANSI, safe to pipe or save. */
-export function exportText(inv: Invoice, t: ComputedInvoice): string {
+export function exportText(inv: Invoice, t: ComputedInvoice | undefined): string {
   const L: string[] = [];
   L.push(`Invoice ${inv.number}`);
-  L.push(`Date    ${inv.issueDate}${inv.dueDate ? `   due ${inv.dueDate}` : ""}`);
+  const due = dueDateOf(inv);
+  L.push(`Date    ${inv.issueDate}${due ? `   due ${due}` : ""}`);
   if (inv.buyerReference) L.push(`Ref     ${inv.buyerReference}`);
   L.push("");
   L.push(`From    ${inv.seller.name}`);
@@ -160,7 +199,7 @@ export function exportText(inv: Invoice, t: ComputedInvoice): string {
   L.push(`${"Qty".padEnd(8)}${"Unit".padEnd(6)}${"Item".padEnd(34)}${"Net".padStart(12)}`);
   inv.lines.forEach((l, i) => {
     L.push(
-      `${String(l.quantity).padEnd(8)}${l.unit.padEnd(6)}${l.name.slice(0, 33).padEnd(34)}${money(t.lineNets[i]).padStart(12)}`,
+      `${String(l.quantity ?? "").padEnd(7)} ${(l.unit ?? "").padEnd(5)} ${l.name.slice(0, 33).padEnd(34)}${lineNet(t, inv, i).padStart(12)}`,
     );
     for (const sub of lineDetailLines(l)) L.push(`${"".padEnd(14)}${sub}`);
   });
@@ -189,9 +228,9 @@ export function lineDetailLines(l: Invoice["lines"][number]): string[] {
     );
   }
   if (l.period) L.push(`period ${l.period.start} to ${l.period.end}`);
-  if (l.orderLineRef) L.push(`order line ${l.orderLineRef}`);
-  if (l.objectRef) L.push(`object ${l.objectRef}`);
-  if (l.buyerAccountingRef) L.push(`cost centre ${l.buyerAccountingRef}`);
+  if (l.purchaseOrder?.lineId) L.push(`order line ${l.purchaseOrder.lineId}`);
+  for (const o of l.objectRefs ?? []) L.push(`object ${o.id}`);
+  for (const a of l.buyerAccountingRefs ?? []) L.push(`cost centre ${a.id}`);
   if (l.originCountry) L.push(`origin ${l.originCountry}`);
   return L;
 }
@@ -270,27 +309,35 @@ const row = (r: number, cells: (string | number)[]): string =>
   `<row r="${r}">${cells.map((v, i) => cell(`${String.fromCharCode(65 + i)}${r}`, v)).join("")}</row>`;
 
 /** A minimal single-sheet .xlsx with the invoice header, line items and totals. */
-export function exportXlsx(inv: Invoice, t: ComputedInvoice): Buffer {
+export function exportXlsx(inv: Invoice, t: ComputedInvoice | undefined): Buffer {
   const s = summary(inv, t);
   const rows: string[] = [];
   let r = 1;
   rows.push(row(r++, ["Invoice", inv.number]));
   rows.push(row(r++, ["Date", inv.issueDate]));
-  if (inv.dueDate) rows.push(row(r++, ["Due", inv.dueDate]));
+  const due = dueDateOf(inv);
+  if (due) rows.push(row(r++, ["Due", due]));
   rows.push(row(r++, ["From", inv.seller.name]));
   rows.push(row(r++, ["To", inv.buyer.name]));
   r++; // blank
   rows.push(row(r++, ["Qty", "Unit", "Item", "Net"]));
   inv.lines.forEach((l, i) =>
-    rows.push(row(r++, [l.quantity, l.unit, l.name, asNumber(t.lineNets[i]!)])),
+    rows.push(
+      row(r++, [
+        l.quantity ?? "",
+        l.unit ?? "",
+        l.name,
+        lineNet(t, inv, i) ? Number(lineNet(t, inv, i)) : "",
+      ]),
+    ),
   );
   r++; // blank
   rows.push(row(r++, ["", "", "Net", asNumber(s.net)]));
   rows.push(row(r++, ["", "", "VAT", asNumber(s.vat)]));
   rows.push(row(r++, ["", "", `Total ${s.currency}`, asNumber(s.gross)]));
-  if (!isZero(t.paidAmount)) rows.push(row(r++, ["", "", "Paid", asNumber(t.paidAmount)]));
-  if (!isZero(t.roundingAmount))
-    rows.push(row(r++, ["", "", "Rounding", asNumber(t.roundingAmount)]));
+  if (!isZero(paidOf(inv))) rows.push(row(r++, ["", "", "Paid", asNumber(paidOf(inv))]));
+  if (!isZero(roundingOf(inv)))
+    rows.push(row(r++, ["", "", "Rounding", asNumber(roundingOf(inv))]));
   if (!equals(s.due, s.gross)) rows.push(row(r++, ["", "", `Due ${s.currency}`, asNumber(s.due)]));
 
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.join("")}</sheetData></worksheet>`;
@@ -311,7 +358,7 @@ export function exportXlsx(inv: Invoice, t: ComputedInvoice): Buffer {
 /** Export to the requested format - string for json/txt, Buffer for the binary xlsx. */
 export function exportInvoice(
   inv: Invoice,
-  t: ComputedInvoice,
+  t: ComputedInvoice | undefined,
   format: ExportFormat,
 ): string | Buffer {
   if (format === "json") return exportJson(inv, t);

@@ -14,7 +14,7 @@ const FORMATS: Record<string, ExportFormat> = {
   excel: "xlsx",
 };
 
-export function exportCommand(args: string[]): void {
+export async function exportCommand(args: string[]): Promise<void> {
   let file: string | undefined;
   let out: string | undefined;
   let fmtArg: string | undefined;
@@ -47,9 +47,9 @@ export function exportCommand(args: string[]): void {
     return;
   }
 
-  const r = readInvoice(bytes);
-  if (!r.invoice || !r.totals) {
-    console.error(`✗ could not parse the invoice (${r.meta.syntax}/${r.meta.profile})`);
+  const r = await readInvoice(bytes);
+  if (!r.invoice) {
+    console.error(`✗ could not read the invoice: ${r.error}`);
     process.exitCode = 1;
     return;
   }

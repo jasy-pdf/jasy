@@ -3,20 +3,21 @@ import { writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderZugferd } from "@jasy/e-invoice";
-import { validateCommand } from "../src/commands/validate";
+import { validateCommand } from "../src/commands/validate.ts";
 
 const invoice = {
   number: "RE-2026-CMD",
   issueDate: "2026-06-20",
   currency: "EUR",
-  dueDate: "2026-07-04",
   buyerReference: "04011000-12345-34",
   seller: {
     name: "Muster Studio GmbH",
     vatId: "DE123456789",
-    electronicAddress: "rechnung@muster-studio.de",
+    electronicAddress: { id: "rechnung@muster-studio.de", scheme: "EM" },
     address: { line1: "Hauptstraße 1", city: "Berlin", postCode: "10115", country: "DE" },
-    contact: { name: "Erika Muster", phone: "+49 30 1234567", email: "kontakt@muster-studio.de" },
+    contacts: [
+      { name: "Erika Muster", phone: "+49 30 1234567", email: "kontakt@muster-studio.de" },
+    ],
   },
   buyer: {
     name: "Beispiel Kunde AG",
@@ -32,7 +33,10 @@ const invoice = {
       vat: { category: "S" as const, ratePercent: 19 },
     },
   ],
-  payment: { iban: "DE02120300000000202051", terms: "Zahlbar innerhalb 14 Tagen netto." },
+  payment: {
+    means: [{ code: "58", account: { iban: "DE02120300000000202051" } }],
+    terms: [{ description: "Zahlbar innerhalb 14 Tagen netto.", dueDate: "2026-07-04" }],
+  },
 };
 
 describe("jasy validate command", () => {
@@ -53,7 +57,7 @@ describe("jasy validate command", () => {
     const { bytes } = await renderZugferd(invoice);
     const f = join(tmpdir(), "jasy-cmd-valid.pdf");
     writeFileSync(f, bytes);
-    validateCommand([f]);
+    await validateCommand([f]);
     rmSync(f, { force: true });
     const out = logs.join("\n");
     expect(out).toContain("EN 16931 rules");
@@ -66,7 +70,7 @@ describe("jasy validate command", () => {
     const { bytes } = await renderZugferd(invoice);
     const f = join(tmpdir(), "jasy-cmd-json.pdf");
     writeFileSync(f, bytes);
-    validateCommand([f, "--json"]);
+    await validateCommand([f, "--json"]);
     rmSync(f, { force: true });
 
     // The only stdout in --json mode is the JSON itself.
@@ -79,10 +83,10 @@ describe("jasy validate command", () => {
     expect(process.exitCode).toBe(0);
   });
 
-  it("flags a non-invoice as not recognised (not 'valid') and exits 1", () => {
+  it("flags a non-invoice as not recognised (not 'valid') and exits 1", async () => {
     const f = join(tmpdir(), "jasy-cmd-garbage.txt");
     writeFileSync(f, "this is not an invoice at all");
-    validateCommand([f, "--json"]);
+    await validateCommand([f, "--json"]);
     rmSync(f, { force: true });
     const report = JSON.parse(logs.join("\n"));
     expect(report.recognized).toBe(false);
@@ -93,12 +97,14 @@ describe("jasy validate command", () => {
   it("reports INVALID and exits 1 when the PDF/A structure is broken", async () => {
     const { bytes } = await renderZugferd(invoice);
     const broken = Buffer.from(
-      Buffer.from(bytes).toString("latin1").replaceAll("pdfaid:part", "pdfaid:xxxx"),
+      Buffer.from(bytes)
+        .toString("latin1")
+        .replace(/pdfaid:part/g, "pdfaid:xxxx"),
       "latin1",
     );
     const f = join(tmpdir(), "jasy-cmd-invalid.pdf");
     writeFileSync(f, broken);
-    validateCommand([f]);
+    await validateCommand([f]);
     rmSync(f, { force: true });
     expect(logs.join("\n")).toContain("→ INVALID");
     expect(process.exitCode).toBe(1);

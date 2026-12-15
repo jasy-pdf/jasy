@@ -1,42 +1,64 @@
 import { readFileSync } from "node:fs";
-import { computeInvoice, type Invoice, type ComputedInvoice } from "@jasy/e-invoice";
-import { extractEmbeddedXml } from "./extract.js";
-import { detectInvoice, type InvoiceMeta } from "./detect.js";
-import { parseInvoice } from "./parse.js";
+import {
+  computeInvoice,
+  InvoiceReadError,
+  readInvoice as readEInvoice,
+  type ComputedInvoice,
+  type Invoice,
+  type ReadInvoiceResult,
+} from "@jasy/e-invoice";
+import type { InvoiceMeta } from "./detect.js";
 
-// The "read anything" orchestrator: hand it the bytes of a ZUGFeRD/XRechnung PDF *or* a bare e-invoice
-// XML and it gives back the XML, what it is, AND the parsed invoice + computed totals (when the syntax
-// is supported). UI-agnostic on purpose - the `read` command and the TUI both call this.
+// The "read anything" orchestrator: the bytes of a ZUGFeRD / XRechnung PDF or of a bare e-invoice XML
+// in, the invoice and what it is out - read by @jasy/e-invoice's `readInvoice`, the same reader every
+// user of the library gets. UI-agnostic on purpose: `read`, `validate`, `export` and the TUI call it.
 
 export interface ReadResult {
   isPdf: boolean;
+  /** The invoice XML; empty when a PDF holds none. */
   xml: string;
   meta: InvoiceMeta;
-  /** The parsed invoice (CII supported; UBL coming) - undefined if the syntax can't be parsed yet. */
+  /** What the reader found beside the invoice: warnings, extras, the file name. */
+  read?: ReadInvoiceResult;
   invoice?: Invoice;
-  /** Totals derived from `invoice` (net, VAT, gross …). */
+  /** The totals computed from the lines; absent when the lines do not carry them (Minimum). */
   totals?: ComputedInvoice;
+  /** Why the file is no invoice. */
+  error?: string;
 }
 
-/** Read an e-invoice from raw bytes - a PDF (embedded XML extracted) or raw XML (used as-is). */
-export function readInvoice(data: Uint8Array): ReadResult {
-  const buf = Buffer.from(data);
-  const isPdf = buf.subarray(0, 5).toString("latin1") === "%PDF-";
-  const xml = isPdf ? extractEmbeddedXml(buf) : buf.toString("utf-8");
-  const meta = detectInvoice(xml);
+const UNKNOWN: InvoiceMeta = { syntax: "unknown", profile: "unknown", guideline: null };
 
-  let invoice: Invoice | undefined;
+export async function readInvoice(data: Uint8Array): Promise<ReadResult> {
+  const isPdf = Buffer.from(data.subarray(0, 5)).toString("latin1") === "%PDF-";
+  let read: ReadInvoiceResult;
+  try {
+    read = await readEInvoice(data);
+  } catch (e) {
+    if (!(e instanceof InvoiceReadError)) throw e;
+    const xml = isPdf ? "" : Buffer.from(data).toString("utf-8");
+    return { isPdf, xml, meta: UNKNOWN, error: e.message };
+  }
   let totals: ComputedInvoice | undefined;
   try {
-    invoice = parseInvoice(xml); // throws for not-yet-supported syntaxes
-    totals = computeInvoice(invoice);
+    totals = computeInvoice(read.invoice);
   } catch {
-    /* leave the parsed view empty - the raw XML + detection still work */
+    totals = undefined;
   }
-
-  return { isPdf, xml, meta, invoice, totals };
+  return {
+    isPdf,
+    xml: read.xml,
+    meta: {
+      syntax: read.syntax === "cii" ? "CII" : "UBL",
+      profile: read.profile,
+      guideline: read.specification,
+    },
+    read,
+    invoice: read.invoice,
+    totals,
+  };
 }
 
-export function readInvoiceFile(path: string): ReadResult {
+export function readInvoiceFile(path: string): Promise<ReadResult> {
   return readInvoice(readFileSync(path));
 }
