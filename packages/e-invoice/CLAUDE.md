@@ -9,7 +9,8 @@ pixel. Read this before touching anything here.
 
 ONE `Invoice` model for writing and reading (`src/model/`, re-exported by `src/invoice.ts`): every
 Factur-X Extended term at its place, each field with its `BT-` / `BG-` code. `compute.ts` derives every
-total and the VAT breakdown - the user never types a sum, so the BR-CO total rules cannot fail.
+total and the VAT breakdown - the user never types a sum, so the BR-CO total rules cannot fail for an
+invoice we author. A received one keeps the figures it states (see the trap below).
 
 - **Write** (`src/write/`): `complete()` puts every derived value into the model (line ids, totals, VAT
   groups, BT-83); `cii.ts` / `ubl.ts` then write it from the bindings (`model/binding.ts`,
@@ -101,7 +102,7 @@ the ONE boundary: every input number becomes a `@jasy/decy` Decimal there, from 
 `ComputedInvoice` is Decimal throughout. Rounding happens per line net (BT-131), per VAT group tax
 (BT-117) and for stated amounts - nowhere else. A unit price (BT-146) is kept AS STATED, at least two
 decimals (the standard sets no limit; KoSIT writes `0.01146`, and cutting `1.505` to `1.50` made the XML
-contradict its own line total); the line net is computed from exactly the price written. Output is `toDecimalString`, never `toFixed`
+contradict its own line total); a derived line net is computed from exactly the price written. Output is `toDecimalString`, never `toFixed`
 (`(1.005).toFixed(2)` is `"1.00"`); the paper formats the same decimal TEXT through `Intl`.
 
 **Percent and amount can contradict.** An allowance may state both; the amount WINS (it is what the

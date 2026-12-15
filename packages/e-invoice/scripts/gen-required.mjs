@@ -3,7 +3,7 @@
 // promises. Run after changing a type in src/model; tests/model/required.test.ts fails until you do.
 
 import { writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 
 const OUT = new URL("../src/model/required.ts", import.meta.url);
@@ -57,7 +57,7 @@ export function requiredFields() {
   return out;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const fields = requiredFields();
   const body = Object.entries(fields)
     .map(([path, names]) => `  ${JSON.stringify(path)}: ${JSON.stringify(names)},`)

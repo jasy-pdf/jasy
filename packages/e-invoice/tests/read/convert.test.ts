@@ -1,5 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, existsSync } from "node:fs";
 import { toCII } from "../../src/cii.ts";
 import { toUBL } from "../../src/ubl.ts";
 import { computeInvoice } from "../../src/compute.ts";
@@ -58,19 +57,6 @@ describe("a read invoice keeps the figures it states", () => {
     // Written as stated in the first place, not only kept on the way over.
     expect(figures(source)).toEqual(figures(statedByOthers()));
   });
-
-  const kosit =
-    "../../../../claude-data/kosit-testsuite/suite/instances/technical-cases/cius/01.06_minimal_test_uncefact.xml";
-  it.runIf(existsSync(new URL(kosit, import.meta.url)))(
-    "KoSIT 01.06 bills 4743.75 in UBL too",
-    async () => {
-      const source = (await readInvoice(readFileSync(new URL(kosit, import.meta.url)))).invoice;
-      const converted = (await readInvoice(toUBL(source, computeInvoice(source), "xrechnung")))
-        .invoice;
-      expect(converted.totals?.duePayable).toBe(4743.75);
-      expect(figures(converted)).toEqual(figures(source));
-    },
-  );
 });
 
 describe("what one syntax has and the other has not", () => {

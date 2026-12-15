@@ -15,8 +15,9 @@ export function cents(value: Decimal | number): Decimal {
 
 /**
  * A unit price (BT-146) exactly as stated, with at least two decimals. The standard sets no limit,
- * and a price is the seller's - rounding 0.01146 to 0.0115 bills a different one. The line net is
- * computed from exactly the price written, so the XML never contradicts itself (PEPPOL-EN16931-R120).
+ * and a price is the seller's - rounding 0.01146 to 0.0115 bills a different one. A DERIVED line net
+ * is computed from exactly the price written, so what we author never contradicts itself
+ * (PEPPOL-EN16931-R120); a received invoice keeps the net it states.
  */
 export function unitPrice(value: number): Decimal {
   const price = fromNumber(value);

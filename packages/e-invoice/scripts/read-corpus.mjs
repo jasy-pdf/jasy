@@ -1,15 +1,19 @@
 // Reads a folder of foreign invoices (the KoSIT XRechnung test suite in CI, the FeRD examples locally)
 // and fails unless each is read without loss: no extras, no warning, and every value of the file found
 // again in the model. A Minimum or Basic WL invoice may lack what EN 16931 requires ("missing-term").
-// Then it writes each model back in its own syntax and reads that: it must be the same model.
+// Then it writes each model back in its own syntax and reads that: it must be the same model. And in
+// the other syntax: every figure it states must come back the same.
 // Run on the built package: node packages/e-invoice/scripts/read-corpus.mjs <dir> [<dir> ...]
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readInvoice } from "../dist/read/read-invoice.js";
 import { parseXmlDocument } from "../dist/read/xml.js";
 import { writeCii } from "../dist/write/cii.js";
 import { writeUbl } from "../dist/write/ubl.js";
 import { foldSkonto } from "../dist/skonto.js";
+import { computeInvoice } from "../dist/compute.js";
+import { toCII } from "../dist/cii.js";
+import { toUBL } from "../dist/ubl.js";
 import { isDeepStrictEqual } from "node:util";
 
 /** Values the reader takes as structure, not data: they decide WHERE a value goes. */
@@ -24,6 +28,10 @@ const STRUCTURE = [
 ];
 
 function files(dir) {
+  if (!existsSync(dir)) {
+    console.error(`${dir}: no such folder - is the corpus downloaded?`);
+    process.exit(1);
+  }
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return files(path);
@@ -57,6 +65,7 @@ function lostValues(xml, model) {
   const check = (value, path) => {
     if (STRUCTURE.some((rule) => rule.test(path))) return;
     const text = value.trim();
+    if (!text) return; // empty: nothing to find, and Number("") would match any 0
     const note = text.replace(/^#\w+#/, ""); // the UBL note prefix is the subject code
     if ([value, text, note, `n:${Number(text)}`, text.replace(/\s/g, "")].some((v) => model.has(v)))
       return;
@@ -80,6 +89,38 @@ function flat(value, path = "", into = {}) {
   return into;
 }
 
+/** The money the invoice states, by path: every total, every VAT group, every line net. */
+function figures(invoice) {
+  const { vatBreakdown = [], ...totals } = invoice.totals ?? {};
+  return flat({
+    totals,
+    groups: vatBreakdown.map((g) => [g.taxableAmount, g.taxAmount]),
+    lines: invoice.lines.map((l) => l.totals?.net),
+  });
+}
+
+/**
+ * Written in the OTHER syntax and read again, every stated figure must be the same. A conversion
+ * refused by name (a field the target cannot hold) is honest and only counted; a crash is not.
+ */
+async function converted(result) {
+  const write = result.syntax === "cii" ? toUBL : toCII;
+  const profile = result.specification.includes("xrechnung") ? "xrechnung" : "en16931";
+  let xml;
+  try {
+    xml = write(result.invoice, computeInvoice(result.invoice), profile);
+  } catch (error) {
+    if (error instanceof TypeError) throw error;
+    refused++;
+    return [];
+  }
+  const before = figures(result.invoice);
+  const after = figures((await readInvoice(xml)).invoice);
+  return Object.keys(before)
+    .filter((key) => before[key] !== undefined && before[key] !== after[key])
+    .map((key) => `${key}: ${before[key]} -> ${after[key]}`);
+}
+
 /** What changes when the model is written in its own syntax and read again. */
 async function rewritten(result) {
   const write = result.syntax === "cii" ? writeCii : writeUbl;
@@ -98,6 +139,7 @@ async function rewritten(result) {
 
 const problems = [];
 let read = 0;
+let refused = 0;
 for (const file of process.argv.slice(2).flatMap(files)) {
   let result;
   try {
@@ -114,13 +156,19 @@ for (const file of process.argv.slice(2).flatMap(files)) {
     if (!(below && w.code === "missing-term")) problems.push(`${file}: ${w.code} ${w.message}`);
   }
   for (const extra of result.extras) problems.push(`${file}: extra ${extra.path} = ${extra.value}`);
-  // The model keeps Skonto as tiers; the file states them as lines of the payment terms.
-  const model = written([foldSkonto(result.invoice), result.extras.map((e) => e.value)]);
-  for (const lost of lostValues(result.xml, model)) problems.push(`${file}: lost ${lost}`);
-  for (const change of await rewritten(result)) problems.push(`${file}: written back, ${change}`);
+  try {
+    // The model keeps Skonto as tiers; the file states them as lines of the payment terms.
+    const model = written([foldSkonto(result.invoice), result.extras.map((e) => e.value)]);
+    for (const lost of lostValues(result.xml, model)) problems.push(`${file}: lost ${lost}`);
+    for (const change of await rewritten(result)) problems.push(`${file}: written back, ${change}`);
+    for (const change of await converted(result)) problems.push(`${file}: converted, ${change}`);
+  } catch (error) {
+    problems.push(`${file}: ${error.message}`);
+  }
 }
 
-console.log(`${read} invoices read`);
+console.log(`${read} invoices read, ${read - refused} converted to the other syntax`);
+if (read === 0) problems.push("no invoice was read - a wrong folder checks nothing");
 if (problems.length) {
   console.error(problems.join("\n"));
   process.exit(1);

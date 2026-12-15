@@ -3,6 +3,7 @@
 // them inside a type; a basic component (cbc) is a plain value. Re-run when the schema changes:
 //   node packages/e-invoice/scripts/gen-ubl-order.mjs
 
+import { pathToFileURL } from "node:url";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { parseXmlDocument } from "../src/read/xml.ts";
 
@@ -73,7 +74,7 @@ export function ublOrder() {
   return { root: ["Invoice", typeOf.get("Invoice")], types };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { root, types } = ublOrder();
   const entries = Object.entries(types)
     .sort(([a], [b]) => a.localeCompare(b))

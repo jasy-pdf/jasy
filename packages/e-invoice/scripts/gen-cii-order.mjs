@@ -1,9 +1,11 @@
 // Writes src/model/cii-order.ts: for every complex type of the Factur-X EXTENDED schema, its child
 // elements in the order the schema declares them, each with its own type. CII is sequence-bound; the
 // writer places every element by this table, so the order is the schema's, never typed by hand.
-// Every other profile is a restriction of EXTENDED in the same order. Re-run when the schema changes:
+// Every other profile is a restriction of EXTENDED in the same ORDER (not the same cardinality: a
+// Minimum invoice has no lines, Extended requires one). Re-run when the schema changes:
 //   node packages/e-invoice/scripts/gen-cii-order.mjs
 
+import { pathToFileURL } from "node:url";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { parseXmlDocument } from "../src/read/xml.ts";
 
@@ -60,7 +62,7 @@ export function ciiOrder() {
   return { root, types };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { root, types } = ciiOrder();
   const entries = Object.entries(types)
     .filter(([, children]) => children.length)
