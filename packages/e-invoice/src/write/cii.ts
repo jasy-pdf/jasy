@@ -105,6 +105,9 @@ const listSteps = (generic: string) =>
     return prefix.endsWith("[]") ? [prefix] : [];
   });
 
+/** UBL's own syntax, no EN 16931 term (a card's network): CII has no element and needs none. */
+const UBL_DETAILS: ReadonlySet<string> = new Set(["payment.means[].card.network"]);
+
 class CiiWriter {
   readonly root = node(CII_ROOT[0]);
   private readonly invoice: Invoice;
@@ -161,7 +164,8 @@ class CiiWriter {
 
   private place(model: string, indices: number[], value: unknown, owner?: Record<string, unknown>) {
     const targets = TARGETS.get(model);
-    if (!targets) throw new Error(`${model} has no place in CII`);
+    if (!targets && UBL_DETAILS.has(model)) return;
+    if (!targets) throw new Error(`${model} has no place in CII. Write the invoice as UBL.`);
     const target = this.choose(model, targets, owner);
     const lists = listSteps(model).map((list, k) => `${list}#${indices[k]}`);
     this.put(target.path, lists, formatValue(value, target.term.dataType), target);
@@ -258,7 +262,8 @@ class CiiWriter {
       for (const [field, inner, value] of leavesOf(object)) {
         if (field in spec.set) continue;
         const relative = spec.fields.get(field);
-        if (!relative) throw new Error(`${list}.${field} has no place in CII`);
+        if (!relative)
+          throw new Error(`${list}.${field} has no place in CII. Write the invoice as UBL.`);
         const path = `${spec.element}/${relative}`;
         const target = { path, term: termAt(path) };
         const lists = [...outer, ...inner.map((j, k) => `${list}${k}#${j}`)];
