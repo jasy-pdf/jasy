@@ -35,8 +35,18 @@ export interface XmlElement {
 }
 
 const XML_NS = "http://www.w3.org/XML/1998/namespace";
+const XMLNS_NS = "http://www.w3.org/2000/xmlns/";
 
-const PREDEFINED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const PREDEFINED = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+]);
+
+/** Far beyond any invoice, well within the stack the recursive reader and its consumers need. */
+const MAX_DEPTH = 512;
 
 // XML 1.0 Name, without the colon (QNames are split on it).
 const NC_NAME =
@@ -64,7 +74,8 @@ class Reader {
   private readonly src: string;
 
   constructor(src: string) {
-    this.src = src;
+    // End-of-line handling (XML 1.0, 2.11): CRLF and a lone CR are a line feed, before anything else.
+    this.src = src.replace(/\r\n?/g, "\n");
     if (src.charCodeAt(0) === 0xfeff) this.i = 1;
   }
 
@@ -73,7 +84,7 @@ class Reader {
     if (this.i >= this.src.length || this.src[this.i] !== "<") {
       this.fail("the document has no root element", this.i);
     }
-    const root = this.element(new Map([["xml", XML_NS]]));
+    const root = this.element(new Map([["xml", XML_NS]]), 1);
     this.misc();
     if (this.i < this.src.length) this.fail("content after the root element", this.i);
     return this.resolve(root);
@@ -100,8 +111,9 @@ class Reader {
     }
   }
 
-  private element(parentScope: Map<string, string>): RawElement {
+  private element(parentScope: Map<string, string>, depth: number): RawElement {
     const offset = this.i;
+    if (depth > MAX_DEPTH) this.fail(`elements nested deeper than ${MAX_DEPTH}`, offset);
     this.i++; // <
     const qname = this.name();
     const rawAttributes: [string, string][] = [];
@@ -133,11 +145,11 @@ class Reader {
       return el;
     }
     this.i++; // >
-    this.content(el);
+    this.content(el, depth);
     return el;
   }
 
-  private content(el: RawElement): void {
+  private content(el: RawElement, depth: number): void {
     for (;;) {
       const lt = this.src.indexOf("<", this.i);
       if (lt === -1) this.fail(`element <${el.qname}> is never closed`, el.offset);
@@ -159,12 +171,12 @@ class Reader {
       else if (this.src.startsWith("<![CDATA[", this.i)) {
         const end = this.src.indexOf("]]>", this.i + 9);
         if (end === -1) this.fail("unterminated CDATA section", this.i);
-        el.text += this.src.slice(this.i + 9, end);
+        el.text += this.characters(this.src.slice(this.i + 9, end), this.i + 9);
         this.i = end + 3;
       } else if (this.src.startsWith("<?", this.i)) this.pi();
       else if (this.src.startsWith("<!", this.i))
         this.fail("unexpected markup declaration", this.i);
-      else el.children.push(this.element(el.scope));
+      else el.children.push(this.element(el.scope, depth + 1));
     }
   }
 
@@ -190,9 +202,15 @@ class Reader {
     return this.entities(raw.replace(/[\t\n\r]/g, " "), start);
   }
 
-  private entities(raw: string, at: number): string {
+  /** Refuses what XML forbids anywhere, CDATA included. */
+  private characters(raw: string, at: number): string {
     const control = raw.search(/[^\t\n\r\u0020-\uFFFD]/);
     if (control !== -1) this.fail("a control character is not allowed in XML", at + control);
+    return raw;
+  }
+
+  private entities(raw: string, at: number): string {
+    this.characters(raw, at);
     if (!raw.includes("&")) return raw;
     return raw.replace(/&([^;&\s]*);?/g, (whole, body: string, pos: number) => {
       if (!whole.endsWith(";")) this.fail("'&' must start an entity reference", at + pos);
@@ -207,7 +225,7 @@ class Reader {
         if (!isXmlChar(code)) this.fail(`invalid character reference &${body};`, at + pos);
         return String.fromCodePoint(code);
       }
-      const value = PREDEFINED[body];
+      const value = PREDEFINED.get(body);
       if (value === undefined) this.fail(`unknown entity &${body};`, at + pos);
       return value;
     });
@@ -223,7 +241,9 @@ class Reader {
       if (name !== "xmlns" && !name.startsWith("xmlns:")) continue;
       if (scope === parent) scope = new Map(parent);
       const prefix = name === "xmlns" ? "" : name.slice(6);
-      if (prefix === "xml" || prefix === "xmlns") this.fail(`prefix ${prefix} is reserved`, at);
+      // Namespaces in XML 1.0, 3: `xml` only to its own URI, which no other name may take; `xmlns` never.
+      if (prefix === "xmlns" || value === XMLNS_NS) this.fail(`${name} is reserved`, at);
+      if ((prefix === "xml") !== (value === XML_NS)) this.fail(`${name} is reserved`, at);
       if (prefix !== "" && value === "") this.fail(`prefix ${prefix} cannot be undeclared`, at);
       scope.set(prefix, value);
     }

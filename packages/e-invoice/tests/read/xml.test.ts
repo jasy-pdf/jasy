@@ -53,7 +53,39 @@ describe("parseXmlDocument", () => {
     expect(parseXmlDocument(`﻿<R/>`).name).toBe("R");
   });
 
+  it("normalizes line ends before anything else (XML 1.0, 2.11)", () => {
+    expect(parseXmlDocument(`<R>a\r\nb\rc</R>`).text).toBe("a\nb\nc");
+    expect(attribute(parseXmlDocument(`<R a="x\r\ny"/>`), "a")).toBe("x y");
+    expect(() => parseXmlDocument(`<R>\r  <A>\r  </B>\r</R>`)).toThrow(/line 3, column 3/);
+  });
+
+  it("accepts the xml prefix bound to its own namespace", () => {
+    const xml = `<R xmlns:xml="http://www.w3.org/XML/1998/namespace" xml:lang="de"/>`;
+    expect(parseXmlDocument(xml).attributes[0]).toMatchObject({ name: "lang", value: "de" });
+  });
+
+  it("reads a deeply nested document that is still sane", () => {
+    const depth = 200;
+    expect(parseXmlDocument("<A>".repeat(depth) + "</A>".repeat(depth)).name).toBe("A");
+  });
+
   const malformed: [string, string, RegExp][] = [
+    ["nesting deeper than any invoice", "<A>".repeat(100_000) + "</A>".repeat(100_000), /nested/],
+    ["an inherited name as an entity", `<R>&constructor;</R>`, /unknown entity/],
+    ["a control character in CDATA", `<R><![CDATA[a\u0000b]]></R>`, /control character/],
+    [
+      "another prefix for the xml namespace",
+      `<R xmlns:p="http://www.w3.org/XML/1998/namespace"/>`,
+      /reserved/,
+    ],
+    ["the xml prefix bound elsewhere", `<R xmlns:xml="urn:x"/>`, /reserved/],
+    ["the xmlns prefix declared", `<R xmlns:xmlns="urn:x"/>`, /reserved/],
+    ["the xmlns namespace bound", `<R xmlns:p="http://www.w3.org/2000/xmlns/"/>`, /reserved/],
+    [
+      "the xml namespace as default",
+      `<R xmlns="http://www.w3.org/XML/1998/namespace"/>`,
+      /reserved/,
+    ],
     ["mismatched end tag", `<R><A></B></R>`, /does not match/],
     ["unclosed element", `<R><A>`, /never closed/],
     ["two roots", `<R/><S/>`, /after the root/],
