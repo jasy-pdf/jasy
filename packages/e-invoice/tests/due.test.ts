@@ -45,6 +45,31 @@ describe("what the payer needs, in one place", () => {
     expect(due.cashDiscounts).toEqual([]);
   });
 
+  it("needs no arithmetic for what the invoice states", () => {
+    // An Extended group line has no VAT, so nothing could be computed - and nothing needs to be.
+    const group: Invoice = {
+      ...hardInvoice,
+      allowancesCharges: [],
+      lines: [{ name: "Group", netUnitPrice: 50 }],
+      payment: { terms: [{ dueDate: "2026-10-01" }] },
+      totals: { duePayable: 59.5 },
+    };
+    expect(paymentDue(group).amount).toBe(59.5);
+  });
+
+  it("calls a direct debit agreed, beside a transfer the invoice also offers", () => {
+    const both: Invoice = {
+      ...hardInvoice,
+      payment: {
+        means: [{ code: "58", account: { iban: "DE02120300000000202051" } }, { code: "59" }],
+        terms: [{ mandateReference: "M-1" }],
+      },
+    };
+    const due = paymentDue(both);
+    expect(due.accounts).toEqual([{ iban: "DE02120300000000202051" }]);
+    expect(due.directDebit).toEqual({ mandateReference: "M-1" });
+  });
+
   it("takes the amount the invoice states over our arithmetic", () => {
     const stated: Invoice = { ...hardInvoice, totals: { grandTotal: 100, duePayable: 99.99 } };
     expect(paymentDue(stated).amount).toBe(99.99);

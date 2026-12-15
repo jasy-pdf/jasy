@@ -1,4 +1,5 @@
 import {
+  equals,
   fromNumber,
   percentageOf,
   round,
@@ -75,6 +76,10 @@ const decimal2 = (value: Decimal) => toDecimalString(round(value, { scale: 2, mo
  * one explicitly; left off it defaults to the payable amount on the reader's side too.
  */
 export function skontoLine(d: CashDiscount): string {
+  // The line holds two decimals; a finer rate would bill one discount and state another.
+  if (!equals(round(fromNumber(d.percent), { scale: 2, mode: MODE }), fromNumber(d.percent))) {
+    throw new Error(`Skonto ${d.percent} % has more than the two decimals XRechnung writes.`);
+  }
   const base = d.baseAmount === undefined ? "" : `BASISBETRAG=${decimal2(cents(d.baseAmount))}#`;
   return `#SKONTO#TAGE=${d.days}#PROZENT=${decimal2(fromNumber(d.percent))}#${base}`;
 }
@@ -94,8 +99,9 @@ export function paymentTermsText(
   return [terms, ...discounts.map(skontoLine)].filter(Boolean).join("\n") + "\n";
 }
 
+// Five digits of days are 273 years; a longer number is no deadline and stays text.
 const SKONTO_LINE =
-  /^\s*#SKONTO#TAGE=(\d+)#PROZENT=(\d+(?:\.\d+)?)#(?:BASISBETRAG=(-?\d+(?:\.\d+)?)#)?\s*$/;
+  /^\s*#SKONTO#TAGE=(\d{1,5})#PROZENT=(\d+(?:\.\d+)?)#(?:BASISBETRAG=(-?\d+(?:\.\d+)?)#)?\s*$/;
 
 /** The invoice as the syntaxes carry it: each Skonto tier a line of its payment terms' text. */
 export function foldSkonto(invoice: Invoice): Invoice {

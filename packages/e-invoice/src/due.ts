@@ -21,7 +21,10 @@ export interface PaymentDue {
   accounts: PayeeAccount[];
   /** What to put on the transfer (BT-83). */
   reference?: string;
-  /** The amount is collected from the payer's account, not transferred (BG-19). */
+  /**
+   * A direct debit is agreed (BG-19): the payee may collect. Present beside `accounts` when the
+   * invoice offers both ways to pay.
+   */
   directDebit?: { mandateReference?: string; creditorId?: string; debitedIban?: string };
   /** Skonto: paid by `deadline`, `amount` is due instead. Earliest first. */
   cashDiscounts: { percent: number; deadline: IsoDate; discount: number; amount: number }[];
@@ -31,10 +34,13 @@ const number = (value: Decimal) => Number(toDecimalString(value));
 
 export function paymentDue(invoice: Invoice): PaymentDue {
   const stated = invoice.totals;
-  const computed = () => computeInvoice(invoice);
-  const amount = cents(stated?.duePayable ?? computed().duePayable);
-  const grand = cents(stated?.grandTotal ?? computed().grandTotal);
   const payment = invoice.payment;
+  // Computed only for what the file does not state: an Extended line without VAT cannot be.
+  let computed: ReturnType<typeof computeInvoice> | undefined;
+  const compute = () => (computed ??= computeInvoice(invoice));
+  const amount = stated?.duePayable !== undefined ? cents(stated.duePayable) : compute().duePayable;
+  const grand = () =>
+    stated?.grandTotal !== undefined ? cents(stated.grandTotal) : compute().grandTotal;
   const means = payment?.means ?? [];
   const terms = payment?.terms ?? [];
 
@@ -60,7 +66,11 @@ export function paymentDue(invoice: Invoice): PaymentDue {
         }
       : {}),
     cashDiscounts: terms
-      .flatMap((t) => resolveDiscounts(t.cashDiscounts, invoice.issueDate, grand))
+      .flatMap((t) =>
+        t.cashDiscounts?.length
+          ? resolveDiscounts(t.cashDiscounts, invoice.issueDate, grand())
+          : [],
+      )
       .sort((a, b) => a.deadline.localeCompare(b.deadline))
       .map((d) => ({
         percent: d.percent,

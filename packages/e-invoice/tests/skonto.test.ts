@@ -224,6 +224,18 @@ describe("read back out of the payment terms", () => {
     });
   });
 
+  it("leaves a line whose days are no deadline as text", () => {
+    const text = "#SKONTO#TAGE=100000000#PROZENT=2.00#";
+    expect(unfoldSkonto({ description: text })).toEqual({ description: text });
+  });
+
+  it("refuses a rate finer than the two decimals the line holds", () => {
+    expect(() => paymentTermsText(undefined, [{ days: 14, percent: 2.004 }])).toThrow(
+      /two decimals/,
+    );
+    expect(paymentTermsText(undefined, [{ days: 14, percent: 2.5 }])).toContain("PROZENT=2.50#");
+  });
+
   it("leaves terms without a Skonto line alone, and a line it cannot read in the text", () => {
     const odd = { description: "#SKONTO#TAGE=zehn#PROZENT=3.00#" };
     expect(unfoldSkonto(odd)).toBe(odd);
