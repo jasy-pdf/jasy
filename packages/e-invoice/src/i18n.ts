@@ -56,6 +56,8 @@ export interface InvoiceLabels {
   payment: string;
   payableBy: string;
   bankDetails: string;
+  /** BT-84 when it is not an IBAN. */
+  accountNumber: string;
   remittance: string;
   invoiceNumber: string;
   invoiceDate: string;
@@ -137,6 +139,7 @@ const de: InvoiceLabels = {
   payment: "Zahlung",
   payableBy: "Zahlbar bis",
   bankDetails: "Bankverbindung",
+  accountNumber: "Kontonr.",
   remittance: "Verwendungszweck",
   invoiceNumber: "Rechnungsnummer",
   invoiceDate: "Rechnungsdatum",
@@ -214,6 +217,7 @@ const en: InvoiceLabels = {
   payment: "Payment",
   payableBy: "Payable by",
   bankDetails: "Bank details",
+  accountNumber: "Account no.",
   remittance: "Reference",
   invoiceNumber: "Invoice no.",
   invoiceDate: "Invoice date",
@@ -291,6 +295,7 @@ const fr: InvoiceLabels = {
   payment: "Paiement",
   payableBy: "À payer avant le",
   bankDetails: "Coordonnées bancaires",
+  accountNumber: "N° de compte",
   remittance: "Référence",
   invoiceNumber: "N° de facture",
   invoiceDate: "Date de facture",

@@ -161,7 +161,7 @@ function deliverTo(delivery: Delivery | undefined, L: InvoiceLabels): PDFElement
   return lines.length === 0
     ? []
     : [
-        Column({ gap: 1 }, [
+        Column({ gap: 1, keepTogether: true }, [
           Text(L.deliverTo, { size: 8, bold: true, color: MUTED }),
           ...lines.map((l) => Text(l, { size: 9, color: INK })),
         ]),
@@ -565,16 +565,20 @@ function paymentPanel(
           }),
         ]
       : []), // BT-61
-    ...means.flatMap((m) => {
+    // One block per way to pay: two accounts listed line by line would read as one.
+    ...means.flatMap((m, i) => {
       const a = m.account;
       const card = [m.card?.number, m.card?.holder].filter(Boolean).join(" · ");
-      return [
+      const rows = [
         ...(card ? [Text(`${L.card}  ${card}`, { size: 9, color: INK })] : []), // BG-18
         ...(a?.name ? [Text(a.name, { size: 9, color: INK })] : []),
         ...(a?.iban ? [Text(`IBAN  ${a.iban}`, { size: 9, color: INK })] : []),
-        ...(a?.accountNumber ? [Text(a.accountNumber, { size: 9, color: INK })] : []),
+        ...(a?.accountNumber
+          ? [Text(`${L.accountNumber}  ${a.accountNumber}`, { size: 9, color: INK })]
+          : []),
         ...(a?.bic ? [Text(`BIC  ${a.bic}`, { size: 9, color: INK })] : []),
       ];
+      return rows.length ? [Box({ padding: { top: i ? 6 : 0 } }, [Column({ gap: 2 }, rows)])] : [];
     }),
     Text(`${L.remittance}  ${reference}`, { size: 9, color: MUTED }),
   ];
