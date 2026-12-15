@@ -1,7 +1,7 @@
 import { fromNumber, isZero, subtract, toDecimalString, type Decimal } from "@jasy/decy";
 import { acAmount, hasPercentage } from "../allowance.ts";
 import type { ComputedInvoice } from "../compute.ts";
-import type { GrossPrice, Invoice, LineAllowanceCharge } from "../invoice.ts";
+import type { GrossPrice, Invoice, LineAllowanceCharge, LineVat } from "../invoice.ts";
 import { paymentTermsText } from "../skonto.ts";
 
 /** The profiles jasy writes. */
@@ -36,6 +36,17 @@ function withDiscount(gross: GrossPrice, net: number | undefined): GrossPrice {
 }
 
 /**
+ * A rate is written for every category but O: "not subject to VAT" carries NO rate on a line, an
+ * allowance or a charge (BR-O-05/06/07), where every other untaxed category states 0.
+ */
+function rated(vat: LineVat): LineVat {
+  if (vat.category !== "O") return { ...vat, ratePercent: vat.ratePercent ?? 0 };
+  const unrated = { ...vat };
+  delete unrated.ratePercent;
+  return unrated;
+}
+
+/**
  * The invoice as it is written: the input plus everything derived from it - line ids and net
  * amounts, every total, the VAT breakdown, the Skonto lines of BT-20, the defaults the profile
  * asks for. Both syntaxes and the paper write this, so none of them derives a figure of its own.
@@ -64,7 +75,7 @@ export function complete(
       ...(line.priceBaseQuantity !== undefined && !line.priceBaseUnit
         ? { priceBaseUnit: line.unit }
         : {}),
-      ...(line.vat ? { vat: { ...line.vat, ratePercent: line.vat.ratePercent ?? 0 } } : {}),
+      ...(line.vat ? { vat: rated(line.vat) } : {}),
       ...(line.allowancesCharges ? { allowancesCharges: line.allowancesCharges.map(stated) } : {}),
       ...(line.grossPrice ? { grossPrice: withDiscount(line.grossPrice, line.netUnitPrice) } : {}),
       totals: { ...line.totals, net: number(computed.lineNets[i]!) },
@@ -72,7 +83,7 @@ export function complete(
     ...(invoice.allowancesCharges
       ? {
           allowancesCharges: invoice.allowancesCharges.map((ac) =>
-            stated({ ...ac, vat: { ...ac.vat, ratePercent: ac.vat.ratePercent ?? 0 } }),
+            stated({ ...ac, vat: rated(ac.vat) }),
           ),
         }
       : {}),

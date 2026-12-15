@@ -102,3 +102,33 @@ describe("what we write passes the official rules in both syntaxes", () => {
     expect(r101!.text).toMatch(/^Element Document reference/);
   });
 });
+
+describe("an invoice not subject to VAT (category O) passes the official rules", () => {
+  // BR-O-05/06/07: a line, an allowance or a charge of category O carries NO rate, not a rate of 0.
+  const untaxed: Invoice = {
+    ...hardInvoice,
+    seller: {
+      ...hardInvoice.seller,
+      vatId: undefined,
+      taxNumber: "147/815/12345",
+      legalRegistration: { id: "HRB 98765" },
+    },
+    buyer: { ...hardInvoice.buyer, vatId: undefined },
+    lines: hardInvoice.lines.map((l) => ({ ...l, vat: { category: "O" } })),
+    allowancesCharges: (hardInvoice.allowancesCharges ?? []).map((ac) => ({
+      ...ac,
+      vat: { category: "O" },
+    })),
+    vatExemptionReasons: { O: { text: "Nicht steuerbar", code: "VATEX-EU-O" } },
+  };
+  const c = computeInvoice(untaxed);
+
+  it.each([
+    ["EN 16931, CII", () => toCII(untaxed, c, "en16931"), "en16931-cii"],
+    ["EN 16931, UBL", () => toUBL(untaxed, c, "en16931"), "en16931-ubl"],
+    ["XRechnung, CII", () => toCII(untaxed, c, "xrechnung"), "xrechnung-cii"],
+    ["XRechnung, UBL", () => toUBL(untaxed, c, "xrechnung"), "xrechnung-ubl"],
+  ] as const)("%s", (_what, write, profile) => {
+    expect(validateInvoiceXml(write(), profile).errors.map((e) => e.id)).toEqual([]);
+  });
+});
