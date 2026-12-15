@@ -136,6 +136,9 @@ silently would hide a typo.
      must FAIL; `scripts/validators.mjs` (root) runs veraPDF, xmllint and the full KoSIT validator with
      the XRechnung configuration over them. Locally: the same two commands, with `VERAPDF`, `KOSIT_JAR`,
      `KOSIT_CONFIG` set (versions and checksums in `.github/workflows/pr.yml`).
+   - **Reading foreign invoices**: `scripts/read-corpus.mjs <dir>` reads every file and fails on an extra, a
+     warning or a value of the file it cannot find again in the model. CI runs it over the whole KoSIT
+     XRechnung test suite (pinned, checksummed); locally run it on the FeRD examples too.
    - **KoSIT reads CII against D16B, not Factur-X.** They differ: D16B holds ONE
      `InvoiceReferencedDocument`, Factur-X any number, so `toCII` refuses a second one for XRechnung. An
      XSD check against our vendored Factur-X schema does not find such a difference; KoSIT does.

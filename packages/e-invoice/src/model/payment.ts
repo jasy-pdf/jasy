@@ -28,6 +28,9 @@ export interface DebitedAccount {
 export interface PaymentCard {
   /** Primary account number, usually only the last 4-6 digits (BT-87). */
   number: string;
+  /** The card network, e.g. `VISA`. UBL requires it (`CardAccount/NetworkID`); EN 16931 and CII have no place for it. */
+  network?: string;
+  /** Card holder name (BT-88). */
   holder?: string;
 }
 

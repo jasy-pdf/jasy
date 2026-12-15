@@ -83,6 +83,18 @@ describe("readUbl", () => {
     expect(invoice.payment?.reference).toBe("R-1");
   });
 
+  it("reads a payment card with its network, which only UBL carries", () => {
+    const { invoice, extras } = read(
+      ubl(`<cac:PaymentMeans><cbc:PaymentMeansCode>54</cbc:PaymentMeansCode><cac:CardAccount>
+        <cbc:PrimaryAccountNumberID>123456</cbc:PrimaryAccountNumberID><cbc:NetworkID>VISA</cbc:NetworkID><cbc:HolderName>Erika Muster</cbc:HolderName>
+        </cac:CardAccount></cac:PaymentMeans>`),
+    );
+    expect(invoice.payment?.means).toEqual([
+      { code: "54", card: { number: "123456", network: "VISA", holder: "Erika Muster" } },
+    ]);
+    expect(extras).toEqual([]);
+  });
+
   it("reads the #CODE# prefix of a note as its subject code", () => {
     const { invoice } = read(ubl("<cbc:Note>#AAI#Thank you</cbc:Note><cbc:Note>Plain</cbc:Note>"));
     expect(invoice.notes).toEqual([{ subjectCode: "AAI", text: "Thank you" }, { text: "Plain" }]);

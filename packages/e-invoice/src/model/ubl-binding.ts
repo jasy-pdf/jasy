@@ -175,6 +175,7 @@ export const UBL_FIELDS: ReadonlyMap<string, string> = new Map<string, string>([
     ["cbc:PaymentMeansCode", "code"],
     ["cbc:PaymentMeansCode/@name", "text"],
     ["cac:CardAccount/cbc:PrimaryAccountNumberID", "card.number"],
+    ["cac:CardAccount/cbc:NetworkID", "card.network"],
     ["cac:CardAccount/cbc:HolderName", "card.holder"],
     ["cac:PayeeFinancialAccount/cbc:ID", "account.iban | account.accountNumber"],
     ["cac:PayeeFinancialAccount/cbc:Name", "account.name"],

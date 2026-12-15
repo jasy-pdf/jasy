@@ -1,0 +1,90 @@
+// Reads a folder of foreign invoices (the KoSIT XRechnung test suite in CI, the FeRD examples locally)
+// and fails unless each is read without loss: no extras, no warning, and every value of the file found
+// again in the model. A Minimum or Basic WL invoice may lack what EN 16931 requires ("missing-term").
+// Run on the built package: node packages/e-invoice/scripts/read-corpus.mjs <dir> [<dir> ...]
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { readInvoice } from "../dist/read/read-invoice.js";
+import { parseXmlDocument } from "../dist/read/xml.js";
+
+/** Values the reader takes as structure, not data: they decide WHERE a value goes. */
+const STRUCTURE = [
+  /\/TaxScheme\/ID$/, // VAT vs a tax number
+  /\/(ApplicableTradeTax|CategoryTradeTax|AppliedTradeTax)\/TypeCode$/, // always VAT
+  /\/(AdditionalReferencedDocument|AdditionalDocumentReference|DocumentReference)\/(TypeCode|DocumentTypeCode)$/,
+  /\/SpecifiedTaxRegistration\/ID\/@schemeID$/, // VA vs FC
+  /\/PartyIdentification\/ID\/@schemeID$/, // SEPA = the creditor id
+  /\/(GuidelineSpecifiedDocumentContextParameter\/ID|CustomizationID)$/, // the profile
+  /\/@(currencyID|format)$/,
+];
+
+function files(dir) {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return files(path);
+    return /\.(xml|pdf)$/i.test(name) ? [path] : [];
+  });
+}
+
+/** Every scalar of the model as it could have been written: text, number, date in format 102. */
+function written(value, into = new Set()) {
+  if (value instanceof Uint8Array) into.add(Buffer.from(value).toString("base64"));
+  else if (value && typeof value === "object")
+    for (const child of Object.values(value)) written(child, into);
+  else if (value !== undefined) {
+    into.add(String(value));
+    if (typeof value === "number") into.add(`n:${value}`);
+    if (/^\d{4}-\d\d-\d\d$/.test(value)) into.add(value.replaceAll("-", ""));
+  }
+  return into;
+}
+
+function lostValues(xml, model) {
+  const lost = [];
+  const visit = (el, path) => {
+    for (const attr of el.attributes) {
+      if (!attr.ns && attr.name !== "xmlns") check(attr.value, `${path}/@${attr.name}`);
+    }
+    if (el.children.length === 0 && el.text.trim()) check(el.text, path);
+    for (const child of el.children) visit(child, `${path}/${child.name}`);
+  };
+  const check = (value, path) => {
+    if (STRUCTURE.some((rule) => rule.test(path))) return;
+    const text = value.trim();
+    const note = text.replace(/^#\w+#/, ""); // the UBL note prefix is the subject code
+    if ([value, text, note, `n:${Number(text)}`, text.replace(/\s/g, "")].some((v) => model.has(v)))
+      return;
+    lost.push(`${path} = ${JSON.stringify(text.slice(0, 60))}`);
+  };
+  const root = parseXmlDocument(xml);
+  visit(root, `/${root.name}`);
+  return lost;
+}
+
+const problems = [];
+let read = 0;
+for (const file of process.argv.slice(2).flatMap(files)) {
+  let result;
+  try {
+    result = await readInvoice(new Uint8Array(readFileSync(file)));
+  } catch (error) {
+    // A PDF in the examples may be a supporting document, not an invoice.
+    if (file.endsWith(".pdf") && error.name === "NotAnInvoiceError") continue;
+    problems.push(`${file}: ${error.message}`);
+    continue;
+  }
+  read++;
+  const below = result.profile === "minimum" || result.profile === "basic-wl";
+  for (const w of result.warnings) {
+    if (!(below && w.code === "missing-term")) problems.push(`${file}: ${w.code} ${w.message}`);
+  }
+  for (const extra of result.extras) problems.push(`${file}: extra ${extra.path} = ${extra.value}`);
+  const model = written([result.invoice, result.extras.map((e) => e.value)]);
+  for (const lost of lostValues(result.xml, model)) problems.push(`${file}: lost ${lost}`);
+}
+
+console.log(`${read} invoices read`);
+if (problems.length) {
+  console.error(problems.join("\n"));
+  process.exit(1);
+}

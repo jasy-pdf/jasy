@@ -41,6 +41,7 @@ const UBL_ONLY: Record<string, ValueKind> = {
   "thirdPartyPayments[].type": "text",
   "thirdPartyPayments[].amount": "number",
   "thirdPartyPayments[].description": "text",
+  "payment.means[].card.network": "text",
 };
 
 export function kindOfField(modelPath: string): ValueKind | undefined {

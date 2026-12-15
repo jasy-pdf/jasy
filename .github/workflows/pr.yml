@@ -84,6 +84,8 @@ jobs:
       KOSIT_VERSION: "1.6.3"
       KOSIT_CONFIG_RELEASE: "2026-08-31"
       KOSIT_CONFIG_ZIP: xrechnung-3.0.2-validator-configuration-2026-08-31.zip
+      KOSIT_TESTSUITE_RELEASE: "2026-08-31"
+      KOSIT_TESTSUITE_ZIP: xrechnung-3.0.2-testsuite-2026-08-31.zip
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -103,7 +105,7 @@ jobs:
           path: |
             ~/.jasy/verapdf
             ~/kosit
-          key: validators-${{ env.KOSIT_VERSION }}-${{ env.KOSIT_CONFIG_RELEASE }}-verapdf-1
+          key: validators-${{ env.KOSIT_VERSION }}-${{ env.KOSIT_CONFIG_RELEASE }}-verapdf-1-testsuite-${{ env.KOSIT_TESTSUITE_RELEASE }}
       # veraPDF through our own CLI, the way a user installs it; KoSIT pinned and checksummed.
       - name: Install validators
         run: |
@@ -116,7 +118,14 @@ jobs:
             echo "2530cd107c414511c5d0462ec10f886910395abfca820db82e83d70bf01221a8  $HOME/kosit/config.zip" | sha256sum -c
             unzip -q ~/kosit/config.zip -d ~/kosit/config
           fi
+          if [ ! -d ~/kosit/testsuite ]; then
+            curl -fsSLo ~/kosit/testsuite.zip "https://github.com/itplr-kosit/xrechnung-testsuite/releases/download/v$KOSIT_TESTSUITE_RELEASE/$KOSIT_TESTSUITE_ZIP"
+            echo "1e81ef7563e0fa04c0e0b0631318a7e0843a3c0beb57d83ef95ac0c4a095e3d7  $HOME/kosit/testsuite.zip" | sha256sum -c
+            unzip -q ~/kosit/testsuite.zip -d ~/kosit/testsuite
+          fi
       - run: node packages/e-invoice/scripts/validation-set.mjs validation
+      # Every official XRechnung sample, CII and UBL, read without loss.
+      - run: node packages/e-invoice/scripts/read-corpus.mjs ~/kosit/testsuite/instances
       - run: >-
           VERAPDF=$HOME/.jasy/verapdf/verapdf KOSIT_JAR=$HOME/kosit/validator.jar
           KOSIT_CONFIG=$HOME/kosit/config node scripts/validators.mjs validation
