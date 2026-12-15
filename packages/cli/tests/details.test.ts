@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { computeInvoice } from "@jasy/e-invoice";
 import type { Invoice } from "@jasy/e-invoice";
-import { detailLines, lineDetailLines, exportText } from "../src/core/export.ts";
+import { detailLines, lineDetailLines, exportText, exportJson } from "../src/core/export.ts";
 import { maximalInvoice } from "../../e-invoice/tests/support/maximal.ts";
 
 /**
@@ -148,5 +148,26 @@ describe("the totals are what the invoice states", () => {
     const text = exportText(stated, computeInvoice(stated));
     expect(text).toMatch(/L\s+100\.02\n/);
     expect(text).toMatch(/Total EUR\s+120\.00/);
+  });
+});
+
+describe("a total the invoice neither states nor lets us compute", () => {
+  // An Extended group line carries no VAT; without stated totals there is nothing to show.
+  const unknown: Invoice = { ...base, lines: [{ name: "Group", netUnitPrice: 100 }] };
+
+  it("is n/a in the text, never 0.00", () => {
+    expect(() => computeInvoice(unknown)).toThrow();
+    const text = exportText(unknown, undefined);
+    expect(text).toMatch(/Total EUR\s+n\/a/);
+    expect(text).not.toContain("0.00");
+  });
+
+  it("is null in JSON, not 0", () => {
+    expect(JSON.parse(exportJson(unknown, undefined)).totals).toMatchObject({
+      net: null,
+      vat: null,
+      gross: null,
+      due: null,
+    });
   });
 });

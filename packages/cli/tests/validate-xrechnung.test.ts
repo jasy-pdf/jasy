@@ -64,6 +64,13 @@ describe("XRechnung validation (EN 16931 + BR-DE delta)", () => {
       "xrechnung-ubl",
     );
     expect(profileFor({ syntax: "UBL", profile: "en16931", guideline: null })).toBe("en16931-ubl");
+    // An extension is still XRechnung - the BR-DE rules must run.
+    expect(profileFor({ syntax: "CII", profile: "xrechnung-extension", guideline: null })).toBe(
+      "xrechnung-cii",
+    );
+    expect(profileFor({ syntax: "UBL", profile: "xrechnung-extension", guideline: null })).toBe(
+      "xrechnung-ubl",
+    );
     expect(profileFor({ syntax: "CII", profile: "en16931", guideline: null })).toBe("en16931-cii");
   });
 });

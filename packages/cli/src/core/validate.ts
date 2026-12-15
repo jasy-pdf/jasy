@@ -40,7 +40,10 @@ const RULES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "ass
 /** The profile that matches what detect() found - picks the right syntax + CIUS automatically. */
 export function profileFor(meta: InvoiceMeta): ValidationProfile {
   const ubl = meta.syntax === "UBL";
-  if (meta.profile === "xrechnung") return ubl ? "xrechnung-ubl" : "xrechnung-cii";
+  // An XRechnung extension is still XRechnung: the BR-DE rules apply to it too.
+  if (meta.profile === "xrechnung" || meta.profile === "xrechnung-extension") {
+    return ubl ? "xrechnung-ubl" : "xrechnung-cii";
+  }
   return ubl ? "en16931-ubl" : "en16931-cii";
 }
 

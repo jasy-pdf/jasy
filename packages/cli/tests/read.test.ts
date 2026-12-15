@@ -33,6 +33,13 @@ describe("readInvoice", () => {
     expect(r.xml).toContain("CrossIndustryInvoice");
   });
 
+  it("knows a PDF with junk before its header for one, as the reader does", async () => {
+    const { bytes } = await renderZugferd(invoice);
+    const r = await readInvoice(new Uint8Array([...Buffer.from("junk\r\n"), ...bytes]));
+    expect(r.isPdf).toBe(true);
+    expect(r.invoice?.number).toBe("RE-READ-1");
+  });
+
   it("reads raw XML directly (not wrapped in a PDF)", async () => {
     const { xml } = await renderZugferd(invoice);
     const r = await readInvoice(Buffer.from(xml, "utf-8"));

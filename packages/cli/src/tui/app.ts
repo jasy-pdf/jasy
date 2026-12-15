@@ -2,7 +2,6 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { basename, resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createScreen, createDraw, createInputManager, type RGB } from "@jano-editor/ui";
-import { equals, toDecimalString as money } from "@jasy/decy";
 import { readInvoice, type ReadResult } from "../core/read.js";
 import { describeInvoice } from "../core/detect.js";
 import { checkPdfA3, type PdfaReport } from "../core/pdfa.js";
@@ -13,6 +12,9 @@ import {
   lineDetailLines,
   lineNet,
   summary,
+  shown,
+  dueDiffers,
+  UNKNOWN_TOTALS,
   type ExportFormat,
 } from "../core/export.js";
 import { detectTools } from "../core/verapdf.js";
@@ -143,16 +145,19 @@ export function launchTui(): void {
           rows.push({ text: fit(`    ${sub}`, w - 6), fg: MUTED });
       }
       rows.push({
-        text: `net ${money(s.net)}   VAT ${money(s.vat)}`,
+        text: `net ${shown(s.net)}   VAT ${shown(s.vat)}`,
         fg: MUTED,
-        status: `${money(s.gross)} ${inv.currency}`,
+        status: `${shown(s.gross)} ${inv.currency}`,
         statusFg: INK,
       });
-      if (!equals(s.due, s.gross)) {
+      if (Object.values(s).includes(undefined)) {
+        rows.push({ text: fit(UNKNOWN_TOTALS, w - 6), fg: YELLOW, status: "", statusFg: MUTED });
+      }
+      if (dueDiffers(s)) {
         rows.push({
           text: "due",
           fg: MUTED,
-          status: `${money(s.due)} ${inv.currency}`,
+          status: `${shown(s.due)} ${inv.currency}`,
           statusFg: INK,
         });
       }
@@ -162,6 +167,10 @@ export function launchTui(): void {
         rows.push({ text: "", fg: MUTED });
         for (const line of details) rows.push({ text: fit(line, w - 6), fg: MUTED });
       }
+      rows.push({ text: "", fg: MUTED });
+    } else if (read.error) {
+      // Why the file is no invoice, as the reader says it.
+      rows.push({ text: fit(read.error, w - 6), fg: ERR });
       rows.push({ text: "", fg: MUTED });
     }
 

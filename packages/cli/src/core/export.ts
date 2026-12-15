@@ -35,8 +35,9 @@ const addressLine = (a?: {
  */
 export function summary(inv: Invoice, t: ComputedInvoice | undefined) {
   const stated = inv.totals;
+  // Neither stated nor computable (a line without VAT) is UNKNOWN, never 0.00.
   const pick = (value: number | undefined, computed: Decimal | undefined) =>
-    value !== undefined ? cents(value) : (computed ?? cents(0));
+    value !== undefined ? cents(value) : computed;
   return {
     net: pick(stated?.taxBasisTotal, t?.taxBasisTotal), // BT-109
     vat: pick(stated?.taxTotal, t?.taxTotal), // BT-110
@@ -59,6 +60,16 @@ const roundingOf = (inv: Invoice) => cents(inv.roundingAmount ?? 0);
 
 /** JSON and spreadsheets take numbers. Built from the exact text, so it is the cent the XML states. */
 const asNumber = (value: Decimal): number => Number(money(value));
+
+export const UNKNOWN_TOTALS =
+  "totals marked n/a: the file does not state them and its lines do not give them (a line without VAT)";
+
+/** An amount for a reader: `n/a` when the invoice neither states it nor lets us compute it. */
+export const shown = (value: Decimal | undefined): string => (value ? money(value) : "n/a");
+
+/** A second figure for the payable only when something moved it - a payment made, a rounding. */
+export const dueDiffers = (s: ReturnType<typeof summary>): boolean =>
+  s.due !== undefined && (s.gross === undefined || !equals(s.due, s.gross));
 
 /**
  * Everything on the invoice beyond the receipt - references, payment, discounts, attachments - as
@@ -122,11 +133,16 @@ export function detailLines(inv: Invoice, t: ComputedInvoice | undefined): strin
       row("Terms", terms.description?.split("\n").filter((l) => !l.startsWith("#"))[0]);
       row("Due", terms.dueDate);
       row("Direct debit", terms.mandateReference && `mandate ${terms.mandateReference}`);
-      for (const d of resolveDiscounts(terms.cashDiscounts, inv.issueDate, summary(inv, t).gross)) {
+      const gross = summary(inv, t).gross;
+      for (const d of gross ? resolveDiscounts(terms.cashDiscounts, inv.issueDate, gross) : []) {
         row(
           "Skonto",
           `${d.percent}% if paid by ${d.deadline}: ${money(d.discountedTotal)} ${inv.currency} (saves ${money(d.discountAmount)})`,
         );
+      }
+      if (!gross) {
+        for (const d of terms.cashDiscounts ?? [])
+          row("Skonto", `${d.percent}% within ${d.days} days`);
       }
     }
   }
@@ -172,11 +188,12 @@ export const dueDateOf = (inv: Invoice): string | undefined =>
 /** Full invoice model + a computed totals block, pretty-printed. */
 export function exportJson(inv: Invoice, t: ComputedInvoice | undefined): string {
   const s = summary(inv, t);
+  const value = (d: Decimal | undefined) => (d ? asNumber(d) : null);
   const totals = {
-    net: asNumber(s.net),
-    vat: asNumber(s.vat),
-    gross: asNumber(s.gross),
-    due: asNumber(s.due),
+    net: value(s.net),
+    vat: value(s.vat),
+    gross: value(s.gross),
+    due: value(s.due),
     currency: s.currency,
   };
   return JSON.stringify({ ...inv, totals }, null, 2);
@@ -205,13 +222,13 @@ export function exportText(inv: Invoice, t: ComputedInvoice | undefined): string
   });
   L.push("─".repeat(60));
   const s = summary(inv, t);
-  L.push(`${"Net".padStart(48)}${money(s.net).padStart(12)}`);
-  L.push(`${"VAT".padStart(48)}${money(s.vat).padStart(12)}`);
-  L.push(`${`Total ${s.currency}`.padStart(48)}${money(s.gross).padStart(12)}`);
+  L.push(`${"Net".padStart(48)}${shown(s.net).padStart(12)}`);
+  L.push(`${"VAT".padStart(48)}${shown(s.vat).padStart(12)}`);
+  L.push(`${`Total ${s.currency}`.padStart(48)}${shown(s.gross).padStart(12)}`);
   // Only when they differ: an amount already paid or a rounding makes the payable a second figure.
   // What moved it (paid, rounding) is explained in the details below, shared with `jasy read`.
-  if (!equals(s.due, s.gross)) {
-    L.push(`${`Due ${s.currency}`.padStart(48)}${money(s.due).padStart(12)}`);
+  if (dueDiffers(s)) {
+    L.push(`${`Due ${s.currency}`.padStart(48)}${shown(s.due).padStart(12)}`);
   }
   const details = detailLines(inv, t);
   if (details.length) L.push("", ...details);
@@ -332,13 +349,14 @@ export function exportXlsx(inv: Invoice, t: ComputedInvoice | undefined): Buffer
     ),
   );
   r++; // blank
-  rows.push(row(r++, ["", "", "Net", asNumber(s.net)]));
-  rows.push(row(r++, ["", "", "VAT", asNumber(s.vat)]));
-  rows.push(row(r++, ["", "", `Total ${s.currency}`, asNumber(s.gross)]));
+  const cellOf = (d: Decimal | undefined) => (d ? asNumber(d) : "n/a");
+  rows.push(row(r++, ["", "", "Net", cellOf(s.net)]));
+  rows.push(row(r++, ["", "", "VAT", cellOf(s.vat)]));
+  rows.push(row(r++, ["", "", `Total ${s.currency}`, cellOf(s.gross)]));
   if (!isZero(paidOf(inv))) rows.push(row(r++, ["", "", "Paid", asNumber(paidOf(inv))]));
   if (!isZero(roundingOf(inv)))
     rows.push(row(r++, ["", "", "Rounding", asNumber(roundingOf(inv))]));
-  if (!equals(s.due, s.gross)) rows.push(row(r++, ["", "", `Due ${s.currency}`, asNumber(s.due)]));
+  if (dueDiffers(s)) rows.push(row(r++, ["", "", `Due ${s.currency}`, cellOf(s.due)]));
 
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.join("")}</sheetData></worksheet>`;
   const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Invoice" sheetId="1" r:id="rId1"/></sheets></workbook>`;

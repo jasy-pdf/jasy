@@ -30,7 +30,8 @@ export interface ReadResult {
 const UNKNOWN: InvoiceMeta = { syntax: "unknown", profile: "unknown", guideline: null };
 
 export async function readInvoice(data: Uint8Array): Promise<ReadResult> {
-  const isPdf = Buffer.from(data.subarray(0, 5)).toString("latin1") === "%PDF-";
+  // As the reader decides it: a PDF may carry junk before its header, readers look within the first KB.
+  const isPdf = Buffer.from(data.subarray(0, 1024)).toString("latin1").includes("%PDF-");
   let read: ReadInvoiceResult;
   try {
     read = await readEInvoice(data);

@@ -1,9 +1,17 @@
 import { writeFileSync } from "node:fs";
-import { equals, toDecimalString as money } from "@jasy/decy";
 import { resolve, basename } from "node:path";
 import { readInvoiceFile, type ReadResult } from "../core/read.js";
 import { describeInvoice } from "../core/detect.js";
-import { detailLines, dueDateOf, lineDetailLines, lineNet, summary } from "../core/export.js";
+import {
+  detailLines,
+  dueDateOf,
+  dueDiffers,
+  lineDetailLines,
+  lineNet,
+  shown,
+  summary,
+  UNKNOWN_TOTALS,
+} from "../core/export.js";
 
 // `jasy read <file> [--xml] [-o out]` - read a ZUGFeRD / XRechnung PDF (or raw XML) and show the actual
 // invoice (number, parties, lines, totals) for humans, or dump / save the embedded XML.
@@ -74,12 +82,9 @@ export async function readCommand(args: string[]): Promise<void> {
     const s = summary(inv, t);
     console.log("  " + dim("─".repeat(58)));
     console.log(
-      `  ${dim("net")} ${money(s.net)}   ${dim("VAT")} ${money(s.vat)}   ${bold(`total ${money(s.gross)} ${inv.currency}`)}`,
+      `  ${dim("net")} ${shown(s.net)}   ${dim("VAT")} ${shown(s.vat)}   ${bold(`total ${shown(s.gross)} ${inv.currency}`)}`,
     );
-    // The payable is a second figure only when something moved it - a payment already made, a rounding.
-    if (!equals(s.due, s.gross)) {
-      console.log(`  ${dim("due")}   ${bold(`${money(s.due)} ${inv.currency}`)}`);
-    }
+    if (dueDiffers(s)) console.log(`  ${dim("due")}   ${bold(`${shown(s.due)} ${inv.currency}`)}`);
     // The same lines the TXT export prints - one source, so the two views cannot drift apart.
     const details = detailLines(inv, t);
     if (details.length) {
@@ -100,8 +105,10 @@ export async function readCommand(args: string[]): Promise<void> {
 function printFindings(r: ReadResult): void {
   const warnings = r.read?.warnings ?? [];
   const extras = r.read?.extras ?? [];
-  if (!warnings.length && !extras.length) return;
+  const unknown = r.invoice && Object.values(summary(r.invoice, r.totals)).includes(undefined);
+  if (!warnings.length && !extras.length && !unknown) return;
   console.log("");
+  if (unknown) console.log(`  ${paint("33", "!")} ${UNKNOWN_TOTALS}`);
   for (const w of warnings) console.log(`  ${paint("33", "!")} ${w.message} ${dim(`[${w.code}]`)}`);
   for (const e of extras) console.log(`  ${dim(`+ ${e.path} = ${e.value} (line ${e.line})`)}`);
 }
