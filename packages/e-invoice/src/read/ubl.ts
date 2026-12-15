@@ -4,6 +4,7 @@
 import type { Invoice } from "../model/invoice.ts";
 import {
   invoicePath,
+  NO_NETWORK,
   SEPA_CREDITOR_SCHEME,
   UBL_ADDITIONAL,
   UBL_FIELDS,
@@ -22,6 +23,7 @@ import { attribute, child, type XmlElement } from "./xml.ts";
 const PREFIX: Record<string, string> = { [NS.cac]: "cac", [NS.cbc]: "cbc" };
 const XSI = "http://www.w3.org/2001/XMLSchema-instance";
 const LINE = "/Invoice/cac:InvoiceLine";
+const CARD_NETWORK = "/Invoice/cac:PaymentMeans/cac:CardAccount/cbc:NetworkID";
 const IBAN = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
 /** BT-21 has no UBL element; the binding puts it before the note text: `#AAI#text`. */
 const NOTE_SUBJECT = /^#([A-Z]{3})#/;
@@ -130,6 +132,7 @@ class UblReader {
     lists: XmlElement[],
   ): boolean {
     if (UBL_SYNTAX.has(path)) return true;
+    if (path === CARD_NETWORK && raw.trim() === NO_NETWORK) return true;
 
     const special = this.additional(path, lists);
     if (special === null) return false;

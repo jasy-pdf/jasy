@@ -1,11 +1,15 @@
 // Reads a folder of foreign invoices (the KoSIT XRechnung test suite in CI, the FeRD examples locally)
 // and fails unless each is read without loss: no extras, no warning, and every value of the file found
 // again in the model. A Minimum or Basic WL invoice may lack what EN 16931 requires ("missing-term").
+// Then it writes each model back in its own syntax and reads that: it must be the same model.
 // Run on the built package: node packages/e-invoice/scripts/read-corpus.mjs <dir> [<dir> ...]
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readInvoice } from "../dist/read/read-invoice.js";
 import { parseXmlDocument } from "../dist/read/xml.js";
+import { writeCii } from "../dist/write/cii.js";
+import { writeUbl } from "../dist/write/ubl.js";
+import { isDeepStrictEqual } from "node:util";
 
 /** Values the reader takes as structure, not data: they decide WHERE a value goes. */
 const STRUCTURE = [
@@ -61,6 +65,32 @@ function lostValues(xml, model) {
   return lost;
 }
 
+/** Every scalar of a model by its path. */
+function flat(value, path = "", into = {}) {
+  if (value instanceof Uint8Array) into[path] = Buffer.from(value).toString("base64");
+  else if (value && typeof value === "object")
+    for (const [key, child] of Object.entries(value))
+      flat(child, path ? `${path}.${key}` : key, into);
+  else if (value !== undefined) into[path] = value;
+  return into;
+}
+
+/** What changes when the model is written in its own syntax and read again. */
+async function rewritten(result) {
+  const write = result.syntax === "cii" ? writeCii : writeUbl;
+  let again;
+  try {
+    again = await readInvoice(write(result.invoice, result.specification));
+  } catch (error) {
+    return [error.message];
+  }
+  const before = flat(result.invoice);
+  const after = flat(again.invoice);
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((key) => !isDeepStrictEqual(before[key], after[key]))
+    .map((key) => `${key}: ${JSON.stringify(before[key])} -> ${JSON.stringify(after[key])}`);
+}
+
 const problems = [];
 let read = 0;
 for (const file of process.argv.slice(2).flatMap(files)) {
@@ -81,6 +111,7 @@ for (const file of process.argv.slice(2).flatMap(files)) {
   for (const extra of result.extras) problems.push(`${file}: extra ${extra.path} = ${extra.value}`);
   const model = written([result.invoice, result.extras.map((e) => e.value)]);
   for (const lost of lostValues(result.xml, model)) problems.push(`${file}: lost ${lost}`);
+  for (const change of await rewritten(result)) problems.push(`${file}: written back, ${change}`);
 }
 
 console.log(`${read} invoices read`);

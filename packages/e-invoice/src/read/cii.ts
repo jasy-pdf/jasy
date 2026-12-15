@@ -11,6 +11,7 @@ import {
   OVERFLOW,
   PER_CATEGORY,
   type Overflow,
+  discriminatorOf,
 } from "../model/binding.ts";
 import { TERMS } from "../terms.ts";
 import { ModelBuilder } from "./builder.ts";
@@ -229,19 +230,15 @@ class CiiReader {
   private alternative(target: string, path: string, el: XmlElement): string | undefined {
     const options = target.split(" | ");
     if (options.length === 1) return target;
-    if (path.endsWith("/ram:SpecifiedTaxRegistration/ram:ID")) {
-      const scheme = attribute(el, "schemeID");
-      if (scheme === "VA") return options.find((o) => o.endsWith(".vatId"));
-      if (scheme === "FC") return options.find((o) => o.endsWith(".taxNumber"));
-      return undefined;
+    const by = discriminatorOf(path);
+    if (!by) throw new Error(`no rule tells apart ${target} at ${path}`);
+    const value = attribute(el, by.attribute);
+    if (by.currency) {
+      // An amount in a third currency is reported where the attribute is read; it counts as BT-110.
+      return value !== this.currency && value === this.taxCurrency ? options[1] : options[0];
     }
-    if (path.endsWith("/ram:TaxTotalAmount")) {
-      const currency = attribute(el, "currencyID");
-      if (currency && currency !== this.currency && currency === this.taxCurrency)
-        return options[1];
-      return options[0];
-    }
-    throw new Error(`no rule tells apart ${target} at ${path}`);
+    const index = by.values.indexOf(value ?? "");
+    return index < 0 ? undefined : options[index];
   }
 
   /** An element no standard defines: every value in it goes to extras. */

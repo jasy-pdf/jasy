@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { toUBL } from "../src/ubl";
-import { computeInvoice } from "../src/compute";
-import { Invoice } from "../src/invoice";
-import { maximalInvoice } from "./support/maximal";
+import { toUBL } from "../src/ubl.ts";
+import { computeInvoice } from "../src/compute.ts";
+import { Invoice } from "../src/invoice.ts";
+import { maximalInvoice } from "./support/maximal.ts";
 import { readSchema } from "./support/ubl-schema.ts";
 
 /**

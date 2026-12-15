@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { toCII } from "../src/cii";
-import { toUBL } from "../src/ubl";
-import { computeInvoice } from "../src/compute";
-import { xrechnungProblems } from "../src/profile-check";
-import { Invoice } from "../src/invoice";
-import { defaultInvoiceTemplate } from "../src/template";
-import { resolveLabels, makeFormatters } from "../src/i18n";
+import { toCII } from "../src/cii.ts";
+import { toUBL } from "../src/ubl.ts";
+import { computeInvoice } from "../src/compute.ts";
+import { xrechnungProblems } from "../src/profile-check.ts";
+import { Invoice } from "../src/invoice.ts";
+import { defaultInvoiceTemplate } from "../src/template.ts";
+import { resolveLabels, makeFormatters } from "../src/i18n.ts";
 import { printedText } from "./support/printed.ts";
 
 // BG-14 (document) and BG-26 (line): the "Leistungszeitraum". German VAT law (§14 Abs. 4 Nr. 6 UStG)
@@ -20,13 +20,13 @@ const base: Invoice = {
   seller: {
     name: "Muster GmbH",
     vatId: "DE123456789",
-    electronicAddress: "re@muster.de",
-    contact: { name: "Erika Muster", phone: "+49 1", email: "e@muster.de" },
+    electronicAddress: { id: "re@muster.de", scheme: "EM" },
+    contacts: [{ name: "Erika Muster", phone: "+49 1", email: "e@muster.de" }],
     address: { line1: "Hauptstr. 1", city: "Berlin", postCode: "10115", country: "DE" },
   },
   buyer: {
     name: "Kunde AG",
-    electronicAddress: "re@kunde.de",
+    electronicAddress: { id: "re@kunde.de", scheme: "EM" },
     address: { city: "München", postCode: "80331", country: "DE" },
   },
   lines: [
@@ -38,8 +38,10 @@ const base: Invoice = {
       vat: { category: "S", ratePercent: 19 },
     },
   ],
-  payment: { iban: "DE02120300000000202051" },
-  dueDate: "2026-08-20",
+  payment: {
+    means: [{ code: "58", account: { iban: "DE02120300000000202051" } }],
+    terms: [{ dueDate: "2026-08-20" }],
+  },
 };
 
 const period = { start: "2026-05-01", end: "2026-05-31" } as const;

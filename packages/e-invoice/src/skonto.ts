@@ -6,7 +6,7 @@ import {
   toDecimalString,
   type Decimal,
 } from "@jasy/decy";
-import { CashDiscount, IsoDate } from "./invoice.ts";
+import type { CashDiscount, IsoDate } from "./invoice.ts";
 import { cents, MODE } from "./money.ts";
 
 // Skonto (early-payment discount) - the ONE place it is turned into numbers and into text.

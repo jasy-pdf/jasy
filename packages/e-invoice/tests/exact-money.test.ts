@@ -108,6 +108,7 @@ describe("a unit price is written as stated, not cut to two decimals", () => {
     [1.505, "1.505"],
     [12.199, "12.199"],
     [0.0001, "0.0001"],
+    [0.01146, "0.01146"], // KoSIT's own sample 03.04a: five decimals, not ours to round
   ])("%s", (price, written) => {
     const inv = one(1, price);
     expect(cii(inv)).toContain(ciiAmount("ChargeAmount", written));

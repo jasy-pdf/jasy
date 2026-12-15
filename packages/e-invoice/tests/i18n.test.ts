@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { cents } from "../src/money.ts";
-import { makeFormatters, resolveLabels } from "../src/i18n";
+import { makeFormatters, resolveLabels } from "../src/i18n.ts";
 
 describe("i18n", () => {
   it("resolves locale presets, default de, with optional per-key overrides", () => {

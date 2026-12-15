@@ -1,5 +1,5 @@
 import { equals, toDecimalString } from "@jasy/decy";
-import { Invoice } from "./invoice.ts";
+import type { Invoice, Period } from "./invoice.ts";
 import { cents } from "./money.ts";
 import { computeInvoice } from "./compute.ts";
 import { acDerivedAmount } from "./allowance.ts";
@@ -40,9 +40,9 @@ export function en16931Problems(invoice: Invoice): string[] {
         "Reverse charge (AE) needs a seller identifier - set invoice.seller.vatId (BT-31) or invoice.seller.taxNumber (BT-32).",
       );
     }
-    if (!buyer.vatId && !buyer.legalRegistrationId) {
+    if (!buyer.vatId && !buyer.legalRegistration) {
       problems.push(
-        "Reverse charge (AE) needs a buyer identifier - set invoice.buyer.vatId (BT-48) or invoice.buyer.legalRegistrationId (BT-47).",
+        "Reverse charge (AE) needs a buyer identifier - set invoice.buyer.vatId (BT-48) or invoice.buyer.legalRegistration.id (BT-47).",
       );
     }
   }
@@ -99,7 +99,7 @@ export function en16931Problems(invoice: Invoice): string[] {
   for (const [i, ac] of (invoice.allowancesCharges ?? []).entries()) {
     if (!ac.isCharge && SKONTO_WORDS.test(ac.reason ?? "")) {
       problems.push(
-        `invoice.allowancesCharges[${i}] looks like Skonto ("${ac.reason}"). An early-payment discount is not an allowance - it would be deducted immediately although it is only due on early payment. Use invoice.payment.cashDiscounts instead (BT-20).`,
+        `invoice.allowancesCharges[${i}] looks like Skonto ("${ac.reason}"). An early-payment discount is not an allowance - it would be deducted immediately although it is only due on early payment. Use invoice.payment.terms[].cashDiscounts instead (BT-20).`,
       );
     }
   }
@@ -129,8 +129,12 @@ export function en16931Problems(invoice: Invoice): string[] {
   }
 
   // The discount itself has to be a possible one, or the structured BT-20 line is nonsense.
-  for (const [i, d] of (invoice.payment?.cashDiscounts ?? []).entries()) {
-    const where = `invoice.payment.cashDiscounts[${i}]`;
+  const discounts = (invoice.payment?.terms ?? []).flatMap((terms, t) =>
+    (terms.cashDiscounts ?? []).map(
+      (d, i) => [`invoice.payment.terms[${t}].cashDiscounts[${i}]`, d] as const,
+    ),
+  );
+  for (const [where, d] of discounts) {
     if (!(d.percent > 0 && d.percent < 100)) {
       problems.push(`${where}.percent must be greater than 0 and less than 100, got ${d.percent}.`);
     }
@@ -168,44 +172,50 @@ export function xrechnungProblems(invoice: Invoice): string[] {
   require(seller.electronicAddress, "XRechnung needs the seller's electronic address - set invoice.seller.electronicAddress (BT-34).");
   require(buyer.electronicAddress, "XRechnung needs the buyer's electronic address - set invoice.buyer.electronicAddress (BT-49).");
 
-  require(seller.contact
-    ?.name, "XRechnung needs a seller contact name - set invoice.seller.contact.name (BT-41).");
-  require(seller.contact
-    ?.phone, "XRechnung needs a seller contact phone - set invoice.seller.contact.phone (BT-42).");
-  require(seller.contact
-    ?.email, "XRechnung needs a seller contact email - set invoice.seller.contact.email (BT-43).");
+  const contact = seller.contacts?.[0];
+  require(contact?.name, "XRechnung needs a seller contact name - set invoice.seller.contacts[0].name (BT-41).");
+  require(contact?.phone, "XRechnung needs a seller contact phone - set invoice.seller.contacts[0].phone (BT-42).");
+  require(contact?.email, "XRechnung needs a seller contact email - set invoice.seller.contacts[0].email (BT-43).");
 
   require(seller.address
     .city, "XRechnung needs the seller city - set invoice.seller.address.city (BT-37).");
   require(seller.address
     .postCode, "XRechnung needs the seller post code - set invoice.seller.address.postCode (BT-38).");
 
-  require(invoice.dueDate ||
-    payment?.terms, "XRechnung needs a due date or payment terms - set invoice.dueDate (BT-9) or invoice.payment.terms (BT-20).");
+  const terms = payment?.terms ?? [];
+  require(terms.some(
+    (t) => t.dueDate || t.description,
+  ), "XRechnung needs a due date or payment terms - set invoice.payment.terms[0].dueDate (BT-9) or .description (BT-20).");
 
-  // A credit transfer (the default, or codes 30 / 58) must carry an IBAN. 59 used to be in this
-  // list and is NOT a credit transfer - UNCL 4461 has 58 = SEPA credit transfer, 59 = SEPA DIRECT
-  // DEBIT - so a direct-debit invoice was being told to supply the payee IBAN it does not need.
-  const creditTransfer = !payment?.meansCode || ["30", "58"].includes(payment.meansCode);
-  require(!creditTransfer ||
-    payment?.iban, "XRechnung credit transfer needs an IBAN - set invoice.payment.iban (BT-84).");
-
-  // ... and its mirror image: a collection without a mandate reference cannot be checked by the payer.
-  const directDebit = ["49", "59"].includes(payment?.meansCode ?? "");
-  require(!directDebit ||
-    payment?.directDebit
-      ?.mandateReference, "A SEPA direct debit needs a mandate reference - set invoice.payment.directDebit.mandateReference (BT-89).");
+  const means = payment?.means ?? [];
+  require(means.length >
+    0, "XRechnung needs the payment instructions - set invoice.payment.means (BG-16) with its code (BT-81).");
+  for (const [i, m] of means.entries()) {
+    // A credit transfer (30 / 58) must carry an IBAN. 59 is NOT one - UNCL 4461 has 58 = SEPA credit
+    // transfer, 59 = SEPA DIRECT DEBIT, which needs no payee IBAN.
+    if (["30", "58"].includes(m.code) && !m.account?.iban && !m.account?.accountNumber) {
+      problems.push(
+        `XRechnung credit transfer needs an IBAN - set invoice.payment.means[${i}].account.iban (BT-84).`,
+      );
+    }
+    // ... and its mirror image: a collection without a mandate reference cannot be checked by the payer.
+    if (["49", "59"].includes(m.code) && !terms.some((t) => t.mandateReference)) {
+      problems.push(
+        "A SEPA direct debit needs a mandate reference - set invoice.payment.terms[0].mandateReference (BT-89).",
+      );
+    }
+  }
 
   // A period that runs backwards is silently accepted by the schema and read as nonsense downstream,
   // so it is worth catching here where the message can name the field.
-  const periods: [string, { start: string; end: string } | undefined][] = [
+  const periods: [string, Period | undefined][] = [
     ["invoice.period (BG-14)", invoice.period],
     ...invoice.lines.map(
       (l, i) => [`invoice.lines[${i}].period (BG-26)`, l.period] as [string, typeof l.period],
     ),
   ];
   for (const [where, p] of periods) {
-    if (p && p.end < p.start) {
+    if (p?.start && p.end && p.end < p.start) {
       problems.push(`${where} ends before it starts: ${p.start} to ${p.end}.`);
     }
   }

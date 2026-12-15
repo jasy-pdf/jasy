@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { bundledFonts } from "../src/fonts";
+import { bundledFonts } from "../src/fonts.ts";
 
 describe("bundledFonts", () => {
   it("loads Liberation substitutes for the standard-14 text families, all four styles", () => {

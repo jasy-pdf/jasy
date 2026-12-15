@@ -29,11 +29,12 @@ const KNOWN: Record<string, Record<string, string>> = {
       "UBL tells an IBAN by its shape; the fixture's MARK-IBAN has none",
     "payment.means.0.account.accountNumber": "the same account, read as a national number",
     "project.name": "UBL's ProjectReference has an ID only",
+    "seller.contacts.0.department": "UBL's Contact has no department (BT-41-0)",
+    "buyer.contacts.0.department": "UBL's Contact has no department (BT-56-0)",
+    "lines.0.grossPrice.baseQuantity.value": "UBL's Price has one base quantity, the net price's",
+    "lines.0.grossPrice.baseQuantity.unit": "the same",
   },
-  hard: {
-    "payment.reference":
-      "the CII writer defaults BT-83 to the invoice number, the UBL writer does not",
-  },
+  hard: {},
 };
 
 async function pair(invoice: Invoice, profile: "en16931" | "xrechnung") {

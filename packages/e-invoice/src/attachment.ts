@@ -1,4 +1,4 @@
-import { SupportingDocument } from "./invoice.ts";
+import type { DocumentReference } from "./invoice.ts";
 
 // BG-24 - the extra documents that travel with an invoice: a timesheet, a proof of service, a
 // delivery note. Anyone billing by effort has one, and sending it separately by mail is exactly the
@@ -43,7 +43,7 @@ const RESERVED_NAMES = new Set([
  * make the two halves of the document disagree, which is the defect this package exists to prevent.
  * Neither case is caught downstream - veraPDF calls a PDF with two `factur-x.xml` entries compliant.
  */
-function assertUniqueNames(documents: SupportingDocument[]): void {
+function assertUniqueNames(documents: DocumentReference[]): void {
   const seen = new Set<string>();
   for (const [i, d] of documents.entries()) {
     if (!d.file) continue;
@@ -69,7 +69,7 @@ function assertUniqueNames(documents: SupportingDocument[]): void {
  * "Data", and calling both the same would tell a reader that the timesheet is the invoice.
  */
 export function pdfAttachments(
-  documents: SupportingDocument[] | undefined,
+  documents: DocumentReference[] | undefined,
 ): { name: string; data: Uint8Array; relationship: "Supplement"; mimeType: string }[] {
   const docs = documents ?? [];
   assertUniqueNames(docs);
@@ -85,14 +85,14 @@ export function pdfAttachments(
 
 /** Problems with a supporting document, in the wording `profile-check` uses. */
 export function supportingDocumentProblems(
-  documents: SupportingDocument[] | undefined,
+  documents: DocumentReference[] | undefined,
   where: string,
 ): string[] {
   const problems: string[] = [];
   const names = new Set<string>();
   (documents ?? []).forEach((d, i) => {
     const at = `${where}[${i}]`;
-    if (!d.reference) problems.push(`${at}.reference is required (BT-122).`);
+    if (!d.id) problems.push(`${at}.id is required (BT-122).`);
     // Neither a file nor a link means the reference points at nothing the recipient can reach.
     if (!d.file && !d.url) {
       problems.push(

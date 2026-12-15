@@ -44,14 +44,14 @@ const withRefs = (refs: Invoice["precedingInvoices"]): Invoice => ({
 
 describe("CII", () => {
   it("names the original invoice and its date", () => {
-    const invoice = withRefs([{ number: "RE-2026-0100", issueDate: "2026-08-01" }]);
+    const invoice = withRefs([{ id: "RE-2026-0100", issueDate: "2026-08-01" }]);
     const xml = toCII(invoice, computeInvoice(invoice));
     expect(xml).toContain("<ram:IssuerAssignedID>RE-2026-0100</ram:IssuerAssignedID>");
     expect(xml).toContain('<qdt:DateTimeString format="102">20260801</qdt:DateTimeString>');
   });
 
   it("uses the QUALIFIED namespace for the date, and declares it", () => {
-    const invoice = withRefs([{ number: "RE-1", issueDate: "2026-08-01" }]);
+    const invoice = withRefs([{ id: "RE-1", issueDate: "2026-08-01" }]);
     const xml = toCII(invoice, computeInvoice(invoice));
     // udt would be the wrong type here - FormattedIssueDateTime is qdt:FormattedDateTimeType.
     expect(xml).toContain('xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100"');
@@ -59,7 +59,7 @@ describe("CII", () => {
   });
 
   it("places it AFTER the monetary summation, which is where the XSD puts it", () => {
-    const invoice = withRefs([{ number: "RE-1" }]);
+    const invoice = withRefs([{ id: "RE-1" }]);
     const xml = toCII(invoice, computeInvoice(invoice));
     expect(xml.indexOf("SpecifiedTradeSettlementHeaderMonetarySummation")).toBeLessThan(
       xml.indexOf("InvoiceReferencedDocument"),
@@ -67,7 +67,7 @@ describe("CII", () => {
   });
 
   it("omits the date element entirely when there is no date", () => {
-    const invoice = withRefs([{ number: "RE-1" }]);
+    const invoice = withRefs([{ id: "RE-1" }]);
     const xml = toCII(invoice, computeInvoice(invoice));
     expect(xml).toContain("<ram:IssuerAssignedID>RE-1</ram:IssuerAssignedID>");
     expect(xml).not.toContain("FormattedIssueDateTime");
@@ -76,7 +76,7 @@ describe("CII", () => {
 
 describe("UBL", () => {
   it("wraps it as a billing reference with an ISO date", () => {
-    const invoice = withRefs([{ number: "RE-2026-0100", issueDate: "2026-08-01" }]);
+    const invoice = withRefs([{ id: "RE-2026-0100", issueDate: "2026-08-01" }]);
     const xml = toUBL(invoice, computeInvoice(invoice));
     expect(xml).toContain("<cbc:ID>RE-2026-0100</cbc:ID>");
     expect(xml).toContain("<cbc:IssueDate>2026-08-01</cbc:IssueDate>");
@@ -85,9 +85,9 @@ describe("UBL", () => {
 
   it("sits between the order and the contract reference, per the InvoiceType sequence", () => {
     const invoice = {
-      ...withRefs([{ number: "RE-1" }]),
-      purchaseOrderRef: "PO-9",
-      contractRef: "C-9",
+      ...withRefs([{ id: "RE-1" }]),
+      purchaseOrder: { id: "PO-9" },
+      contract: { id: "C-9" },
     };
     const xml = toUBL(invoice, computeInvoice(invoice));
     expect(xml.indexOf("cac:OrderReference")).toBeLessThan(xml.indexOf("cac:BillingReference"));
@@ -100,8 +100,8 @@ describe("UBL", () => {
 describe("more than one, because a correction may settle several", () => {
   it("emits every reference in both syntaxes", () => {
     const invoice = withRefs([
-      { number: "RE-1", issueDate: "2026-07-01" },
-      { number: "RE-2", issueDate: "2026-08-01" },
+      { id: "RE-1", issueDate: "2026-07-01" },
+      { id: "RE-2", issueDate: "2026-08-01" },
     ]);
     const computed = computeInvoice(invoice);
     expect(toCII(invoice, computed).match(/InvoiceReferencedDocument>/g)).toHaveLength(4); // 2 open + 2 close
@@ -123,14 +123,14 @@ describe("the paper names it too", () => {
     ).join("\n");
 
   it("shows the number and the date in the reference box", async () => {
-    const text = await printed(withRefs([{ number: "RE-2026-0100", issueDate: "2026-08-01" }]));
+    const text = await printed(withRefs([{ id: "RE-2026-0100", issueDate: "2026-08-01" }]));
     expect(text).toContain("Bezug auf Rechnung");
     expect(text).toContain("RE-2026-0100");
     expect(text).toContain("01.08.2026");
   });
 
   it("lists several on one line", async () => {
-    const text = await printed(withRefs([{ number: "RE-1" }, { number: "RE-2" }]));
+    const text = await printed(withRefs([{ id: "RE-1" }, { id: "RE-2" }]));
     expect(text).toMatch(/RE-1, RE-2/);
   });
 

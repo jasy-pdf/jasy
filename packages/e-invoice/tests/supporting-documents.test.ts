@@ -64,8 +64,8 @@ describe("base64, written by hand because neither Buffer nor btoa is safe here",
 describe("the XML carries the file", () => {
   const invoice = withDocs([
     {
-      reference: "TIMESHEET-09",
-      description: "Stundennachweis September",
+      id: "TIMESHEET-09",
+      name: "Stundennachweis September",
       file: { content: CSV, mimeType: "text/csv", filename: "stunden.csv" },
     },
   ]);
@@ -81,7 +81,7 @@ describe("the XML carries the file", () => {
   });
 
   it("CII places it in the agreement, after the contract reference", () => {
-    const withRefs = { ...invoice, contractRef: "C-1" };
+    const withRefs: Invoice = { ...invoice, contract: { id: "C-1" } };
     const xml = toCII(withRefs, computeInvoice(withRefs));
     expect(xml.indexOf("ContractReferencedDocument")).toBeLessThan(
       xml.indexOf("AdditionalReferencedDocument"),
@@ -103,7 +103,7 @@ describe("the XML carries the file", () => {
 });
 
 describe("a link instead of a file", () => {
-  const invoice = withDocs([{ reference: "LEISTUNG-09", url: "https://example.invalid/n.pdf" }]);
+  const invoice = withDocs([{ id: "LEISTUNG-09", url: "https://example.invalid/n.pdf" }]);
   const computed = computeInvoice(invoice);
 
   it("CII uses URIID and writes no binary", () => {
@@ -123,10 +123,10 @@ describe("the file also goes into the PDF, not only the XML", () => {
   it("hands the renderer a Supplement attachment per file", () => {
     const attachments = pdfAttachments([
       {
-        reference: "A",
+        id: "A",
         file: { content: CSV, mimeType: "text/csv", filename: "stunden.csv" },
       },
-      { reference: "B", url: "https://example.invalid/x" },
+      { id: "B", url: "https://example.invalid/x" },
     ]);
     expect(attachments).toHaveLength(1); // the link has no file to attach
     expect(attachments[0]).toMatchObject({
@@ -138,7 +138,7 @@ describe("the file also goes into the PDF, not only the XML", () => {
 
   it("calls it Supplement, never Data - only the invoice XML is the invoice", () => {
     const [a] = pdfAttachments([
-      { reference: "A", file: { content: CSV, mimeType: "text/csv", filename: "x.csv" } },
+      { id: "A", file: { content: CSV, mimeType: "text/csv", filename: "x.csv" } },
     ]);
     expect(a!.relationship).not.toBe("Data");
   });
@@ -146,7 +146,7 @@ describe("the file also goes into the PDF, not only the XML", () => {
 
 describe("a name collision is refused, because no validator catches it", () => {
   const file = (filename: string) => ({
-    reference: filename,
+    id: filename,
     file: { content: CSV, mimeType: "text/csv", filename },
   });
 
@@ -204,8 +204,8 @@ describe("the paper says an attachment exists", () => {
     const text = await printed(
       withDocs([
         {
-          reference: "TIMESHEET-09",
-          description: "Stundennachweis September",
+          id: "TIMESHEET-09",
+          name: "Stundennachweis September",
           file: { content: CSV, mimeType: "text/csv", filename: "stunden.csv" },
         },
       ]),
@@ -216,9 +216,7 @@ describe("the paper says an attachment exists", () => {
   });
 
   it("shows the link when there is no file", async () => {
-    const text = await printed(
-      withDocs([{ reference: "L", url: "https://example.invalid/n.pdf" }]),
-    );
+    const text = await printed(withDocs([{ id: "L", url: "https://example.invalid/n.pdf" }]));
     expect(text).toContain("https://example.invalid/n.pdf");
   });
 
@@ -229,13 +227,13 @@ describe("the paper says an attachment exists", () => {
 
 describe("what the pre-flight refuses", () => {
   it("a document that is only a name", () => {
-    const problems = en16931Problems(withDocs([{ reference: "X" }]));
+    const problems = en16931Problems(withDocs([{ id: "X" }]));
     expect(problems.join(" ")).toContain("neither a file nor a url");
   });
 
   it("a file without the attributes the schema requires", () => {
     const problems = en16931Problems(
-      withDocs([{ reference: "X", file: { content: CSV, mimeType: "", filename: "" } }]),
+      withDocs([{ id: "X", file: { content: CSV, mimeType: "", filename: "" } }]),
     );
     expect(problems.join(" ")).toContain("filename");
     expect(problems.join(" ")).toContain("mimeType");
@@ -244,9 +242,7 @@ describe("what the pre-flight refuses", () => {
   it("says nothing about a complete one", () => {
     expect(
       en16931Problems(
-        withDocs([
-          { reference: "X", file: { content: CSV, mimeType: "text/csv", filename: "a.csv" } },
-        ]),
+        withDocs([{ id: "X", file: { content: CSV, mimeType: "text/csv", filename: "a.csv" } }]),
       ),
     ).toEqual([]);
   });

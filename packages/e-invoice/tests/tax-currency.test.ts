@@ -25,17 +25,16 @@ const usd: Invoice = {
   seller: {
     name: "Muster GmbH",
     vatId: "DE123456789",
-    electronicAddress: "re@muster.invalid",
+    electronicAddress: { id: "re@muster.invalid", scheme: "EM" },
     address: { city: "Berlin", postCode: "10115", country: "DE" },
-    contact: { name: "A", phone: "1", email: "a@muster.invalid" },
+    contacts: [{ name: "A", phone: "1", email: "a@muster.invalid" }],
   },
   buyer: {
     name: "Buyer Inc",
-    electronicAddress: "ap@buyer.invalid",
+    electronicAddress: { id: "ap@buyer.invalid", scheme: "EM" },
     address: { city: "Boston", postCode: "02108", country: "US" },
   },
   delivery: { date: "2026-09-01" },
-  dueDate: "2026-10-09",
   lines: [
     {
       name: "Consulting",
@@ -45,7 +44,10 @@ const usd: Invoice = {
       vat: { category: "S", ratePercent: 19 },
     },
   ],
-  payment: { meansCode: "58", iban: "DE02120300000000202051" },
+  payment: {
+    means: [{ code: "58", account: { iban: "DE02120300000000202051" } }],
+    terms: [{ dueDate: "2026-10-09" }],
+  },
 };
 
 const withEuroVat: Invoice = { ...usd, taxCurrency: "EUR", taxTotalInTaxCurrency: 172.4 };

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { toDecimalString as text } from "@jasy/decy";
 import { cents } from "../src/money.ts";
-import { Invoice } from "../src/invoice.ts";
+import type { CashDiscount, Invoice } from "../src/invoice.ts";
 import { toCII } from "../src/cii.ts";
 import { toUBL } from "../src/ubl.ts";
 import { computeInvoice } from "../src/compute.ts";
@@ -36,19 +36,23 @@ const base: Invoice = {
       vat: { category: "S", ratePercent: 19 },
     },
   ],
-  payment: { iban: "DE02120300000000202051", terms: "Zahlbar innerhalb 30 Tagen netto." },
+  payment: {
+    means: [{ code: "58", account: { iban: "DE02120300000000202051" } }],
+    terms: [{ description: "Zahlbar innerhalb 30 Tagen netto." }],
+  },
 };
 
-const withSkonto = (...discounts: { days: number; percent: number; baseAmount?: number }[]) => ({
+const withSkonto = (...discounts: CashDiscount[]): Invoice => ({
   ...base,
-  payment: { ...base.payment, cashDiscounts: discounts },
+  payment: { ...base.payment, terms: [{ ...base.payment!.terms![0], cashDiscounts: discounts }] },
 });
+const discountsOf = (invoice: Invoice) => invoice.payment!.terms![0]!.cashDiscounts;
 
 describe("the numbers", () => {
   it("defaults the base to the gross total, not the net", () => {
     const invoice = withSkonto({ days: 14, percent: 2 });
     const gross = computeInvoice(invoice).grandTotal; // 1000 + 19 % = 1190
-    const [d] = resolveDiscounts(invoice.payment!.cashDiscounts, invoice.issueDate, gross);
+    const [d] = resolveDiscounts(discountsOf(invoice), invoice.issueDate, gross);
     expect(text(d!.baseAmount)).toBe("1190.00");
     expect(text(d!.discountAmount)).toBe("23.80");
     expect(text(d!.discountedTotal)).toBe("1166.20");
@@ -106,7 +110,7 @@ describe("the BT-20 payload", () => {
       const skontoLines = text.split(/\r?\n/).filter((l) => l.trim().startsWith("#"));
       expect(skontoLines).toHaveLength(2);
       for (const l of skontoLines) expect(l.trim()).toMatch(XR_SKONTO);
-      expect(text.split(/#.+#/).at(-1)).toMatch(/^\s*\n/);
+      expect(text.split(/#.+#/).pop()).toMatch(/^\s*\n/);
     }
   });
 

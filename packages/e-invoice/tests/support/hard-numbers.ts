@@ -11,19 +11,18 @@ export const hardInvoice: Invoice = {
   number: "RE-2026-0505",
   issueDate: "2026-10-15",
   currency: "EUR",
-  dueDate: "2026-11-14",
   delivery: { date: "2026-10-14" },
   buyerReference: "04011000-12345-34",
   seller: {
     name: "Muster GmbH",
     vatId: "DE123456789",
-    electronicAddress: "rechnung@muster.de",
+    electronicAddress: { id: "rechnung@muster.de", scheme: "EM" },
     address: { line1: "Hauptstraße 1", city: "Berlin", postCode: "10115", country: "DE" },
-    contact: { name: "Erika Muster", phone: "+49 30 123", email: "kontakt@muster.de" },
+    contacts: [{ name: "Erika Muster", phone: "+49 30 123", email: "kontakt@muster.de" }],
   },
   buyer: {
     name: "Amt",
-    electronicAddress: "amt@bund.de",
+    electronicAddress: { id: "amt@bund.de", scheme: "EM" },
     address: { line1: "Marienplatz 1", city: "Bonn", postCode: "53113", country: "DE" },
   },
   lines: [
@@ -54,7 +53,6 @@ export const hardInvoice: Invoice = {
           isCharge: false,
           baseAmount: 7.25,
           percent: 2,
-          vat: { category: "S", ratePercent: 19 },
           reason: "Line discount",
         },
       ],
@@ -96,11 +94,16 @@ export const hardInvoice: Invoice = {
     },
   ],
   payment: {
-    iban: "DE02120300000000202051",
-    terms: "Payable within 30 days.",
-    cashDiscounts: [
-      { days: 14, percent: 2 }, // 2 % of 83.22 = 1.6644 -> 1.66
-      { days: 7, percent: 2, baseAmount: 7.25 }, // 2 % of 7.25 = 0.145 -> 0.15
+    means: [{ code: "58", account: { iban: "DE02120300000000202051" } }],
+    terms: [
+      {
+        description: "Payable within 30 days.",
+        dueDate: "2026-11-14",
+        cashDiscounts: [
+          { days: 14, percent: 2 }, // 2 % of 83.22 = 1.6644 -> 1.66
+          { days: 7, percent: 2, baseAmount: 7.25 }, // 2 % of 7.25 = 0.145 -> 0.15
+        ],
+      },
     ],
   },
 };

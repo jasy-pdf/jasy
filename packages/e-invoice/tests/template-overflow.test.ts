@@ -23,17 +23,16 @@ const base: Invoice = {
   number: "RE-1",
   issueDate: "2026-08-25",
   currency: "EUR",
-  dueDate: "2026-09-08",
   seller: {
     name: "Muster GmbH",
     vatId: "DE123456789",
-    electronicAddress: "re@muster.de",
+    electronicAddress: { id: "re@muster.de", scheme: "EM" },
     address: { line1: "Hauptstr. 1", city: "Berlin", postCode: "10115", country: "DE" },
-    contact: { name: "Erika Muster", phone: "+49 30 1234567", email: "kontakt@muster.de" },
+    contacts: [{ name: "Erika Muster", phone: "+49 30 1234567", email: "kontakt@muster.de" }],
   },
   buyer: {
     name: "Kunde AG",
-    electronicAddress: "re@kunde.de",
+    electronicAddress: { id: "re@kunde.de", scheme: "EM" },
     address: { city: "München", postCode: "80331", country: "DE" },
   },
   lines: [
@@ -45,7 +44,10 @@ const base: Invoice = {
       vat: { category: "S", ratePercent: 19 },
     },
   ],
-  payment: { iban: "DE02120300000000202051" },
+  payment: {
+    means: [{ code: "58", account: { iban: "DE02120300000000202051" } }],
+    terms: [{ dueDate: "2026-09-08" }],
+  },
 };
 
 /** Where every text run starts, read from the raw (uncompressed) content stream. */

@@ -292,5 +292,8 @@ export const UBL_ADDITIONAL = {
 /** XRechnung's sub invoice line (BG-DEX-01): a line inside a line, read as a line with a parent. */
 export const UBL_SUB_LINE = "cac:SubInvoiceLine";
 
+/** What a card's NetworkID says when the invoice names no network: UBL requires one, EN 16931 has none. */
+export const NO_NETWORK = "NA";
+
 /** BT-90, the SEPA creditor id, is a PartyIdentification of the seller or payee with this scheme. */
 export const SEPA_CREDITOR_SCHEME = "SEPA";

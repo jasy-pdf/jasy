@@ -764,3 +764,31 @@ export const BINDINGS: ReadonlyMap<string, { term: Term; binding: Binding }[]> =
   }
   return map;
 })();
+
+/** Elements that occur twice for two terms told apart by an attribute: occurrence = which term. */
+export const TOLD_APART: ReadonlySet<string> = new Set(
+  TERMS.filter((t) => repeats(t) && toldApart(t)).map((t) => t.path),
+);
+
+/**
+ * "a | b" - two terms on one element - is told apart by an attribute: the VAT id and the tax number
+ * by schemeID, BT-110 and BT-111 by currencyID. `values[i]` names option i; a currency is the
+ * invoice's own (BT-5 / BT-6).
+ */
+export const DISCRIMINATORS: readonly {
+  suffix: string;
+  attribute: string;
+  values: readonly string[];
+  currency?: boolean;
+}[] = [
+  { suffix: "/ram:SpecifiedTaxRegistration/ram:ID", attribute: "schemeID", values: ["VA", "FC"] },
+  {
+    suffix: "/ram:TaxTotalAmount",
+    attribute: "currencyID",
+    values: ["currency", "taxCurrency"],
+    currency: true,
+  },
+];
+
+export const discriminatorOf = (path: string) =>
+  DISCRIMINATORS.find((d) => path.endsWith(d.suffix));

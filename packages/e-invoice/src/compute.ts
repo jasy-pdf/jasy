@@ -11,10 +11,11 @@ import {
 } from "@jasy/decy";
 import { acAmount } from "./allowance.ts";
 import { cents, MODE, unitPrice } from "./money.ts";
-import {
-  AllowanceCharge,
+import type {
   Invoice,
   InvoiceLine,
+  LineAllowanceCharge,
+  LineVat,
   VatCategory,
   VatExemptionReason,
 } from "./invoice.ts";
@@ -49,14 +50,31 @@ export interface ComputedInvoice {
 }
 
 /** An allowance/charge with its sign: what it does to the amount it sits on. */
-const signed = (ac: AllowanceCharge): Decimal =>
+const signed = (ac: LineAllowanceCharge): Decimal =>
   ac.isCharge ? acAmount(ac) : negate(acAmount(ac));
+
+/** A line with what its net amount is computed from. */
+export type PricedLine = InvoiceLine & { quantity: number; netUnitPrice: number; vat: LineVat };
+
+/**
+ * The line as `computeInvoice` needs it. A file read from Minimum or Basic WL may lack these, an
+ * invoice to write may not; the pre-flight names the gap before anything is written.
+ */
+export function priced(line: InvoiceLine, index: number): PricedLine {
+  const missing = [
+    line.quantity === undefined && "quantity (BT-129)",
+    line.netUnitPrice === undefined && "netUnitPrice (BT-146)",
+    line.vat === undefined && "vat (BG-30)",
+  ].filter(Boolean);
+  if (missing.length) throw new Error(`lines[${index}] has no ${missing.join(", ")}.`);
+  return line as PricedLine;
+}
 
 /**
  * Net amount of one line (BT-131): quantity x (price / base quantity) + charges - allowances,
  * rounded ONCE. Multiplying the adjustments by the base quantity keeps the division last.
  */
-function lineNet(line: InvoiceLine): Decimal {
+function lineNet(line: PricedLine): Decimal {
   const base = fromNumber(
     line.priceBaseQuantity && line.priceBaseQuantity > 0 ? line.priceBaseQuantity : 1,
   );
@@ -68,10 +86,11 @@ function lineNet(line: InvoiceLine): Decimal {
 const vatKey = (category: VatCategory, rate: number) => `${category}@${rate}`;
 
 export function computeInvoice(invoice: Invoice): ComputedInvoice {
-  const lineNets = invoice.lines.map(lineNet);
+  const lines = invoice.lines.map(priced);
+  const lineNets = lines.map(lineNet);
   const lineTotal = cents(sum(lineNets));
 
-  const docAC: AllowanceCharge[] = invoice.allowancesCharges ?? [];
+  const docAC = invoice.allowancesCharges ?? [];
   const allowanceTotal = cents(sum(docAC.filter((a) => !a.isCharge).map(acAmount)));
   const chargeTotal = cents(sum(docAC.filter((a) => a.isCharge).map(acAmount)));
 
@@ -90,7 +109,7 @@ export function computeInvoice(invoice: Invoice): ComputedInvoice {
     }
     return group;
   };
-  invoice.lines.forEach((line, i) => {
+  lines.forEach((line, i) => {
     groupFor(line.vat.category, line.vat.ratePercent ?? 0).parts.push(lineNets[i]!);
   });
   docAC.forEach((ac) => {

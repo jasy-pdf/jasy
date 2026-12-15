@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { toCII } from "../src/cii";
-import { computeInvoice } from "../src/compute";
-import { maximalInvoice as maximal } from "./support/maximal";
+import { toCII } from "../src/cii.ts";
+import { computeInvoice } from "../src/compute.ts";
+import { maximalInvoice as maximal } from "./support/maximal.ts";
 
 /**
  * CII element order, checked against the VENDORED XSD.

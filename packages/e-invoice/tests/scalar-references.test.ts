@@ -22,30 +22,32 @@ const full: Invoice = {
   issueDate: "2026-09-09",
   currency: "EUR",
   buyerReference: "LEITWEG-1",
-  purchaseOrderRef: "PO-100",
-  salesOrderRef: "SO-200", // BT-14
-  contractRef: "C-300",
-  projectRef: "PRJ-400", // BT-11
-  tenderRef: "TENDER-500", // BT-17
-  objectRef: "METER-600", // BT-18
-  buyerAccountingRef: "KST-4711", // BT-19
-  notes: ["Bitte bei Rueckfragen die Projektnummer angeben."],
-  noteSubjectCode: "AAI", // BT-21
+  purchaseOrder: { id: "PO-100" },
+  salesOrder: { id: "SO-200" }, // BT-14
+  contract: { id: "C-300" },
+  project: { id: "PRJ-400" }, // BT-11
+  tenders: [{ id: "TENDER-500" }], // BT-17
+  invoicedObjects: [{ id: "METER-600" }], // BT-18
+  buyerAccountingRefs: [{ id: "KST-4711" }], // BT-19
+  // BT-21
+  notes: [{ text: "Bitte bei Rueckfragen die Projektnummer angeben.", subjectCode: "AAI" }],
   seller: {
     name: "Muster GmbH",
-    identifier: "4012345000009", // BT-29
+    identifiers: [{ id: "4012345000009" }], // BT-29
     vatId: "DE123456789",
     address: { city: "Berlin", postCode: "10115", country: "DE" },
   },
   buyer: {
     name: "Kunde AG",
-    identifier: "4098765000004", // BT-46
+    identifiers: [{ id: "4098765000004" }], // BT-46
     address: { city: "München", postCode: "80331", country: "DE" },
   },
-  delivery: { date: "2026-09-01", locationId: "LOC-77" }, // BT-71
-  payeeName: "Factor AG",
-  payeeIdentifier: "PAYEE-1", // BT-60
-  payeeLegalRegistrationId: "HRB 4711", // BT-61
+  delivery: { date: "2026-09-01", shipTo: { identifiers: [{ id: "LOC-77" }] } }, // BT-71
+  payee: {
+    name: "Factor AG",
+    identifiers: [{ id: "PAYEE-1" }], // BT-60
+    legalRegistration: { id: "HRB 4711" }, // BT-61
+  },
   lines: [
     {
       name: "Zaehler",
@@ -53,9 +55,9 @@ const full: Invoice = {
       unit: "C62",
       netUnitPrice: 100,
       vat: { category: "S", ratePercent: 19 },
-      objectRef: "DEV-9", // BT-128
-      orderLineRef: "12", // BT-132
-      buyerAccountingRef: "KST-0815", // BT-133
+      objectRefs: [{ id: "DEV-9" }], // BT-128
+      purchaseOrder: { lineId: "12" }, // BT-132
+      buyerAccountingRefs: [{ id: "KST-0815" }], // BT-133
       originCountry: "CH", // BT-159
     },
   ],

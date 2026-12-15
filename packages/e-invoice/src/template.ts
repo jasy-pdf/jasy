@@ -12,8 +12,17 @@ import {
   Table,
   Text,
 } from "@jasy/pdf";
-import { AllowanceCharge, Delivery, Invoice, PostalAddress, Seller } from "./invoice.ts";
-import { ComputedInvoice, VatBreakdownEntry } from "./compute.ts";
+import type {
+  Contact,
+  GrossPrice,
+  Delivery,
+  Invoice,
+  LineAllowanceCharge,
+  Period,
+  PostalAddress,
+  Seller,
+} from "./invoice.ts";
+import { priced, type ComputedInvoice, type VatBreakdownEntry } from "./compute.ts";
 import { Formatters, InvoiceLabels } from "./i18n.ts";
 import { resolveDiscounts } from "./skonto.ts";
 import { abs, isNegative, isZero } from "@jasy/decy";
@@ -44,6 +53,32 @@ function addressLines(a: PostalAddress): string[] {
     a.subdivision,
     a.country,
   ].filter((s): s is string => Boolean(s && s.trim()));
+}
+
+/** The ids of a list of references, "A, B"; undefined when there are none. */
+function ids(list: readonly { id?: string }[] | undefined): string | undefined {
+  const all = (list ?? []).map((r) => r.id).filter((id): id is string => Boolean(id));
+  return all.length ? all.join(", ") : undefined;
+}
+
+/** A period, or the one end of it that is known. */
+function periodText(p: Period | undefined, fmt: Formatters): string | undefined {
+  if (p?.start && p.end) return fmt.period(p.start, p.end);
+  const day = p?.start ?? p?.end;
+  return day ? fmt.date(day) : undefined;
+}
+
+/** A contact's name with its department (BT-41-0), "Erika Muster, Buchhaltung". */
+function contactName(c: Contact): string | undefined {
+  return [c.name, c.department].filter(Boolean).join(", ") || undefined;
+}
+
+function contactLines(contacts: Contact[] | undefined, L: InvoiceLabels): string[] {
+  return (contacts ?? []).flatMap((c) =>
+    [contactName(c), c.phone && `${L.phone} ${c.phone}`, c.email].filter((s): s is string =>
+      Boolean(s),
+    ),
+  );
 }
 
 export function defaultInvoiceTemplate(
@@ -89,12 +124,9 @@ export function defaultInvoiceTemplate(
 
 // --- header: seller name (left) + compact contact (right) ---
 function sellerHeader(seller: Seller, L: InvoiceLabels): PDFElement {
-  const contact = [
-    ...addressLines(seller.address),
-    seller.contact?.name,
-    seller.contact?.phone && `${L.phone} ${seller.contact.phone}`,
-    seller.contact?.email,
-  ].filter((s): s is string => Boolean(s));
+  const contact = [...addressLines(seller.address), ...contactLines(seller.contacts, L)].filter(
+    (s): s is string => Boolean(s),
+  );
 
   // The name is Expanded, NOT shrink-wrapped: a long company name would otherwise take its natural
   // single-line width and push the contact block clean off the page, where the viewer clips it.
@@ -117,10 +149,12 @@ function sellerHeader(seller: Seller, L: InvoiceLabels): PDFElement {
 
 /** A deliver-to party/address (BT-70 / BG-15) when goods go somewhere other than the buyer. */
 function deliverTo(delivery: Delivery | undefined, L: InvoiceLabels): PDFElement[] {
+  const shipTo = delivery?.shipTo;
+  const location = ids(shipTo?.identifiers);
   const lines = [
-    delivery?.recipientName,
-    ...(delivery?.address ? addressLines(delivery.address) : []),
-    delivery?.locationId ? `${L.deliveryLocation} ${delivery.locationId}` : undefined, // BT-71
+    shipTo?.name,
+    ...(shipTo?.address ? addressLines(shipTo.address) : []),
+    location ? `${L.deliveryLocation} ${location}` : undefined, // BT-71
   ].filter((s): s is string => Boolean(s));
 
   // ONE element, not loose lines: the page flow has a 16pt gap and would space the address apart.
@@ -182,38 +216,40 @@ function recipientAndMeta(invoice: Invoice, L: InvoiceLabels, fmt: Formatters): 
   const meta: [string, string | undefined][] = [
     [L.invoiceNumber, invoice.number],
     [L.invoiceDate, fmt.date(invoice.issueDate)],
-    [
-      L.servicePeriod,
-      invoice.period ? fmt.period(invoice.period.start, invoice.period.end) : undefined,
-    ],
+    [L.servicePeriod, periodText(invoice.period, fmt)],
     [L.deliveryDate, invoice.delivery?.date ? fmt.date(invoice.delivery.date) : undefined],
-    [L.dueDate, invoice.dueDate ? fmt.date(invoice.dueDate) : undefined],
+    [L.dueDate, dueDates(invoice, fmt)],
     [L.customerReference, invoice.buyerReference],
-    [L.orderNumber, invoice.purchaseOrderRef],
-    [L.salesOrderNumber, invoice.salesOrderRef], // BT-14
-    [L.projectReference, invoice.projectRef], // BT-11
-    [L.tenderReference, invoice.tenderRef], // BT-17
-    [L.objectReference, invoice.objectRef], // BT-18
-    [L.accountingReference, invoice.buyerAccountingRef], // BT-19
-    [L.contractReference, invoice.contractRef],
+    [L.orderNumber, invoice.purchaseOrder?.id],
+    [L.salesOrderNumber, invoice.salesOrder?.id], // BT-14
+    [L.projectReference, projectText(invoice)], // BT-11
+    [L.tenderReference, ids(invoice.tenders)], // BT-17
+    [L.objectReference, ids(invoice.invoicedObjects)], // BT-18
+    [L.accountingReference, ids(invoice.buyerAccountingRefs)], // BT-19
+    [L.contractReference, invoice.contract?.id],
+    [L.despatchAdvice, invoice.delivery?.despatchAdvice?.id], // BT-16
+    [L.receivingAdvice, invoice.delivery?.receivingAdvice?.id], // BT-15
+    [L.taxPoint, taxPointText(invoice, L, fmt)], // BT-7 / BT-8
     // BG-3 - a credit note whose original is not named on the PAPER is unusable to the person
     // reading it, however well the XML carries it.
     [
       L.precedingInvoice,
       invoice.precedingInvoices?.length
         ? invoice.precedingInvoices
-            .map((r) => (r.issueDate ? `${r.number} (${fmt.date(r.issueDate)})` : r.number))
+            .map((r) => (r.issueDate ? `${r.id} (${fmt.date(r.issueDate)})` : r.id))
             .join(", ")
         : undefined,
     ],
     // BT-48 belongs on the paper (§14a Abs. 1 UStG for reverse charge), but NOT under the address:
     // that block shows through a DIN 5008 window, which may hold nothing but the postal address.
     [L.buyerVatId, buyer.vatId],
-    [L.registration, buyer.legalRegistrationId],
-    [L.partyIdentifier, buyer.identifier], // BT-46
-    [L.contactPerson, buyer.contact?.name],
-    [L.phone, buyer.contact?.phone],
-    [L.email, buyer.contact?.email],
+    [L.registration, buyer.legalRegistration?.id],
+    [L.partyIdentifier, ids(buyer.identifiers)], // BT-46
+    ...(buyer.contacts ?? []).flatMap((c): [string, string | undefined][] => [
+      [L.contactPerson, contactName(c)],
+      [L.phone, c.phone],
+      [L.email, c.email],
+    ]),
   ];
   const metaBox = Box({ bg: PANEL, padding: { x: 12, y: 10 }, radius: 4, width: 210 }, [
     Column(
@@ -229,7 +265,7 @@ function recipientAndMeta(invoice: Invoice, L: InvoiceLabels, fmt: Formatters): 
 
 function notes(invoice: Invoice): PDFElement[] {
   if (!invoice.notes?.length) return [];
-  return invoice.notes.map((n) => Text(n, { size: 10, color: INK }));
+  return invoice.notes.map((n) => Text(n.text, { size: 10, color: INK }));
 }
 
 /**
@@ -241,7 +277,7 @@ function attachments(invoice: Invoice, L: InvoiceLabels): PDFElement[] {
   if (!docs.length) return [];
   const line = docs
     .map((d) => {
-      const what = d.description ? `${d.description} (${d.reference})` : d.reference;
+      const what = d.name ? `${d.name} (${d.id})` : d.id;
       return d.file ? `${what} - ${d.file.filename}` : d.url ? `${what} - ${d.url}` : what;
     })
     .join(" · ");
@@ -259,8 +295,9 @@ function lineItemsTable(
   const head = (s: string, align: "left" | "right" = "left") =>
     Text(s, { size: 9, bold: true, color: BRAND, align });
 
-  const rows = invoice.lines.map((line, i) => {
-    const itemIds = [line.sellerItemId, line.buyerItemId, line.standardItemId]
+  const rows = invoice.lines.map((input, i) => {
+    const line = priced(input, i);
+    const itemIds = [line.sellerItemId, line.buyerItemId, line.standardItemId?.id]
       .filter((s): s is string => Boolean(s))
       .join(" · ");
     // BT-97/BT-104: a discount has to say WHY. §14 Abs. 4 Nr. 7 wants an agreed reduction named.
@@ -272,24 +309,31 @@ function lineItemsTable(
 
     // BG-26: the period THIS line covers, shown only when it says something the document period
     // does not - repeating an identical span on every row is noise, and the header already has it.
-    const linePeriod =
+    const ownPeriod =
       line.period &&
       (line.period.start !== invoice.period?.start || line.period.end !== invoice.period?.end)
-        ? `${L.servicePeriod} ${fmt.period(line.period.start, line.period.end)}`
+        ? periodText(line.period, fmt)
         : undefined;
+    const linePeriod = ownPeriod && `${L.servicePeriod} ${ownPeriod}`;
+    const objects = ids(line.objectRefs);
+    const accounts = ids(line.buyerAccountingRefs);
 
     const descr = Column({ gap: 1 }, [
       Text(line.name, { size: 9.5, color: INK }),
       ...(line.description ? [sub(line.description)] : []),
       ...(linePeriod ? [sub(linePeriod)] : []),
       ...(itemIds ? [sub(`${L.itemNumber} ${itemIds}`)] : []),
-      ...(line.note ? [sub(line.note)] : []), // BT-127
-      ...(line.orderLineRef ? [sub(`${L.orderLine} ${line.orderLineRef}`)] : []), // BT-132
-      ...(line.objectRef ? [sub(`${L.objectReference} ${line.objectRef}`)] : []), // BT-128
-      ...(line.buyerAccountingRef
-        ? [sub(`${L.accountingReference} ${line.buyerAccountingRef}`)]
-        : []), // BT-133
+      ...(line.notes ?? []).map((n) => sub(n.text)), // BT-127
+      ...(line.purchaseOrder?.lineId ? [sub(`${L.orderLine} ${line.purchaseOrder.lineId}`)] : []), // BT-132
+      ...(objects ? [sub(`${L.objectReference} ${objects}`)] : []), // BT-128
+      ...(accounts ? [sub(`${L.accountingReference} ${accounts}`)] : []), // BT-133
       ...(line.originCountry ? [sub(`${L.originCountry} ${line.originCountry}`)] : []), // BT-159
+      ...(line.classifications ?? []).map((c) => {
+        const scheme = [c.scheme, c.schemeVersion].filter(Boolean).join(" ");
+        return sub(`${L.classification} ${c.code}${scheme ? ` (${scheme})` : ""}`); // BT-158
+      }),
+      ...(line.attributes ?? []).map((a) => sub(`${a.name}: ${a.value}`)), // BG-32
+      ...(line.grossPrice ? [sub(grossPriceText(line.grossPrice, L, fmt))] : []), // BT-148 / BT-147
       ...lineAdjustments.map(sub),
     ]);
     return [
@@ -449,7 +493,7 @@ function vatLabel(v: VatBreakdownEntry, L: InvoiceLabels, fmt: Formatters): stri
  * "-120,00" cannot tell what it was 10 % of, and the two halves of the file would say different
  * things - the one defect no validator looks for.
  */
-function acPercentSuffix(ac: AllowanceCharge, L: InvoiceLabels, fmt: Formatters): string {
+function acPercentSuffix(ac: LineAllowanceCharge, L: InvoiceLabels, fmt: Formatters): string {
   return hasPercentage(ac)
     ? ` (${fmt.percent(ac.percent)} ${L.percentOf} ${fmt.money(cents(ac.baseAmount))})`
     : "";
@@ -466,36 +510,38 @@ function paymentPanel(
   const reference = p?.reference ?? invoice.number;
   // Skonto reaches the XML through BT-20, so it has to reach the paper too - the two halves of a
   // ZUGFeRD file saying different things is the one defect no validator catches.
-  const discounts = resolveDiscounts(p?.cashDiscounts, invoice.issueDate, c.grandTotal);
+  const terms = p?.terms ?? [];
+  const discounts = resolveDiscounts(
+    terms.flatMap((t) => t.cashDiscounts ?? []),
+    invoice.issueDate,
+    c.grandTotal,
+  );
+  const due = dueDates(invoice, fmt);
+  const means = p?.means ?? [];
+  const mandates = terms.map((t) => t.mandateReference).filter((m): m is string => Boolean(m));
+  const debited = means.map((m) => m.debitedAccount?.iban).filter((d): d is string => Boolean(d));
+  const directDebit = mandates.length > 0 || p?.creditorId !== undefined || debited.length > 0;
   const left: PDFElement[] = [
     Text(L.payment, { size: 10, bold: true, color: INK }),
-    ...(invoice.dueDate
-      ? [Text(`${L.payableBy} ${fmt.date(invoice.dueDate)}`, { size: 9, color: INK })]
-      : []),
-    ...(p?.meansText ? [Text(`${L.paymentMeans}  ${p.meansText}`, { size: 9, color: INK })] : []),
+    ...(due ? [Text(`${L.payableBy} ${due}`, { size: 9, color: INK })] : []),
+    ...means.flatMap((m) =>
+      m.text ? [Text(`${L.paymentMeans}  ${m.text}`, { size: 9, color: INK })] : [],
+    ),
     // BG-19. A collection nobody was told about looks like an unauthorised debit on a statement,
     // so the mandate and the creditor id belong on the paper, not only in the XML.
-    ...(p?.directDebit
+    ...(directDebit
       ? [
           Text(L.directDebit, { size: 9, bold: true, color: INK }),
-          Text(`${L.mandateReference}  ${p.directDebit.mandateReference}`, {
-            size: 9,
-            color: INK,
-          }),
-          ...(p.directDebit.creditorId
-            ? [Text(`${L.creditorId}  ${p.directDebit.creditorId}`, { size: 9, color: INK })]
+          ...mandates.map((m) => Text(`${L.mandateReference}  ${m}`, { size: 9, color: INK })),
+          ...(p?.creditorId
+            ? [Text(`${L.creditorId}  ${p.creditorId}`, { size: 9, color: INK })]
             : []),
-          ...(p.directDebit.debitedIban
-            ? [
-                Text(`${L.debitedAccount}  ${p.directDebit.debitedIban}`, {
-                  size: 9,
-                  color: INK,
-                }),
-              ]
-            : []),
+          ...debited.map((d) => Text(`${L.debitedAccount}  ${d}`, { size: 9, color: INK })),
         ]
       : []),
-    ...(p?.terms ? [Text(p.terms, { size: 9, color: MUTED })] : []),
+    ...terms.flatMap((t) =>
+      t.description ? [Text(t.description, { size: 9, color: MUTED })] : [],
+    ),
     ...discounts.map((d) =>
       Text(
         `${L.cashDiscount} ${fmt.percent(d.percent)} ${L.cashDiscountUntil} ${fmt.date(d.deadline)}` +
@@ -505,25 +551,31 @@ function paymentPanel(
       ),
     ),
   ];
+  const payee = invoice.payee;
+  const payeeIds = ids(payee?.identifiers);
   const right: PDFElement[] = [
     Text(L.bankDetails, { size: 10, bold: true, color: INK }),
-    ...(invoice.payeeName
-      ? [Text(`${L.payee}  ${invoice.payeeName}`, { size: 9, color: INK })]
-      : []),
-    ...(invoice.payeeIdentifier
-      ? [Text(`${L.partyIdentifier}  ${invoice.payeeIdentifier}`, { size: 9, color: MUTED })]
-      : []), // BT-60
-    ...(invoice.payeeLegalRegistrationId
+    ...(payee?.name ? [Text(`${L.payee}  ${payee.name}`, { size: 9, color: INK })] : []),
+    ...(payeeIds ? [Text(`${L.partyIdentifier}  ${payeeIds}`, { size: 9, color: MUTED })] : []), // BT-60
+    ...(payee?.legalRegistration
       ? [
-          Text(`${L.registration}  ${invoice.payeeLegalRegistrationId}`, {
+          Text(`${L.registration}  ${payee.legalRegistration.id}`, {
             size: 9,
             color: MUTED,
           }),
         ]
       : []), // BT-61
-    ...(p?.accountName ? [Text(p.accountName, { size: 9, color: INK })] : []),
-    ...(p?.iban ? [Text(`IBAN  ${p.iban}`, { size: 9, color: INK })] : []),
-    ...(p?.bic ? [Text(`BIC  ${p.bic}`, { size: 9, color: INK })] : []),
+    ...means.flatMap((m) => {
+      const a = m.account;
+      const card = [m.card?.number, m.card?.holder].filter(Boolean).join(" · ");
+      return [
+        ...(card ? [Text(`${L.card}  ${card}`, { size: 9, color: INK })] : []), // BG-18
+        ...(a?.name ? [Text(a.name, { size: 9, color: INK })] : []),
+        ...(a?.iban ? [Text(`IBAN  ${a.iban}`, { size: 9, color: INK })] : []),
+        ...(a?.accountNumber ? [Text(a.accountNumber, { size: 9, color: INK })] : []),
+        ...(a?.bic ? [Text(`BIC  ${a.bic}`, { size: 9, color: INK })] : []),
+      ];
+    }),
     Text(`${L.remittance}  ${reference}`, { size: 9, color: MUTED }),
   ];
 
@@ -535,6 +587,38 @@ function paymentPanel(
   ]);
 }
 
+/** The project reference, with its name when it has one of its own (BT-11, BT-11-0). */
+function projectText(invoice: Invoice): string | undefined {
+  const p = invoice.project;
+  if (!p) return undefined;
+  return p.name && p.name !== p.id ? `${p.name} (${p.id})` : p.id;
+}
+
+/** BT-7, or what BT-8 says the tax point is. */
+function taxPointText(invoice: Invoice, L: InvoiceLabels, fmt: Formatters): string | undefined {
+  if (invoice.taxPointDate) return fmt.date(invoice.taxPointDate);
+  const code = invoice.taxPointDateCode;
+  return code ? (L.taxPointCodes[code as keyof InvoiceLabels["taxPointCodes"]] ?? code) : undefined;
+}
+
+/** "Gross price 26.00 €, less 1.00 €" - the net price is only checkable with both. */
+function grossPriceText(gross: GrossPrice, L: InvoiceLabels, fmt: Formatters): string {
+  const changes = (gross.allowancesCharges ?? []).map(
+    // A price discount is a unit price too: it keeps its decimals, like the price it reduces.
+    (ac) =>
+      `${ac.isCharge ? "+" : "-"}${ac.amount !== undefined ? fmt.price(unitPrice(ac.amount)) : fmt.percent(ac.percent!)}`,
+  );
+  return [`${L.grossPrice} ${fmt.price(unitPrice(gross.amount))}`, ...changes].join("  ");
+}
+
+/** The due dates of the payment terms (BT-9). */
+function dueDates(invoice: Invoice, fmt: Formatters): string | undefined {
+  const dates = (invoice.payment?.terms ?? [])
+    .map((t) => t.dueDate)
+    .filter((d): d is string => Boolean(d));
+  return dates.length ? dates.map((d) => fmt.date(d)).join(", ") : undefined;
+}
+
 // --- legal footer band: identity + tax ids + register + bank ---
 /** "Rechnung RE-2026-118" / "Gutschrift …" - BT-3 decides the word (§14 Abs. 4 Nr. 10 UStG).
  *  Exported because the heading and the page footer must never drift apart. */
@@ -544,6 +628,7 @@ export function documentTitle(invoice: Invoice, L: InvoiceLabels): string {
 
 function legalFooter(invoice: Invoice, L: InvoiceLabels): PDFElement {
   const { seller } = invoice;
+  const sellerIds = ids(seller.identifiers);
   const col = (items: (string | false | undefined)[]) =>
     Expanded(
       { flex: 1 },
@@ -555,21 +640,32 @@ function legalFooter(invoice: Invoice, L: InvoiceLabels): PDFElement {
       ),
     );
 
+  const rep = invoice.sellerTaxRepresentative;
+  const representative = rep && [
+    `${L.taxRepresentative}:`,
+    [
+      rep.name,
+      ...(rep.address ? addressLines(rep.address) : []),
+      rep.vatId && `${L.vatId} ${rep.vatId}`,
+    ]
+      .filter(Boolean)
+      .join(", "),
+  ];
   return Column({ gap: 4 }, [
     Divider({ color: HAIR }),
+    ...(representative ? [Text(representative.join(" "), { size: 7.5, color: MUTED })] : []), // BG-11
     Row({ gap: 16, align: "start" }, [
       col([seller.name, ...addressLines(seller.address)]),
       col([
         seller.vatId && `${L.vatId} ${seller.vatId}`,
-        seller.identifier && `${L.partyIdentifier} ${seller.identifier}`, // BT-29
+        sellerIds && `${L.partyIdentifier} ${sellerIds}`, // BT-29
         seller.taxNumber && `${L.taxNumber} ${seller.taxNumber}`,
-        seller.legalRegistrationId && `${L.registration} ${seller.legalRegistrationId}`,
-        seller.additionalLegalInfo,
+        seller.legalRegistration && `${L.registration} ${seller.legalRegistration.id}`,
+        seller.description, // BT-33
       ]),
       col([
-        seller.contact?.phone && `${L.phone} ${seller.contact.phone}`,
-        seller.contact?.email,
-        seller.electronicAddress,
+        ...(seller.contacts ?? []).flatMap((c) => [c.phone && `${L.phone} ${c.phone}`, c.email]),
+        seller.electronicAddress?.id,
       ]),
     ]),
     PageBuilder(({ pageNumber, pageCount }) =>

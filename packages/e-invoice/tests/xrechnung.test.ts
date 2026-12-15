@@ -1,14 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { toCII } from "../src/cii";
-import { computeInvoice } from "../src/compute";
-import { xrechnungProblems } from "../src/profile-check";
-import { Invoice } from "../src/invoice";
+import { toCII } from "../src/cii.ts";
+import { computeInvoice } from "../src/compute.ts";
+import { xrechnungProblems } from "../src/profile-check.ts";
+import { Invoice } from "../src/invoice.ts";
 
 const complete: Invoice = {
   number: "RE-1",
   issueDate: "2026-06-18",
   currency: "EUR",
-  dueDate: "2026-07-02",
   // XRechnung insists on a delivery date or a service period; without one this fixture was not
   // actually complete, which the new pre-check caught.
   delivery: { date: "2026-06-15" },
@@ -16,13 +15,13 @@ const complete: Invoice = {
   seller: {
     name: "Muster GmbH",
     vatId: "DE123456789",
-    electronicAddress: "rechnung@muster.de",
+    electronicAddress: { id: "rechnung@muster.de", scheme: "EM" },
     address: { city: "Berlin", postCode: "10115", country: "DE" },
-    contact: { name: "Erika Muster", phone: "+49 30 123", email: "kontakt@muster.de" },
+    contacts: [{ name: "Erika Muster", phone: "+49 30 123", email: "kontakt@muster.de" }],
   },
   buyer: {
     name: "Amt",
-    electronicAddress: "amt@bund.de",
+    electronicAddress: { id: "amt@bund.de", scheme: "EM" },
     address: { city: "Bonn", postCode: "53113", country: "DE" },
   },
   lines: [
@@ -34,7 +33,10 @@ const complete: Invoice = {
       vat: { category: "S", ratePercent: 19 },
     },
   ],
-  payment: { iban: "DE02120300000000202051" },
+  payment: {
+    means: [{ code: "58", account: { iban: "DE02120300000000202051" } }],
+    terms: [{ dueDate: "2026-07-02" }],
+  },
 };
 
 describe("XRechnung profile", () => {
@@ -50,10 +52,10 @@ describe("XRechnung profile", () => {
   });
 
   it("writes one preceding invoice in CII, as the XRechnung schema (CII D16B) allows, and refuses two", () => {
-    const one: Invoice = { ...complete, precedingInvoices: [{ number: "RE-0" }] };
+    const one: Invoice = { ...complete, precedingInvoices: [{ id: "RE-0" }] };
     const two: Invoice = {
       ...complete,
-      precedingInvoices: [{ number: "RE-0" }, { number: "RE-00" }],
+      precedingInvoices: [{ id: "RE-0" }, { id: "RE-00" }],
     };
     const count = (xml: string) => xml.split("<ram:InvoiceReferencedDocument>").length - 1;
     expect(count(toCII(one, computeInvoice(one), "xrechnung"))).toBe(1);
@@ -71,7 +73,7 @@ describe("XRechnung profile", () => {
       ...complete,
       buyerReference: undefined,
       buyer: { ...complete.buyer, electronicAddress: undefined },
-      seller: { ...complete.seller, contact: { name: "Erika Muster" } }, // no phone/email
+      seller: { ...complete.seller, contacts: [{ name: "Erika Muster" }] }, // no phone/email
     };
     const problems = xrechnungProblems(incomplete);
     expect(problems.some((p) => p.includes("Leitweg-ID"))).toBe(true);
@@ -85,7 +87,7 @@ describe("an attachment link (BT-124)", () => {
   // BR-TMP-2, fatal since KoSIT 2.6.0: an absolute URL with a scheme, `^([a-zA-Z])([a-zA-Z0-9+.-])+:.*`.
   const withUrl = (url: string): Invoice => ({
     ...complete,
-    supportingDocuments: [{ reference: "TS-1", url }],
+    supportingDocuments: [{ id: "TS-1", url }],
   });
 
   it.each(["www.example.com/doc.pdf", "/docs/doc.pdf", "doc.pdf"])("refuses %s", (url) => {
