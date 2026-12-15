@@ -165,7 +165,8 @@ class CiiReader {
     if (overflow) {
       const relative = path.slice(overflow.at.path.length + 1);
       const field = overflow.spec.fields.find(([cii]) => cii === relative)?.[1];
-      if (!field) return false;
+      // Fixed syntax (a tax type that is always VAT) is consumed here as on the first occurrence.
+      if (!field) return bound.length === 0;
       for (const [name, fixed] of Object.entries(overflow.spec.set ?? {})) {
         this.model.set(`${overflow.spec.list}.${name}`, keys, fixed);
       }

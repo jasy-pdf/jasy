@@ -6,6 +6,7 @@ import { readInvoice } from "../../src/read/read-invoice.ts";
 import { toCII } from "../../src/cii.ts";
 import { computeInvoice } from "../../src/compute.ts";
 import { hardInvoice } from "../support/hard-numbers.ts";
+import type { Invoice } from "../../src/invoice.ts";
 
 /** A CII invoice around the given blocks; each block lands in its place of the header. */
 function cii(parts: {
@@ -224,5 +225,32 @@ describe("an amount in a currency the invoice does not use", () => {
     const read = await readInvoice(xml);
     expect(read.invoice.totals?.taxTotal).toBe((await readInvoice(clean)).invoice.totals?.taxTotal);
     expect(read.extras.map((e) => e.value)).toEqual(expect.arrayContaining(["USD", "999.99"]));
+  });
+});
+
+describe("a further price, beyond the one EN 16931 knows", () => {
+  it("consumes the fixed tax type below its allowance, as on the first price", async () => {
+    const line = hardInvoice.lines[0]!;
+    const invoice: Invoice = {
+      ...hardInvoice,
+      allowancesCharges: [],
+      lines: [
+        {
+          ...line,
+          netUnitPrice: 10,
+          grossPrice: { amount: 12 },
+          additionalPrices: [
+            { kind: "gross", amount: 13, allowancesCharges: [{ isCharge: false, amount: 3 }] },
+          ],
+        },
+      ],
+    };
+    const clean = toCII(invoice, computeInvoice(invoice));
+    const at = clean.lastIndexOf("</ram:AppliedTradeAllowanceCharge>");
+    const xml = `${clean.slice(0, at)}<ram:CategoryTradeTax><ram:TypeCode>VAT</ram:TypeCode></ram:CategoryTradeTax>${clean.slice(at)}`;
+    expect(clean.lastIndexOf("<ram:GrossPriceProductTradePrice>")).toBeLessThan(at);
+    const read = await readInvoice(xml);
+    expect(read.extras).toEqual([]);
+    expect(read.invoice.lines[0]?.additionalPrices?.[0]?.amount).toBe(13);
   });
 });
