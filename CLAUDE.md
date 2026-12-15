@@ -472,8 +472,10 @@ for weeks on an invoice described as "every field the parser handles" and could 
 a field the parser did not handle. Exhaustive fixtures are shaped by the MODEL and TESTED as exhaustive
 (`fixture-is-maximal`); every symmetry test (paper↔XML, CII↔UBL, write↔read) runs against that one.
 
-**`fixture-is-maximal` matches a field NAME anywhere in the file.** Known weakness, unfixed:
-`baseAmount`/`percent` passed vacuously once `cashDiscounts` introduced those names.
+**Check a field by its PATH, from the register, never by its name.** `fixture-is-maximal` once matched
+a field name anywhere in the file, and `baseAmount`/`percent` passed vacuously once `cashDiscounts`
+used those names. And a reader is checked by the MODEL it returns, not by the bytes it writes again: a
+value left raw (`#AAI#text` as note text) round-trips to the same bytes.
 
 **Comments describe what breaks on the NEXT grab, not what broke on the last one.** Bug archaeology
 ("this looked for the wrong tag", "it was silence for a day") belongs here or in git, never in source.
