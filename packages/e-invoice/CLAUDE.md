@@ -12,12 +12,15 @@ Factur-X Extended term at its place, each field with its `BT-` / `BG-` code. `co
 total and the VAT breakdown - the user never types a sum, so the BR-CO total rules cannot fail.
 
 - **Write** (`src/write/`): `complete()` puts every derived value into the model (line ids, totals, VAT
-  groups, Skonto text, BT-83); `cii.ts` / `ubl.ts` then write it from the bindings (`model/binding.ts`,
+  groups, BT-83); `cii.ts` / `ubl.ts` then write it from the bindings (`model/binding.ts`,
   `model/ubl-binding.ts`) in the order generated from the vendored XSDs (`model/cii-order.ts`,
   `model/ubl-order.ts`, by `scripts/gen-*-order.mjs`). A field without a place in a syntax THROWS by name;
-  a new field needs a binding row, not writer code.
+  a new field needs a binding row, not writer code. Skonto stays tiers in the model; the writers fold
+  them into the BT-20 text (`foldSkonto`) and the reader unfolds them again.
 - **Read** (`src/read/`): `readInvoice(pdf | xml)` - the same bindings backwards; `warnings` with stable
   codes, `extras` for what no standard defines. What it reads, written again, is `complete(invoice)`.
+  `due` (`due.ts`, `paymentDue`) gathers what the payer needs - amount, date, accounts, reference,
+  direct debit, Skonto - from the five groups the standard spreads it over.
 
 `template.ts` draws the paper. `profile-check.ts` is the
 pre-flight (`en16931Problems`, `xrechnungProblems`): plain sentences before the file exists. `render.ts`

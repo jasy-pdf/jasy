@@ -2,6 +2,7 @@
 // order. What UBL needs beyond a path - a tax scheme, a currency, a type code, the note's subject
 // prefix, the creditor id on the seller - mirrors the reader's rules in `read/ubl.ts`.
 
+import { foldSkonto } from "../skonto.ts";
 import { BINDINGS } from "../model/binding.ts";
 import { UBL_ORDER, UBL_ROOT } from "../model/ubl-order.ts";
 import type { Invoice } from "../model/invoice.ts";
@@ -267,5 +268,5 @@ class UblWriter {
 
 /** The complete model as a UBL Invoice. `guideline` is the specification identifier (BT-24). */
 export function writeUbl(invoice: Invoice, guideline: string): string {
-  return new UblWriter(invoice).write(guideline);
+  return new UblWriter(foldSkonto(invoice)).write(guideline);
 }

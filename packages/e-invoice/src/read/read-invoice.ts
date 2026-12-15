@@ -1,3 +1,5 @@
+import { paymentDue, type PaymentDue } from "../due.ts";
+import { unfoldSkonto } from "../skonto.ts";
 import type { Invoice } from "../model/invoice.ts";
 import { readCii } from "./cii.ts";
 import { detect, type InvoiceProfile, type InvoiceSyntax } from "./detect.ts";
@@ -13,6 +15,11 @@ export interface ReadInvoiceResult {
    * absent when the file lacks it (a Minimum invoice has no lines); `warnings` names each one.
    */
   invoice: Invoice;
+  /**
+   * How much, by when, to whom, into which account - gathered from the invoice. Absent only when
+   * the file states no amount due and its lines do not give one either.
+   */
+  due?: PaymentDue;
   syntax: InvoiceSyntax;
   document: "invoice" | "credit-note";
   profile: InvoiceProfile;
@@ -41,12 +48,22 @@ export async function readInvoice(input: Uint8Array | string): Promise<ReadInvoi
   const detected = detect(parseXmlDocument(source.xml), source.xmp, warnings);
   const read =
     detected.syntax === "cii" ? readCii(detected.root, warnings) : readUbl(detected.root, warnings);
+  const terms = read.invoice.payment?.terms;
+  if (terms) read.invoice.payment!.terms = terms.map(unfoldSkonto);
   reportMissing(read.invoice as unknown as Record<string, unknown>, warnings);
   // No lines is what a Minimum or Basic WL invoice says; an empty list says the same.
   read.invoice.lines ??= [];
 
+  let due: PaymentDue | undefined;
+  try {
+    due = paymentDue(read.invoice);
+  } catch {
+    due = undefined;
+  }
+
   return {
     invoice: read.invoice,
+    ...(due ? { due } : {}),
     syntax: detected.syntax,
     document: detected.document,
     profile: detected.profile,

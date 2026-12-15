@@ -6,7 +6,7 @@ import {
   toDecimalString,
   type Decimal,
 } from "@jasy/decy";
-import type { CashDiscount, IsoDate } from "./invoice.ts";
+import type { CashDiscount, Invoice, IsoDate, PaymentTerms } from "./invoice.ts";
 import { cents, MODE } from "./money.ts";
 
 // Skonto (early-payment discount) - the ONE place it is turned into numbers and into text.
@@ -74,8 +74,8 @@ const decimal2 = (value: Decimal) => toDecimalString(round(value, { scale: 2, mo
  * The structured line XRechnung reads Skonto out of. `BASISBETRAG` is written whenever the user gave
  * one explicitly; left off it defaults to the payable amount on the reader's side too.
  */
-export function skontoLine(d: ResolvedDiscount, explicitBase: boolean): string {
-  const base = explicitBase ? `BASISBETRAG=${decimal2(d.baseAmount)}#` : "";
+export function skontoLine(d: CashDiscount): string {
+  const base = d.baseAmount === undefined ? "" : `BASISBETRAG=${decimal2(cents(d.baseAmount))}#`;
   return `#SKONTO#TAGE=${d.days}#PROZENT=${decimal2(fromNumber(d.percent))}#${base}`;
 }
 
@@ -88,12 +88,49 @@ export function skontoLine(d: ResolvedDiscount, explicitBase: boolean): string {
 export function paymentTermsText(
   terms: string | undefined,
   discounts: CashDiscount[] | undefined,
-  issueDate: IsoDate,
-  grossTotal: Decimal,
 ): string | undefined {
   if (!discounts?.length) return terms;
-  const resolved = resolveDiscounts(discounts, issueDate, grossTotal);
-  const lines = resolved.map((d, i) => skontoLine(d, discounts[i]!.baseAmount !== undefined));
   // Every Skonto line ENDS with a line break, the last one too - XRechnung rejects it otherwise (BR-DE-18).
-  return [terms, ...lines].filter(Boolean).join("\n") + "\n";
+  return [terms, ...discounts.map(skontoLine)].filter(Boolean).join("\n") + "\n";
+}
+
+const SKONTO_LINE =
+  /^\s*#SKONTO#TAGE=(\d+)#PROZENT=(\d+(?:\.\d+)?)#(?:BASISBETRAG=(-?\d+(?:\.\d+)?)#)?\s*$/;
+
+/** The invoice as the syntaxes carry it: each Skonto tier a line of its payment terms' text. */
+export function foldSkonto(invoice: Invoice): Invoice {
+  const terms = invoice.payment?.terms;
+  if (!terms?.some((t) => t.cashDiscounts)) return invoice;
+  return {
+    ...invoice,
+    payment: {
+      ...invoice.payment,
+      terms: terms.map(({ cashDiscounts, ...rest }) => {
+        const description = paymentTermsText(rest.description, cashDiscounts);
+        return description === undefined ? rest : { ...rest, description };
+      }),
+    },
+  };
+}
+
+/** The reverse of `foldSkonto`: the Skonto lines out of the text, as tiers. Other text stays. */
+export function unfoldSkonto(terms: PaymentTerms): PaymentTerms {
+  const lines = terms.description?.split(/\r?\n/) ?? [];
+  const cashDiscounts: CashDiscount[] = [];
+  const text = lines.filter((line) => {
+    const m = SKONTO_LINE.exec(line);
+    if (!m) return true;
+    cashDiscounts.push({
+      days: Number(m[1]),
+      percent: Number(m[2]),
+      ...(m[3] === undefined ? {} : { baseAmount: Number(m[3]) }),
+    });
+    return false;
+  });
+  if (!cashDiscounts.length) return terms;
+  const rest = { ...terms };
+  delete rest.description;
+  // Only the line breaks the Skonto lines leave behind; the human text keeps its own spacing.
+  const description = text.join("\n").replace(/^(\r?\n)+|(\r?\n)+$/g, "");
+  return { ...rest, ...(description ? { description } : {}), cashDiscounts };
 }

@@ -5,6 +5,8 @@
 export * from "./invoice.ts";
 export { computeInvoice } from "./compute.ts";
 export { readInvoice } from "./read/read-invoice.ts";
+export { paymentDue } from "./due.ts";
+export type { PaymentDue } from "./due.ts";
 export type { ReadInvoiceResult } from "./read/read-invoice.ts";
 export type { InvoiceProfile, InvoiceSyntax } from "./read/detect.ts";
 export type { ReadExtra, ReadWarning, ReadWarningCode } from "./read/warnings.ts";

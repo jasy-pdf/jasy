@@ -5,7 +5,8 @@ import type { CashDiscount, Invoice } from "../src/invoice.ts";
 import { toCII } from "../src/cii.ts";
 import { toUBL } from "../src/ubl.ts";
 import { computeInvoice } from "../src/compute.ts";
-import { resolveDiscounts, paymentTermsText } from "../src/skonto.ts";
+import { resolveDiscounts, paymentTermsText, unfoldSkonto } from "../src/skonto.ts";
+import { readInvoice } from "../src/read/read-invoice.ts";
 import { en16931Problems } from "../src/profile-check.ts";
 import { defaultInvoiceTemplate } from "../src/template.ts";
 import { resolveLabels, makeFormatters } from "../src/i18n.ts";
@@ -83,12 +84,7 @@ describe("the numbers", () => {
 
 describe("the BT-20 payload", () => {
   it("appends the structured line beneath the human terms", () => {
-    const text = paymentTermsText(
-      "Zahlbar in 30 Tagen.",
-      [{ days: 14, percent: 2 }],
-      "2026-09-09",
-      cents(1190),
-    );
+    const text = paymentTermsText("Zahlbar in 30 Tagen.", [{ days: 14, percent: 2 }]);
     expect(text).toBe("Zahlbar in 30 Tagen.\n#SKONTO#TAGE=14#PROZENT=2.00#\n");
   });
 
@@ -98,15 +94,10 @@ describe("the BT-20 payload", () => {
     const XR_SKONTO =
       /(^|\r?\n)#(SKONTO)#TAGE=([0-9]+#PROZENT=[0-9]+\.[0-9]{2})(#BASISBETRAG=-?[0-9]+\.[0-9]{2})?#$/;
     for (const terms of ["Zahlbar in 30 Tagen.", undefined]) {
-      const text = paymentTermsText(
-        terms,
-        [
-          { days: 14, percent: 2 },
-          { days: 30, percent: 1.5, baseAmount: 500 },
-        ],
-        "2026-09-09",
-        cents(1190),
-      )!;
+      const text = paymentTermsText(terms, [
+        { days: 14, percent: 2 },
+        { days: 30, percent: 1.5, baseAmount: 500 },
+      ])!;
       const skontoLines = text.split(/\r?\n/).filter((l) => l.trim().startsWith("#"));
       expect(skontoLines).toHaveLength(2);
       for (const l of skontoLines) expect(l.trim()).toMatch(XR_SKONTO);
@@ -115,29 +106,24 @@ describe("the BT-20 payload", () => {
   });
 
   it("writes BASISBETRAG only when the user gave one", () => {
-    const text = paymentTermsText(
-      undefined,
-      [
-        { days: 14, percent: 2 },
-        { days: 30, percent: 1.5, baseAmount: 500 },
-      ],
-      "2026-09-09",
-      cents(1190),
-    );
+    const text = paymentTermsText(undefined, [
+      { days: 14, percent: 2 },
+      { days: 30, percent: 1.5, baseAmount: 500 },
+    ]);
     expect(text).toBe(
       "#SKONTO#TAGE=14#PROZENT=2.00#\n#SKONTO#TAGE=30#PROZENT=1.50#BASISBETRAG=500.00#\n",
     );
   });
 
   it("always writes two decimals, because a machine reads this", () => {
-    const text = paymentTermsText(undefined, [{ days: 7, percent: 3 }], "2026-09-09", cents(100));
+    const text = paymentTermsText(undefined, [{ days: 7, percent: 3 }]);
     expect(text).toContain("PROZENT=3.00#");
   });
 
   it("leaves the terms untouched when there is no discount, so old output stays byte-identical", () => {
-    expect(paymentTermsText("Nur Text.", undefined, "2026-09-09", cents(100))).toBe("Nur Text.");
-    expect(paymentTermsText("Nur Text.", [], "2026-09-09", cents(100))).toBe("Nur Text.");
-    expect(paymentTermsText(undefined, undefined, "2026-09-09", cents(100))).toBeUndefined();
+    expect(paymentTermsText("Nur Text.", undefined)).toBe("Nur Text.");
+    expect(paymentTermsText("Nur Text.", [])).toBe("Nur Text.");
+    expect(paymentTermsText(undefined, undefined)).toBeUndefined();
   });
 });
 
@@ -213,5 +199,49 @@ describe("the workaround is named as a mistake", () => {
   it("rejects a discount that cannot exist", () => {
     expect(en16931Problems(withSkonto({ days: 14, percent: 0 })).join(" ")).toContain("percent");
     expect(en16931Problems(withSkonto({ days: -1, percent: 2 })).join(" ")).toContain("days");
+  });
+});
+
+describe("read back out of the payment terms", () => {
+  it("turns each Skonto line into a tier and keeps the human text", () => {
+    const tiers = [
+      { days: 14, percent: 2 },
+      { days: 30, percent: 1.5, baseAmount: 500 },
+    ];
+    const text = paymentTermsText("Zahlbar in 30 Tagen.", tiers);
+    expect(unfoldSkonto({ description: text })).toEqual({
+      description: "Zahlbar in 30 Tagen.",
+      cashDiscounts: tiers,
+    });
+  });
+
+  it("reads a foreign layout: Skonto first, CRLF, the human text after", () => {
+    const text = "#SKONTO#TAGE=10#PROZENT=3.00#\r\nZahlbar sofort.\r\n";
+    expect(unfoldSkonto({ description: text, dueDate: "2026-01-31" })).toEqual({
+      description: "Zahlbar sofort.",
+      dueDate: "2026-01-31",
+      cashDiscounts: [{ days: 10, percent: 3 }],
+    });
+  });
+
+  it("leaves terms without a Skonto line alone, and a line it cannot read in the text", () => {
+    const odd = { description: "#SKONTO#TAGE=zehn#PROZENT=3.00#" };
+    expect(unfoldSkonto(odd)).toBe(odd);
+    expect(unfoldSkonto({ description: "Netto 30 Tage." })).toEqual({
+      description: "Netto 30 Tage.",
+    });
+  });
+
+  it.each([
+    ["CII", toCII],
+    ["UBL", toUBL],
+  ] as const)("comes back from %s as the tiers it was written as", async (_syntax, write) => {
+    const invoice = withSkonto({ days: 14, percent: 2 }, { days: 30, percent: 1, baseAmount: 500 });
+    const read = await readInvoice(write(invoice, computeInvoice(invoice)));
+    expect(read.invoice.payment?.terms?.[0]?.cashDiscounts).toEqual([
+      { days: 14, percent: 2 },
+      { days: 30, percent: 1, baseAmount: 500 },
+    ]);
+    expect(read.invoice.payment?.terms?.[0]?.description).not.toContain("#SKONTO#");
   });
 });

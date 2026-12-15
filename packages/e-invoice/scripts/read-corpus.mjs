@@ -9,6 +9,7 @@ import { readInvoice } from "../dist/read/read-invoice.js";
 import { parseXmlDocument } from "../dist/read/xml.js";
 import { writeCii } from "../dist/write/cii.js";
 import { writeUbl } from "../dist/write/ubl.js";
+import { foldSkonto } from "../dist/skonto.js";
 import { isDeepStrictEqual } from "node:util";
 
 /** Values the reader takes as structure, not data: they decide WHERE a value goes. */
@@ -37,6 +38,7 @@ function written(value, into = new Set()) {
     for (const child of Object.values(value)) written(child, into);
   else if (value !== undefined) {
     into.add(String(value));
+    for (const line of String(value).split(/\r?\n/)) into.add(line.trim());
     if (typeof value === "number") into.add(`n:${value}`);
     if (/^\d{4}-\d\d-\d\d$/.test(value)) into.add(value.replaceAll("-", ""));
   }
@@ -58,6 +60,9 @@ function lostValues(xml, model) {
     const note = text.replace(/^#\w+#/, ""); // the UBL note prefix is the subject code
     if ([value, text, note, `n:${Number(text)}`, text.replace(/\s/g, "")].some((v) => model.has(v)))
       return;
+    // A text of several lines may come back reordered (Skonto lines go after the human terms).
+    const lines = text.split(/\r?\n/).map((line) => line.trim());
+    if (lines.length > 1 && lines.every((line) => !line || model.has(line))) return;
     lost.push(`${path} = ${JSON.stringify(text.slice(0, 60))}`);
   };
   const root = parseXmlDocument(xml);
@@ -109,7 +114,8 @@ for (const file of process.argv.slice(2).flatMap(files)) {
     if (!(below && w.code === "missing-term")) problems.push(`${file}: ${w.code} ${w.message}`);
   }
   for (const extra of result.extras) problems.push(`${file}: extra ${extra.path} = ${extra.value}`);
-  const model = written([result.invoice, result.extras.map((e) => e.value)]);
+  // The model keeps Skonto as tiers; the file states them as lines of the payment terms.
+  const model = written([foldSkonto(result.invoice), result.extras.map((e) => e.value)]);
   for (const lost of lostValues(result.xml, model)) problems.push(`${file}: lost ${lost}`);
   for (const change of await rewritten(result)) problems.push(`${file}: written back, ${change}`);
 }

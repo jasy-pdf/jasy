@@ -2,7 +2,6 @@ import { fromNumber, isZero, subtract, toDecimalString, type Decimal } from "@ja
 import { acAmount, hasPercentage } from "../allowance.ts";
 import type { ComputedInvoice } from "../compute.ts";
 import type { GrossPrice, Invoice, LineAllowanceCharge, LineVat } from "../invoice.ts";
-import { paymentTermsText } from "../skonto.ts";
 
 /** The profiles jasy writes. */
 export type CiiProfile = "en16931" | "xrechnung";
@@ -91,19 +90,6 @@ export function complete(
       ...payment,
       // BT-83 belongs to a payment means: the invoice number, unless the seller asks for another.
       ...(payment?.means?.length ? { reference: payment.reference ?? invoice.number } : {}),
-      ...(payment?.terms
-        ? {
-            terms: payment.terms.map(({ cashDiscounts, ...terms }) => {
-              const description = paymentTermsText(
-                terms.description,
-                cashDiscounts,
-                invoice.issueDate,
-                computed.grandTotal,
-              );
-              return description === undefined ? terms : { ...terms, description };
-            }),
-          }
-        : {}),
     },
     ...(isZero(computed.paidAmount) ? {} : { paidAmount: number(computed.paidAmount) }),
     ...(isZero(computed.roundingAmount) ? {} : { roundingAmount: number(computed.roundingAmount) }),

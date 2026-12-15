@@ -2,6 +2,7 @@
 // value goes to the element its term is bound to, every element lands in schema order. Read and
 // write cannot drift apart, and a term the binding knows is a term the writer writes.
 
+import { foldSkonto } from "../skonto.ts";
 import {
   ADDITIONAL_DOCUMENT,
   ADDITIONAL_TYPES,
@@ -297,5 +298,5 @@ class CiiWriter {
 
 /** The complete model as CII. `guideline` is the specification identifier (BT-24). */
 export function writeCii(invoice: Invoice, guideline: string): string {
-  return new CiiWriter(invoice).write(guideline);
+  return new CiiWriter(foldSkonto(invoice)).write(guideline);
 }
