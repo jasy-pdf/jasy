@@ -19,8 +19,9 @@ export class ModelBuilder {
       const name = list ? step.slice(0, -2) : step;
       const last = i === steps.length - 1;
       prefix = prefix ? `${prefix}.${step}` : step;
+      // Only own properties: a step named `__proto__` must make a key, never reach a prototype.
       if (list) {
-        const items = (target[name] ??= []) as unknown[];
+        const items = (own(target, name) ?? define(target, name, [])) as unknown[];
         if (last) {
           items.push(value);
           return true;
@@ -37,11 +38,11 @@ export class ModelBuilder {
         }
         target = entry;
       } else if (last) {
-        if (name in target) return false;
-        target[name] = value;
+        if (hasOwn(target, name)) return false;
+        define(target, name, value);
         return true;
       } else {
-        target = (target[name] ??= {}) as Record<string, unknown>;
+        target = (own(target, name) ?? define(target, name, {})) as Record<string, unknown>;
       }
     }
     return true;
@@ -51,8 +52,23 @@ export class ModelBuilder {
   get(path: string): unknown {
     let target: unknown = this.root;
     for (const step of path.split(".")) {
-      target = (target as Record<string, unknown> | undefined)?.[step];
+      target = target === undefined ? undefined : own(target as Record<string, unknown>, step);
     }
     return target;
   }
+}
+
+const hasOwn = (target: object, name: string) => Object.prototype.hasOwnProperty.call(target, name);
+
+const own = (target: Record<string, unknown>, name: string): unknown =>
+  hasOwn(target, name) ? target[name] : undefined;
+
+function define<T>(target: Record<string, unknown>, name: string, value: T): T {
+  Object.defineProperty(target, name, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+  return value;
 }

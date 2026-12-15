@@ -6,7 +6,7 @@ import type { VatCategory } from "../model/tax.ts";
 export type ValueKind = "text" | "number" | "boolean" | "date" | "binary" | "vat-category";
 
 const DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
-const VAT_CATEGORIES: ReadonlySet<string> = new Set<VatCategory>([
+export const VAT_CATEGORIES: ReadonlySet<string> = new Set<VatCategory>([
   "S",
   "Z",
   "E",

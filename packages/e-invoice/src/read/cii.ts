@@ -17,7 +17,7 @@ import { TERMS } from "../terms.ts";
 import { ModelBuilder } from "./builder.ts";
 import { NS } from "./detect.ts";
 import { valueKind } from "./kinds.ts";
-import { currencyProblem, parseValue } from "./values.ts";
+import { currencyProblem, parseValue, VAT_CATEGORIES } from "./values.ts";
 import type { ReadExtra, ReadWarning } from "./warnings.ts";
 import { attribute, child, type XmlElement } from "./xml.ts";
 
@@ -198,7 +198,7 @@ class CiiReader {
       if (target.startsWith("vatExemptionReasons.")) {
         const group = frames.find((f) => f.path === PER_CATEGORY)!.el;
         const category = child(group, NS.ram, "CategoryCode")?.text.trim();
-        if (!category) return false;
+        if (!category || !VAT_CATEGORIES.has(category)) return false; // a key, so only a known code
         target = target.replace("vatExemptionReasons.", `vatExemptionReasons.${category}.`);
       }
     }

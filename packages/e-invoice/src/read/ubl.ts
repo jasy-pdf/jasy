@@ -16,7 +16,7 @@ import {
 import { ModelBuilder } from "./builder.ts";
 import { NS } from "./detect.ts";
 import { kindOfField } from "./kinds.ts";
-import { currencyProblem, parseValue } from "./values.ts";
+import { currencyProblem, parseValue, VAT_CATEGORIES } from "./values.ts";
 import type { ReadExtra, ReadWarning } from "./warnings.ts";
 import { attribute, child, type XmlElement } from "./xml.ts";
 
@@ -155,7 +155,7 @@ class UblReader {
     }
     if (target.startsWith("vatExemptionReasons.")) {
       const category = child(parent, NS.cbc, "ID")?.text.trim();
-      if (!category) return false;
+      if (!category || !VAT_CATEGORIES.has(category)) return false; // a key, so only a known code
       target = target.replace("vatExemptionReasons.", `vatExemptionReasons.${category}.`);
     }
 
