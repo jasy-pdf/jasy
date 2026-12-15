@@ -254,10 +254,9 @@ class UblReader {
 
   private unknown(el: XmlElement, path: string): void {
     for (const attr of el.attributes) this.extra(`${path}/@${attr.name}`, attr.value, el);
-    if (el.children.length === 0) {
-      this.extra(path, el.text, el);
-      return;
-    }
+    // Its own text too, not only its children's: mixed content is still content.
+    if (el.children.length === 0 || el.text.trim()) this.extra(path, el.text, el);
+    if (el.children.length === 0) return;
     for (const kid of el.children) {
       this.unknown(kid, `${path}/${PREFIX[kid.ns] ?? kid.prefix}:${kid.name}`);
     }

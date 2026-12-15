@@ -44,9 +44,12 @@ export function at(root: XmlNode, steps: Step[]): XmlNode {
   return current;
 }
 
+// A reader turns a raw CR into a line feed and, in an attribute, any whitespace into a space
+// (XML 1.0, 2.11 and 3.3.3); written as references they survive.
 const escapeText = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const escapeAttribute = (s: string) => escapeText(s).replace(/"/g, "&quot;");
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r/g, "&#13;");
+const escapeAttribute = (s: string) =>
+  escapeText(s).replace(/"/g, "&quot;").replace(/\t/g, "&#9;").replace(/\n/g, "&#10;");
 
 /**
  * Writes `root` with every element's children in the order its type declares; occurrences of one

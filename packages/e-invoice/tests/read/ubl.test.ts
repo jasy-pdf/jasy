@@ -179,3 +179,56 @@ describe("what a foreign file may do that we never wrote", () => {
     expect(() => toUBL(read.invoice, computeInvoice(read.invoice), "xrechnung")).not.toThrow();
   });
 });
+
+describe("a number the model cannot hold exactly", () => {
+  it("is kept as text with a warning, never rounded into the model", async () => {
+    const clean = toUBL(hardInvoice, computeInvoice(hardInvoice));
+    const price = /<cbc:PriceAmount currencyID="EUR">([^<]+)<\/cbc:PriceAmount>/.exec(clean)![1]!;
+    const xml = clean.replace(
+      `<cbc:PriceAmount currencyID="EUR">${price}</cbc:PriceAmount>`,
+      `<cbc:PriceAmount currencyID="EUR">1.0000000000000001</cbc:PriceAmount>`,
+    );
+    const read = await readInvoice(xml);
+    expect(read.invoice.lines[0]?.netUnitPrice).toBeUndefined();
+    expect(read.extras.map((e) => e.value)).toContain("1.0000000000000001");
+    expect(read.warnings.map((w) => w.message).join()).toMatch(/cannot be held exactly/);
+  });
+
+  it("reads every ordinary way of writing a decimal", async () => {
+    for (const text of ["1.50", "+1.5", "1.", ".5", "0000.5"]) {
+      const xml = toUBL(hardInvoice, computeInvoice(hardInvoice)).replace(
+        /<cbc:PriceAmount currencyID="EUR">[^<]+<\/cbc:PriceAmount>/,
+        `<cbc:PriceAmount currencyID="EUR">${text}</cbc:PriceAmount>`,
+      );
+      expect((await readInvoice(xml)).invoice.lines[0]?.netUnitPrice).toBe(Number(text));
+    }
+  });
+});
+
+describe("what a foreign producer adds", () => {
+  it("keeps the own text of an unknown element that also has children", async () => {
+    const xml = toUBL(hardInvoice, computeInvoice(hardInvoice)).replace(
+      "</cbc:DocumentCurrencyCode>",
+      `</cbc:DocumentCurrencyCode><x:Memo xmlns:x="urn:x">memo<x:Code>X</x:Code></x:Memo>`,
+    );
+    const values = (await readInvoice(xml)).extras.map((e) => e.value);
+    expect(values).toEqual(expect.arrayContaining(["memo", "X"]));
+  });
+
+  it("gets a tab, a line feed and a CR in an attribute and in text back as written", async () => {
+    const name = "rate\tsheet\n2.pdf";
+    const invoice: Invoice = {
+      ...hardInvoice,
+      notes: [{ text: "a\r\nb" }],
+      supportingDocuments: [
+        {
+          id: "A-1",
+          file: { filename: name, mimeType: "application/pdf", content: new Uint8Array([1]) },
+        },
+      ],
+    };
+    const read = (await readInvoice(toUBL(invoice, computeInvoice(invoice)))).invoice;
+    expect(read.supportingDocuments?.[0]?.file?.filename).toBe(name);
+    expect(read.notes?.[0]?.text).toBe("a\r\nb");
+  });
+});

@@ -1,6 +1,7 @@
 // Text of the XML -> the model's value types. A value that does not parse is never guessed: the
 // caller reports it and keeps the text in `extras`.
 
+import { decimal, equals, fromNumber } from "@jasy/decy";
 import type { VatCategory } from "../model/tax.ts";
 
 export type ValueKind = "text" | "number" | "boolean" | "date" | "binary" | "vat-category";
@@ -18,6 +19,13 @@ export const VAT_CATEGORIES: ReadonlySet<string> = new Set<VatCategory>([
   "M",
 ]);
 
+/** `+1.`, `.5` -> `1`, `0.5`: the same decimal in the form decy reads. */
+const plain = (text: string) =>
+  text
+    .replace(/^\+/, "")
+    .replace(/\.$/, "")
+    .replace(/^(-?)\./, "$10.");
+
 export type Parsed = { value: unknown } | { problem: string };
 
 /** `format` is the date format code of the element (UNTDID 2379); only 102 is a calendar day. */
@@ -25,8 +33,15 @@ export function parseValue(kind: ValueKind, raw: string, format?: string): Parse
   if (kind === "text") return { value: raw };
   const text = raw.trim();
   switch (kind) {
-    case "number":
-      return DECIMAL.test(text) ? { value: Number(text) } : { problem: `"${text}" is no number` };
+    case "number": {
+      if (!DECIMAL.test(text)) return { problem: `"${text}" is no number` };
+      const value = Number(text);
+      // The model holds numbers: a figure a double cannot carry exactly is kept as text, never rounded.
+      if (!equals(fromNumber(value), decimal(plain(text)))) {
+        return { problem: `${text} cannot be held exactly as a number` };
+      }
+      return { value };
+    }
     case "boolean":
       return text === "true" || text === "false"
         ? { value: text === "true" }
