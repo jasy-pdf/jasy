@@ -2,6 +2,11 @@ import { describe, it, expect } from "vitest";
 import { readUbl } from "../../src/read/ubl.ts";
 import type { ReadWarning } from "../../src/read/warnings.ts";
 import { parseXmlDocument } from "../../src/read/xml.ts";
+import { readInvoice } from "../../src/read/read-invoice.ts";
+import { toUBL } from "../../src/ubl.ts";
+import { computeInvoice } from "../../src/compute.ts";
+import type { Invoice } from "../../src/invoice.ts";
+import { hardInvoice } from "../support/hard-numbers.ts";
 
 const NS = `xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
   xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"`;
@@ -136,5 +141,41 @@ describe("readUbl", () => {
     const { extras, codes } = read(ubl("<cbc:Unheard>x</cbc:Unheard>"));
     expect(extras.map((e) => [e.path, e.value])).toEqual([["/Invoice/cbc:Unheard", "x"]]);
     expect(codes).toEqual(["extras"]);
+  });
+});
+
+describe("what a foreign file may do that we never wrote", () => {
+  const line = hardInvoice.lines[0]!;
+
+  it("keeps a tax total in a currency the invoice does not use out of the totals", async () => {
+    const clean = toUBL(hardInvoice, computeInvoice(hardInvoice));
+    const xml = clean.replace(
+      "<cac:TaxTotal>",
+      `<cac:TaxTotal><cbc:TaxAmount currencyID="USD">999.99</cbc:TaxAmount></cac:TaxTotal><cac:TaxTotal>`,
+    );
+    const read = await readInvoice(xml);
+    const stated = (await readInvoice(clean)).invoice.totals?.taxTotal;
+    expect(stated).toBeGreaterThan(0);
+    expect(read.invoice.totals?.taxTotal).toBe(stated);
+    expect(read.extras.map((e) => e.value)).toEqual(expect.arrayContaining(["USD", "999.99"]));
+    expect(read.warnings.map((w) => w.code)).toContain("invalid-value");
+  });
+
+  it("matches a sub line to a parent id written with spaces", async () => {
+    const invoice: Invoice = {
+      ...hardInvoice,
+      allowancesCharges: [],
+      lines: [
+        { ...line, id: "1" },
+        { ...line, id: "2", parentId: "1" },
+      ],
+    };
+    const xml = toUBL(invoice, computeInvoice(invoice), "xrechnung").replace(
+      "<cac:InvoiceLine><cbc:ID>1</cbc:ID>",
+      "<cac:InvoiceLine><cbc:ID> 1 </cbc:ID>",
+    );
+    const read = await readInvoice(xml);
+    expect(read.invoice.lines[1]?.parentId).toBe(read.invoice.lines[0]?.id);
+    expect(() => toUBL(read.invoice, computeInvoice(read.invoice), "xrechnung")).not.toThrow();
   });
 });

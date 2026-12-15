@@ -85,9 +85,11 @@ class UblReader {
           path === "/Invoice/cac:TaxTotal/cbc:TaxAmount",
         );
         if (!problem) continue;
+        // An amount in a currency the invoice does not use is no figure of it: kept, never placed.
         this.warn("invalid-value", `${problem}.`, attrPath);
         this.extra(attrPath, attr.value, el);
-        continue;
+        this.extra(path, el.text, el);
+        return;
       }
       if (attr.ns !== "" || !this.value(attrPath, attr.value, el, parent, lists)) {
         this.extra(attrPath, attr.value, el);
@@ -118,8 +120,9 @@ class UblReader {
 
   /** XRechnung's sub invoice line: a line of its own, pointing at the line it belongs to. */
   private subLine(sub: XmlElement, line: XmlElement): void {
-    const parentId = child(line, NS.cbc, "ID")?.text.trim();
-    if (parentId) this.model.set("lines[].parentId", [sub], parentId);
+    // As the line's own id is read: the text as written, so the two match.
+    const parentId = child(line, NS.cbc, "ID")?.text;
+    if (parentId?.trim()) this.model.set("lines[].parentId", [sub], parentId);
     this.element(sub, LINE, line, [sub]);
   }
 

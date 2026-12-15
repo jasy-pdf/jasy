@@ -99,9 +99,11 @@ class CiiReader {
           path.endsWith("/ram:TaxTotalAmount"),
         );
         if (!problem) continue;
+        // An amount in a currency the invoice does not use is no figure of it: kept, never placed.
         this.warn("invalid-value", `${problem}.`, attrPath);
         this.extra(attrPath, attr.value, el);
-        continue;
+        this.extra(path, el.text, el);
+        return;
       }
       if (attr.ns !== "" || !this.value(attrPath, attr.value, el, frames, keys, overflow)) {
         this.extra(attrPath, attr.value, el);

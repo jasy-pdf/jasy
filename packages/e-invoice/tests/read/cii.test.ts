@@ -2,6 +2,10 @@ import { describe, it, expect } from "vitest";
 import { readCii } from "../../src/read/cii.ts";
 import type { ReadWarning } from "../../src/read/warnings.ts";
 import { parseXmlDocument } from "../../src/read/xml.ts";
+import { readInvoice } from "../../src/read/read-invoice.ts";
+import { toCII } from "../../src/cii.ts";
+import { computeInvoice } from "../../src/compute.ts";
+import { hardInvoice } from "../support/hard-numbers.ts";
 
 /** A CII invoice around the given blocks; each block lands in its place of the header. */
 function cii(parts: {
@@ -206,5 +210,19 @@ describe("readCii", () => {
       },
     ]);
     expect(codes).toEqual(["extras"]);
+  });
+});
+
+describe("an amount in a currency the invoice does not use", () => {
+  it("stays out of the totals and is kept in extras", async () => {
+    const clean = toCII(hardInvoice, computeInvoice(hardInvoice));
+    const xml = clean.replace(
+      "<ram:TaxTotalAmount ",
+      `<ram:TaxTotalAmount currencyID="USD">999.99</ram:TaxTotalAmount><ram:TaxTotalAmount `,
+    );
+    expect(xml).not.toBe(clean);
+    const read = await readInvoice(xml);
+    expect(read.invoice.totals?.taxTotal).toBe((await readInvoice(clean)).invoice.totals?.taxTotal);
+    expect(read.extras.map((e) => e.value)).toEqual(expect.arrayContaining(["USD", "999.99"]));
   });
 });
