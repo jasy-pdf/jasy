@@ -1,8 +1,17 @@
 import { describe, it, expect } from "vitest";
-import { fileURLToPath } from "node:url";
-import ts from "typescript";
-import { TERMS, type Term } from "../../src/terms.ts";
-import { bindingOf, carriesData, OVERFLOW, PER_CATEGORY } from "../../src/model/binding.ts";
+import { TERMS } from "../../src/terms.ts";
+import {
+  ADDITIONAL_DOCUMENT,
+  ADDITIONAL_TYPES,
+  BINDINGS,
+  bindingOf,
+  carriesData,
+  LIST_ELEMENTS,
+  OVERFLOW,
+  PER_CATEGORY,
+} from "../../src/model/binding.ts";
+import { valueKind } from "../../src/read/kinds.ts";
+import { modelType } from "../support/model-type.ts";
 
 /**
  * The model against the Factur-X EXTENDED register: every row that carries data has a field, every
@@ -33,47 +42,7 @@ describe("every register row has a place", () => {
 });
 
 describe("every bound path is a field of Invoice", () => {
-  const file = fileURLToPath(new URL("../../src/model/invoice.ts", import.meta.url));
-  const program = ts.createProgram([file], {
-    strict: true,
-    noEmit: true,
-    allowImportingTsExtensions: true,
-    module: ts.ModuleKind.NodeNext,
-    moduleResolution: ts.ModuleResolutionKind.NodeNext,
-  });
-  const checker = program.getTypeChecker();
-  const source = program.getSourceFile(file)!;
-  const declaration = source.statements.find(
-    (node): node is ts.InterfaceDeclaration =>
-      ts.isInterfaceDeclaration(node) && node.name.text === "Invoice",
-  )!;
-
-  const property = (type: ts.Type, name: string) => {
-    const options = type.isUnion() ? type.types : [type];
-    for (const option of options) {
-      const symbol = option.getProperty(name);
-      if (symbol)
-        return checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(symbol, source));
-    }
-  };
-
-  /** Walks a model path through the type; `undefined` when it resolves, else what is wrong. */
-  const problem = (path: string): string | undefined => {
-    let type = checker.getTypeAtLocation(declaration);
-    for (const step of path.split(".")) {
-      const list = step.endsWith("[]");
-      const name = list ? step.slice(0, -2) : step;
-      // Keyed by VAT category: the next step is the record's value.
-      if (name === "vatExemptionReasons") {
-        type = property(property(type, name)!, "E")!;
-        continue;
-      }
-      const next = property(type, name);
-      if (!next) return `no field "${name}"`;
-      if (checker.isArrayType(next) !== list) return `"${name}" is ${list ? "not " : ""}a list`;
-      type = list ? checker.getTypeArguments(next as ts.TypeReference)[0]! : next;
-    }
-  };
+  const { problem, typeOf } = modelType();
 
   it("resolves every path, list for list", () => {
     const wrong = bound.flatMap(({ term, path }) => {
@@ -83,51 +52,78 @@ describe("every bound path is a field of Invoice", () => {
     expect(wrong).toEqual([]);
   });
 
+  it("reads each value as the type of its field", () => {
+    const as: Record<string, string> = {
+      number: "number",
+      boolean: "boolean",
+      binary: "Uint8Array<ArrayBufferLike>",
+      "vat-category": "VatCategory",
+      text: "string",
+      date: "string",
+    };
+    const wrong = bound.flatMap(({ term, path }) => {
+      const kind = valueKind(term, path);
+      return typeOf(path) === as[kind]
+        ? []
+        : [`${term.id} ${path}: read as ${kind}, typed ${typeOf(path)}`];
+    });
+    expect(wrong).toEqual([]);
+  });
+
   it("resolves the overflow lists", () => {
-    expect(Object.values(OVERFLOW).map(problem).filter(Boolean)).toEqual([]);
+    const paths = Object.values(OVERFLOW).flatMap(({ list, set = {}, fields }) => [
+      ...Object.keys(set).map((field) => `${list}.${field}`),
+      ...fields.map(([, field]) => `${list}.${field}`),
+    ]);
+    expect(paths.flatMap((path) => problem(path) ?? [])).toEqual([]);
   });
 });
 
 describe("what the register lets repeat is a list", () => {
-  const repeats = (term: Term) => /\.\.(n|[2-9])$/.test(term.cardinality);
-  const LINE = /IncludedSupplyChainTradeLineItem$/;
-  // An element that may occur twice, holding two terms told apart by an attribute (VAT id / tax
-  // number by schemeID, BT-110 / BT-111 by currencyID), is two fields, not a list.
-  const toldApart = (term: Term) => {
-    const under = data.filter((o) => o.path === term.path || o.path.startsWith(`${term.path}/`));
-    return (
-      term.cardinality.endsWith("..2") && new Set(under.map((o) => o.path)).size < under.length
-    );
-  };
-  const lists = [
-    ...new Set(
-      TERMS.filter(
-        (t) =>
-          repeats(t) &&
-          !LINE.test(t.path) &&
-          !(t.path in OVERFLOW) &&
-          t.path !== PER_CATEGORY &&
-          !toldApart(t),
-      ).map((t) => t.path),
-    ),
-  ];
-
-  it("has one list step per repeatable ancestor", () => {
+  it("has one list step per repeatable element above the term", () => {
     const wrong = bound.flatMap(({ term, path }) => {
       // EN binds a party identifier without a scheme to ram:ID and one with a scheme to the repeatable GlobalID: one list.
       if (term.path.endsWith("TradeParty/ram:ID") && path.endsWith("identifiers[].id")) return [];
-      const inLine = term.path.includes("/ram:IncludedSupplyChainTradeLineItem/");
-      const perGroup =
-        term.path.startsWith(`${PER_CATEGORY}/`) && path.startsWith("totals.vatBreakdown[]");
+      // Repeated per breakdown group, kept once per category: one list fewer.
+      const perCategory =
+        term.path.startsWith(`${PER_CATEGORY}/`) && !path.startsWith("totals.vatBreakdown[]");
       const expected =
-        lists.filter((list) => term.path === list || term.path.startsWith(`${list}/`)).length +
-        (inLine ? 1 : 0) +
-        (perGroup ? 1 : 0);
+        [...LIST_ELEMENTS].filter((list) => term.path === list || term.path.startsWith(`${list}/`))
+          .length - (perCategory ? 1 : 0);
       const actual = path.split("[]").length - 1;
       return actual === expected
         ? []
         : [`${term.id} ${term.cardinality} ${path}: ${actual} lists, expected ${expected}`];
     });
     expect(wrong).toEqual([]);
+  });
+
+  it("knows the line, a contact and a seller id as lists, a VAT id not", () => {
+    const L =
+      "/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem";
+    const seller =
+      "/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty";
+    expect(LIST_ELEMENTS.has(L)).toBe(true);
+    expect(LIST_ELEMENTS.has(`${seller}/ram:DefinedTradeContact`)).toBe(true);
+    expect(LIST_ELEMENTS.has(`${seller}/ram:GlobalID`)).toBe(true);
+    expect(LIST_ELEMENTS.has(`${seller}/ram:SpecifiedTaxRegistration`)).toBe(false);
+  });
+});
+
+describe("one CII path, one model path", () => {
+  it("holds for every path but the header's additional document", () => {
+    const ambiguous = [...BINDINGS].flatMap(([path, rows]) => {
+      const targets = new Set(rows.map(({ binding }) => ("path" in binding ? binding.path : "")));
+      return targets.size > 1 && !path.startsWith(`${ADDITIONAL_DOCUMENT}/`) ? [path] : [];
+    });
+    expect(ambiguous).toEqual([]);
+  });
+
+  it("tells the additional document's three terms apart by a type code", () => {
+    const lists = new Set(Object.values(ADDITIONAL_TYPES));
+    const targets = (BINDINGS.get(`${ADDITIONAL_DOCUMENT}/ram:IssuerAssignedID`) ?? []).map(
+      ({ binding }) => ("path" in binding ? binding.path.split(".")[0] : ""),
+    );
+    expect(new Set(targets)).toEqual(lists);
   });
 });

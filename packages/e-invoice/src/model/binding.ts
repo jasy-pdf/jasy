@@ -4,7 +4,8 @@
 //
 // A binding is a model path: `.` steps into a field, `[]` into each element of a list.
 // `syntax` rows carry no business data of their own (a date format, the fixed tax type "VAT", the
-// allowance/charge indicator): the reader consumes them, the model has no field for them.
+// type code that says which reference a document is): the reader consumes them, the model has no
+// field for them.
 
 import { TERMS, type Term } from "../terms.ts";
 
@@ -127,7 +128,13 @@ const REFERENCE_FIELDS: [string, string][] = [
   [`ram:FormattedIssueDateTime/${DATE}`, "issueDate"],
 ];
 
-/** The header AdditionalReferencedDocument holds three terms, told apart by TypeCode (916 / 50 / 130). */
+/** The header AdditionalReferencedDocument holds three terms, told apart by its TypeCode. */
+export const ADDITIONAL_DOCUMENT = `${A}/ram:AdditionalReferencedDocument`;
+export const ADDITIONAL_TYPES: Record<string, string> = {
+  "916": "supportingDocuments[]",
+  "50": "tenders[]",
+  "130": "invoicedObjects[]",
+};
 const ADDITIONAL_BY_ID: Record<string, string> = {
   "BT-122": "supportingDocuments[].id",
   "BT-123": "supportingDocuments[].name",
@@ -155,8 +162,9 @@ const TAX_FIELDS: [string, string][] = [
   ["ram:DueDateTypeCode", "dueDateTypeCode"],
 ];
 
-/** Allowance or charge, relative to the element; `ChargeIndicator` decides the list element's kind. */
+/** Allowance or charge, relative to the element. */
 const ALLOWANCE_FIELDS: [string, string][] = [
+  ["ram:ChargeIndicator/udt:Indicator", "isCharge"],
   ["ram:CalculationPercent", "percent"],
   ["ram:BasisAmount", "baseAmount"],
   ["ram:ActualAmount", "amount"],
@@ -578,20 +586,61 @@ const ALLOWANCES: [string, string][] = [
   ],
 ];
 
+/** One element beyond the first: the list it goes to, a fixed field, and its fields relative to it. */
+export interface Overflow {
+  list: string;
+  set?: Record<string, string>;
+  fields: [string, string][];
+}
+
+const under = (cii: string, model: string, fields: [string, string][]): [string, string][] =>
+  fields.map(([c, m]) => [`${cii}/${c}`, `${model}.${m}`]);
+
+const PRICE_FIELDS: [string, string][] = [
+  ["ram:TypeCode", "typeCode"],
+  ["ram:ChargeAmount", "amount"],
+  ["ram:BasisQuantity", "baseQuantity.value"],
+  ["ram:BasisQuantity/@unitCode", "baseQuantity.unit"],
+  ...under("ram:AppliedTradeAllowanceCharge", "allowancesCharges[]", ALLOWANCE_FIELDS),
+  ...under("ram:IncludedTradeTax", "tax", TAX_FIELDS),
+];
+
 /**
  * Repeatable in Extended, single in EN 16931: the first occurrence is the EN term the binding names,
  * every further one goes to the list here.
  */
-export const OVERFLOW: Record<string, string> = {
-  [`${LA}/ram:GrossPriceProductTradePrice`]: "lines[].additionalPrices[]",
-  [`${LA}/ram:NetPriceProductTradePrice`]: "lines[].additionalPrices[]",
-  [`${LS}/ram:ApplicableTradeTax`]: "lines[].otherTaxes[]",
-  [`${S}/ram:SpecifiedLogisticsServiceCharge/ram:AppliedTradeTax`]:
-    "logisticsCharges[].otherTaxes[]",
-};
+export const OVERFLOW: Record<string, Overflow> = Object.fromEntries(
+  (
+    [
+      [
+        `${LA}/ram:GrossPriceProductTradePrice`,
+        "lines[].additionalPrices[]",
+        "gross",
+        PRICE_FIELDS,
+      ],
+      [`${LA}/ram:NetPriceProductTradePrice`, "lines[].additionalPrices[]", "net", PRICE_FIELDS],
+      [`${LS}/ram:ApplicableTradeTax`, "lines[].otherTaxes[]", undefined, TAX_FIELDS],
+      [
+        `${S}/ram:SpecifiedLogisticsServiceCharge/ram:AppliedTradeTax`,
+        "logisticsCharges[].otherTaxes[]",
+        undefined,
+        TAX_FIELDS,
+      ],
+    ] as const
+  ).map(([element, list, kind, fields]) => [
+    element,
+    {
+      list,
+      ...(kind ? { set: { kind } } : {}),
+      // What the register knows below the first occurrence, and nothing else.
+      fields: fields.filter(([cii]) => TERMS.some((t) => t.path === `${element}/${cii}`)),
+    },
+  ]),
+);
 
 /**
- * Repeated per VAT breakdown group, kept once per category on the invoice - the way it is written.
+ * The VAT breakdown is a list; its exemption reason and tax point are repeated per group but kept
+ * once per category on the invoice - the way it is written.
  * Two groups of one category that disagree are reported, never merged.
  */
 export const PER_CATEGORY = `${S}/ram:ApplicableTradeTax`;
@@ -599,7 +648,6 @@ export const PER_CATEGORY = `${S}/ram:ApplicableTradeTax`;
 /** Rows that carry no business data: a format, a fixed code, a discriminator the reader consumes. */
 const SYNTAX: [RegExp, string][] = [
   [/\/@format$/, "date format, always 102 (YYYYMMDD)"],
-  [/\/ram:ChargeIndicator\/udt:Indicator$/, "allowance or charge: decides isCharge"],
   [
     /ram:ApplicableHeaderTradeAgreement\/ram:AdditionalReferencedDocument\/ram:TypeCode$/,
     "916 / 50 / 130: which term the document is",
@@ -673,9 +721,46 @@ export function bindingOf(term: Term): Binding | undefined {
   return undefined;
 }
 
-/** True for the rows that carry data: the register's terms, and structure rows with no rows below them. */
+/**
+ * True for the rows that carry data: the register's terms, and any other row with no ELEMENT below
+ * it - an element holding text may still carry attributes (a GlobalID and its schemeID), and a few
+ * leaves are numbered as a group (BG-20-1, the ChargeIndicator).
+ */
 export function carriesData(term: Term): boolean {
   if (term.kind === "term" || term.kind === "attribute") return true;
-  if (term.kind === "group") return false;
-  return !TERMS.some((other) => other.path.startsWith(`${term.path}/`));
+  return !TERMS.some(
+    (other) => other.path.startsWith(`${term.path}/`) && !other.path.startsWith(`${term.path}/@`),
+  );
 }
+
+const repeats = (term: Term) => /\.\.(n|[2-9])$/.test(term.cardinality);
+
+/**
+ * An element that may occur twice and holds two terms told apart by an attribute (VAT id / tax number
+ * by schemeID, BT-110 / BT-111 by currencyID) is two fields, not a list.
+ */
+function toldApart(term: Term): boolean {
+  const under = TERMS.filter(
+    (o) => carriesData(o) && (o.path === term.path || o.path.startsWith(`${term.path}/`)),
+  );
+  return term.cardinality.endsWith("..2") && new Set(under.map((o) => o.path)).size < under.length;
+}
+
+/**
+ * The CII elements that are a list in the model: each occurrence is one list entry. A model path has
+ * one `[]` per such element above its term, in order.
+ */
+export const LIST_ELEMENTS: ReadonlySet<string> = new Set(
+  TERMS.filter((t) => repeats(t) && !(t.path in OVERFLOW) && !toldApart(t)).map((t) => t.path),
+);
+
+/** Every bound data row by its CII path. Rows that share a path share a model path, except the header AdditionalReferencedDocument's. */
+export const BINDINGS: ReadonlyMap<string, { term: Term; binding: Binding }[]> = (() => {
+  const map = new Map<string, { term: Term; binding: Binding }[]>();
+  for (const term of TERMS) {
+    if (!carriesData(term)) continue;
+    const binding = bindingOf(term);
+    if (binding) map.set(term.path, [...(map.get(term.path) ?? []), { term, binding }]);
+  }
+  return map;
+})();

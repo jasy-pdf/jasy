@@ -1,0 +1,128 @@
+import { describe, it, expect } from "vitest";
+import { readUbl } from "../../src/read/ubl.ts";
+import type { ReadWarning } from "../../src/read/warnings.ts";
+import { parseXmlDocument } from "../../src/read/xml.ts";
+
+const NS = `xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+  xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"`;
+
+/** A UBL invoice (or credit note) with `body` after the currency. */
+function ubl(body: string, root = "Invoice") {
+  const type = root === "Invoice" ? "InvoiceTypeCode" : "CreditNoteTypeCode";
+  const code = root === "Invoice" ? 380 : 381;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<${root} xmlns="urn:oasis:names:specification:ubl:schema:xsd:${root}-2" ${NS}>
+<cbc:CustomizationID>urn:cen.eu:en16931:2017</cbc:CustomizationID><cbc:ID>R-1</cbc:ID><cbc:IssueDate>2027-04-10</cbc:IssueDate>
+<cbc:${type}>${code}</cbc:${type}><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
+${body}
+</${root}>`;
+}
+
+function read(xml: string) {
+  const warnings: ReadWarning[] = [];
+  const result = readUbl(parseXmlDocument(xml), warnings);
+  return { ...result, warnings, codes: warnings.map((w) => w.code) };
+}
+
+const seller = (inner: string) =>
+  `<cac:AccountingSupplierParty><cac:Party>${inner}</cac:Party></cac:AccountingSupplierParty>`;
+
+describe("readUbl", () => {
+  it("reads the header with ISO dates", () => {
+    const { invoice, warnings } = read(ubl(""));
+    expect(invoice).toMatchObject({
+      number: "R-1",
+      issueDate: "2027-04-10",
+      type: 380,
+      currency: "EUR",
+    });
+    expect(warnings).toEqual([]);
+  });
+
+  it("reads a credit note into the same fields", () => {
+    const { invoice } = read(
+      ubl(
+        `<cac:CreditNoteLine><cbc:ID>1</cbc:ID><cbc:CreditedQuantity unitCode="H87">2</cbc:CreditedQuantity><cac:Item><cbc:Name>Item</cbc:Name></cac:Item></cac:CreditNoteLine>`,
+        "CreditNote",
+      ),
+    );
+    expect(invoice.type).toBe(381);
+    expect(invoice.lines[0]).toMatchObject({ id: "1", name: "Item", quantity: 2, unit: "H87" });
+  });
+
+  it("tells the VAT id from the tax number by the tax scheme", () => {
+    const { invoice } = read(
+      ubl(
+        seller(`<cac:PartyTaxScheme><cbc:CompanyID>DE123456789</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>
+          <cac:PartyTaxScheme><cbc:CompanyID>201/113/40209</cbc:CompanyID><cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>`),
+      ),
+    );
+    expect(invoice.seller.vatId).toBe("DE123456789");
+    expect(invoice.seller.taxNumber).toBe("201/113/40209");
+  });
+
+  it("reads a SEPA scheme party id as the creditor id, any other as an identifier", () => {
+    const { invoice } = read(
+      ubl(
+        seller(`<cac:PartyIdentification><cbc:ID schemeID="SEPA">DE98ZZZ09999999999</cbc:ID></cac:PartyIdentification>
+          <cac:PartyIdentification><cbc:ID schemeID="0088">4000000000006</cbc:ID></cac:PartyIdentification>`),
+      ),
+    );
+    expect(invoice.payment?.creditorId).toBe("DE98ZZZ09999999999");
+    expect(invoice.seller.identifiers).toEqual([{ id: "4000000000006", scheme: "0088" }]);
+  });
+
+  it("tells an IBAN from a national account number by its shape", () => {
+    const means = (id: string) =>
+      `<cac:PaymentMeans><cbc:PaymentMeansCode>58</cbc:PaymentMeansCode><cbc:PaymentID>R-1</cbc:PaymentID><cac:PayeeFinancialAccount><cbc:ID>${id}</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans>`;
+    const { invoice } = read(ubl(means("DE02120300000000202051") + means("1234567")));
+    expect(invoice.payment?.means).toEqual([
+      { code: "58", account: { iban: "DE02120300000000202051" } },
+      { code: "58", account: { accountNumber: "1234567" } },
+    ]);
+    expect(invoice.payment?.reference).toBe("R-1");
+  });
+
+  it("reads the #CODE# prefix of a note as its subject code", () => {
+    const { invoice } = read(ubl("<cbc:Note>#AAI#Thank you</cbc:Note><cbc:Note>Plain</cbc:Note>"));
+    expect(invoice.notes).toEqual([{ subjectCode: "AAI", text: "Thank you" }, { text: "Plain" }]);
+  });
+
+  it("reads document type 130 as an invoiced object and 50 as the project", () => {
+    const { invoice } = read(
+      ubl(`<cac:AdditionalDocumentReference><cbc:ID schemeID="AWV">M-55</cbc:ID><cbc:DocumentTypeCode>130</cbc:DocumentTypeCode></cac:AdditionalDocumentReference>
+        <cac:AdditionalDocumentReference><cbc:ID>TS-1</cbc:ID><cbc:DocumentDescription>Timesheet</cbc:DocumentDescription></cac:AdditionalDocumentReference>`),
+    );
+    expect(invoice.invoicedObjects).toEqual([{ id: "M-55", scheme: "AWV" }]);
+    expect(invoice.supportingDocuments).toEqual([{ id: "TS-1", name: "Timesheet" }]);
+  });
+
+  it("tells BT-110 from BT-111 by currencyID and reports a foreign amount", () => {
+    const { invoice, codes } = read(
+      ubl(`<cbc:TaxCurrencyCode>CHF</cbc:TaxCurrencyCode>
+        <cac:TaxTotal><cbc:TaxAmount currencyID="EUR">19.00</cbc:TaxAmount></cac:TaxTotal>
+        <cac:TaxTotal><cbc:TaxAmount currencyID="CHF">18.20</cbc:TaxAmount></cac:TaxTotal>
+        <cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="USD">5</cbc:LineExtensionAmount></cac:LegalMonetaryTotal>`),
+    );
+    expect(invoice.totals?.taxTotal).toBe(19);
+    expect(invoice.taxTotalInTaxCurrency).toBe(18.2);
+    expect(codes).toContain("invalid-value");
+  });
+
+  it("reads an XRechnung sub line as a line of its parent", () => {
+    const { invoice } = read(
+      ubl(`<cac:InvoiceLine><cbc:ID>1</cbc:ID><cac:Item><cbc:Name>Set</cbc:Name></cac:Item>
+        <cac:SubInvoiceLine><cbc:ID>1.1</cbc:ID><cac:Item><cbc:Name>Part</cbc:Name></cac:Item></cac:SubInvoiceLine></cac:InvoiceLine>`),
+    );
+    expect(invoice.lines.map((l) => [l.id, l.name, l.parentId])).toEqual([
+      ["1", "Set", undefined],
+      ["1.1", "Part", "1"],
+    ]);
+  });
+
+  it("keeps an element no standard defines in extras", () => {
+    const { extras, codes } = read(ubl("<cbc:Unheard>x</cbc:Unheard>"));
+    expect(extras.map((e) => [e.path, e.value])).toEqual([["/Invoice/cbc:Unheard", "x"]]);
+    expect(codes).toEqual(["extras"]);
+  });
+});
