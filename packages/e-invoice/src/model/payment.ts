@@ -34,6 +34,9 @@ export interface PaymentCard {
   holder?: string;
 }
 
+/** UNTDID 4461 codes of a direct debit: the payee collects, the mandate (BT-89) belongs here. */
+export const DIRECT_DEBIT_CODES: ReadonlySet<string> = new Set(["49", "59"]);
+
 /**
  * One way to pay (BG-16). Both syntaxes hold one account per entry, so several accounts to pay into
  * (BG-17 is 0..n) are several entries with the same code.

@@ -1,4 +1,4 @@
-import { fromNumber, isZero, subtract, toDecimalString, type Decimal } from "@jasy/decy";
+import { equals, fromNumber, isZero, subtract, toDecimalString, type Decimal } from "@jasy/decy";
 import { acAmount, hasPercentage } from "../allowance.ts";
 import type { ComputedInvoice } from "../compute.ts";
 import type { GrossPrice, Invoice, LineAllowanceCharge, LineVat } from "../invoice.ts";
@@ -15,7 +15,15 @@ export const GUIDELINE: Record<CiiProfile, string> = {
 /** Business process (BT-23) - the Peppol billing process; XRechnung requires it. */
 export const BUSINESS_PROCESS = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0";
 
-const number = (value: Decimal) => Number(toDecimalString(value));
+/** The model holds numbers; an amount a double cannot carry to the cent is refused, never rounded. */
+function number(value: Decimal): number {
+  const text = toDecimalString(value);
+  const result = Number(text);
+  if (!equals(fromNumber(result), value)) {
+    throw new RangeError(`${text} cannot be held exactly as a number; split the invoice.`);
+  }
+  return result;
+}
 
 /** An allowance/charge with its amount, and its rate only together with the base it applies to. */
 function stated<T extends LineAllowanceCharge>(ac: T): T {
@@ -27,9 +35,20 @@ function stated<T extends LineAllowanceCharge>(ac: T): T {
   } as T;
 }
 
-/** A gross price states its discount to the net price (BT-147); UBL holds the gross only as its base. */
-function withDiscount(gross: GrossPrice, net: number | undefined): GrossPrice {
+/**
+ * A gross price states its discount to the net price (BT-147); UBL holds the gross only as its base.
+ * Derived only when both prices are per the same quantity - across bases it would be a guess.
+ */
+function withDiscount(gross: GrossPrice, line: Invoice["lines"][number], i: number): GrossPrice {
+  const net = line.netUnitPrice;
   if (gross.allowancesCharges?.length || net === undefined) return gross;
+  const netBase = line.priceBaseQuantity ?? 1;
+  const grossBase = gross.baseQuantity?.value ?? netBase;
+  if (grossBase !== netBase) {
+    throw new Error(
+      `lines[${i}]: the gross price is per ${grossBase}, the net price per ${netBase}; state the discount (grossPrice.allowancesCharges).`,
+    );
+  }
   const discount = number(subtract(fromNumber(gross.amount), fromNumber(net)));
   return { ...gross, allowancesCharges: [{ isCharge: false, amount: discount }] };
 }
@@ -62,6 +81,15 @@ export function complete(
   void paidAmount;
   void roundingAmount;
 
+  const ids = invoice.lines.map((line, i) => line.id ?? String(i + 1));
+  const twice = ids.findIndex((id, i) => ids.indexOf(id) !== i);
+  if (twice !== -1) {
+    throw new Error(
+      `lines[${twice}] has the id "${ids[twice]}" of an earlier line; give every line its own id.`,
+    );
+  }
+  const statedGroups = invoice.totals?.vatBreakdown?.length ? invoice.totals.vatBreakdown : [];
+
   return {
     ...input,
     type: invoice.type ?? 380, // BT-3: a commercial invoice unless it says otherwise
@@ -70,13 +98,13 @@ export function complete(
       : {}),
     lines: invoice.lines.map((line, i) => ({
       ...line,
-      id: line.id ?? String(i + 1),
+      id: ids[i]!,
       ...(line.priceBaseQuantity !== undefined && !line.priceBaseUnit
         ? { priceBaseUnit: line.unit }
         : {}),
       ...(line.vat ? { vat: rated(line.vat) } : {}),
       ...(line.allowancesCharges ? { allowancesCharges: line.allowancesCharges.map(stated) } : {}),
-      ...(line.grossPrice ? { grossPrice: withDiscount(line.grossPrice, line.netUnitPrice) } : {}),
+      ...(line.grossPrice ? { grossPrice: withDiscount(line.grossPrice, line, i) } : {}),
       totals: { ...line.totals, net: number(computed.lineNets[i]!) },
     })),
     ...(invoice.allowancesCharges
@@ -95,13 +123,20 @@ export function complete(
     ...(isZero(computed.roundingAmount) ? {} : { roundingAmount: number(computed.roundingAmount) }),
     totals: {
       lineTotal: number(computed.lineTotal),
-      ...(charges.length ? { chargeTotal: number(computed.chargeTotal) } : {}),
-      ...(allowances.length ? { allowanceTotal: number(computed.allowanceTotal) } : {}),
+      // Written when there are entries, or when the file states it (a summary without its entries).
+      ...(charges.length || invoice.totals?.chargeTotal !== undefined
+        ? { chargeTotal: number(computed.chargeTotal) }
+        : {}),
+      ...(allowances.length || invoice.totals?.allowanceTotal !== undefined
+        ? { allowanceTotal: number(computed.allowanceTotal) }
+        : {}),
       taxBasisTotal: number(computed.taxBasisTotal),
       taxTotal: number(computed.taxTotal),
       grandTotal: number(computed.grandTotal),
       duePayable: number(computed.duePayable),
-      vatBreakdown: computed.vatBreakdown.map((group) => ({
+      // A stated group keeps its Extended figures; computeInvoice reads only what it adds up.
+      vatBreakdown: computed.vatBreakdown.map((group, j) => ({
+        ...statedGroups[j],
         taxAmount: number(group.taxAmount),
         taxableAmount: number(group.taxableAmount),
         category: group.category,

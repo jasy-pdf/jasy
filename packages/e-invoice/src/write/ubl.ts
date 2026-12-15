@@ -2,6 +2,7 @@
 // order. What UBL needs beyond a path - a tax scheme, a currency, a type code, the note's subject
 // prefix, the creditor id on the seller - mirrors the reader's rules in `read/ubl.ts`.
 
+import { DIRECT_DEBIT_CODES } from "../model/payment.ts";
 import { foldSkonto } from "../skonto.ts";
 import { BINDINGS } from "../model/binding.ts";
 import { UBL_ORDER, UBL_ROOT } from "../model/ubl-order.ts";
@@ -249,11 +250,17 @@ class UblWriter {
         this.place("payment.reference", [], payment.reference, [`payment.means[]#${i}`]);
     });
     if (mandate !== undefined) {
-      const debited = Math.max(
-        0,
+      const debit = [
         means.findIndex((m) => m.debitedAccount),
-      );
-      this.place("payment.terms[].mandateReference", [0], mandate, [`payment.means[]#${debited}`]);
+        means.findIndex((m) => DIRECT_DEBIT_CODES.has(m.code)),
+        means.length === 1 ? 0 : -1,
+      ].find((i) => i !== -1);
+      if (debit === undefined) {
+        throw new Error(
+          "UBL states the mandate (BT-89) in the direct debit it belongs to: give that payment means code 49 or 59, or its debited account.",
+        );
+      }
+      this.place("payment.terms[].mandateReference", [0], mandate, [`payment.means[]#${debit}`]);
     }
   }
 

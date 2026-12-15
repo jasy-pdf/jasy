@@ -67,13 +67,31 @@ interface OverflowSpec {
   set: Record<string, string>;
   /** model field -> path below the element */
   fields: Map<string, string>;
+  /** The owner's fields that write the FIRST occurrence; a further one needs one of them. */
+  primary: string[];
 }
 
 /** Overflow list -> the elements its entries go to, with the fields that pick one. */
 const OVERFLOW_BY_LIST: ReadonlyMap<string, OverflowSpec[]> = (() => {
   const map = new Map<string, OverflowSpec[]>();
   for (const [element, { list, set = {}, fields }] of Object.entries(OVERFLOW)) {
-    const spec = { element, set, fields: new Map(fields.map(([cii, model]) => [model, cii])) };
+    const owner = `${list.slice(0, list.lastIndexOf("."))}.`;
+    const primary = new Set<string>();
+    for (const [path, rows] of BINDINGS) {
+      if (!path.startsWith(`${element}/`)) continue;
+      for (const { binding } of rows) {
+        if (!("path" in binding)) continue;
+        for (const model of binding.path.split(" | ")) {
+          if (model.startsWith(owner)) primary.add(model.slice(owner.length).split(".")[0]!);
+        }
+      }
+    }
+    const spec = {
+      element,
+      set,
+      fields: new Map(fields.map(([cii, model]) => [model, cii])),
+      primary: [...primary],
+    };
     map.set(list, [...(map.get(list) ?? []), spec]);
   }
   return map;
@@ -147,7 +165,7 @@ class CiiWriter {
     if (value === undefined) return;
     if (Array.isArray(value)) {
       const overflow = OVERFLOW_BY_LIST.get(`${path}[]`);
-      if (overflow) return this.overflow(value, path, indices, overflow);
+      if (overflow) return this.overflow(value, path, indices, overflow, owner);
       value.forEach((item, i) => this.walk(item, `${path}[]`, [...indices, i]));
       return;
     }
@@ -251,6 +269,7 @@ class CiiWriter {
     list: string,
     indices: number[],
     specs: OverflowSpec[],
+    owner: Record<string, unknown> | undefined,
   ): void {
     const outer = listSteps(list.slice(0, -2)).map((l, k) => `${l}#${indices[k]}`);
     const seen = new Map<string, number>();
@@ -258,6 +277,12 @@ class CiiWriter {
       const object = entry as Record<string, unknown>;
       const spec = specs.find((e) => Object.entries(e.set).every(([k, v]) => object[k] === v));
       if (!spec) throw new Error(`${list} entry ${i} fits no element in CII`);
+      // Occurrence 0 is the owner's own field; without it this entry would be read back as that one.
+      if (!spec.primary.some((field) => owner?.[field] !== undefined)) {
+        throw new Error(
+          `${list} entry ${i} is a further ${spec.element.split(":").pop()}: set ${spec.primary.join(" or ")} first.`,
+        );
+      }
       const occurrence = (seen.get(spec.element) ?? 0) + 1;
       seen.set(spec.element, occurrence);
       for (const [field, inner, value] of leavesOf(object)) {

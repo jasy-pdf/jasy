@@ -5,6 +5,7 @@
 import { subtract, toDecimalString, type Decimal } from "@jasy/decy";
 import { computeInvoice } from "./compute.ts";
 import type { Invoice, IsoDate, PayeeAccount } from "./invoice.ts";
+import { DIRECT_DEBIT_CODES } from "./model/payment.ts";
 import { cents } from "./money.ts";
 import { resolveDiscounts } from "./skonto.ts";
 
@@ -26,9 +27,6 @@ export interface PaymentDue {
   cashDiscounts: { percent: number; deadline: IsoDate; discount: number; amount: number }[];
 }
 
-/** UNTDID 4461: SEPA direct debit and direct debit. */
-const DIRECT_DEBIT = new Set(["49", "59"]);
-
 const number = (value: Decimal) => Number(toDecimalString(value));
 
 export function paymentDue(invoice: Invoice): PaymentDue {
@@ -42,7 +40,8 @@ export function paymentDue(invoice: Invoice): PaymentDue {
 
   const mandateReference = terms.find((t) => t.mandateReference)?.mandateReference;
   const debitedIban = means.find((m) => m.debitedAccount)?.debitedAccount?.iban;
-  const collected = means.some((m) => DIRECT_DEBIT.has(m.code)) || mandateReference !== undefined;
+  const collected =
+    means.some((m) => DIRECT_DEBIT_CODES.has(m.code)) || mandateReference !== undefined;
 
   return {
     amount: number(amount),
