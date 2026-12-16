@@ -95,6 +95,9 @@ function toJson(
     summary: describeInvoice(read.meta),
     recognized,
     valid: ok,
+    // false when a PDF was judged without veraPDF: then `valid` covers the rules and the PDF/A-3
+    // structure, not the full ISO 19005 check.
+    complete: !read.isPdf || vera !== null,
     businessRules: rules && {
       kind: rules.profile.startsWith("xrechnung") ? "XRechnung" : "EN 16931",
       profile: rules.profile,
@@ -189,5 +192,10 @@ function printReport(
     console.log(
       `\n  → ${red(bold("NOT A ZUGFeRD / XRECHNUNG INVOICE"))}  ${dim("(no EN 16931 data found)")}\n`,
     );
-  else console.log(`\n  → ${ok ? green(bold("VALID")) : red(bold("INVALID"))}\n`);
+  else if (ok && read.isPdf && !vera) {
+    // Valid as far as checked: the full ISO 19005 check is veraPDF's, and it is not here.
+    console.log(
+      `\n  → ${green(bold("VALID"))} ${dim("as far as checked - the full PDF/A check needs veraPDF: jasy verapdf --install")}\n`,
+    );
+  } else console.log(`\n  → ${ok ? green(bold("VALID")) : red(bold("INVALID"))}\n`);
 }
