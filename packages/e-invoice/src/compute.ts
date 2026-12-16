@@ -1,7 +1,6 @@
 import {
   add,
   divide,
-  fromNumber,
   multiply,
   negate,
   percentageOf,
@@ -11,7 +10,7 @@ import {
 } from "@jasy/decy";
 import { acAmount } from "./allowance.ts";
 import { refuseRc1Fields } from "./migration.ts";
-import { cents, MODE, unitPrice } from "./money.ts";
+import { cents, MODE, precise, unitPrice } from "./money.ts";
 import type {
   Invoice,
   InvoiceLine,
@@ -79,10 +78,10 @@ export function priced(line: InvoiceLine, index: number): PricedLine {
  * rounded ONCE. Multiplying the adjustments by the base quantity keeps the division last.
  */
 function lineNet(line: PricedLine): Decimal {
-  const base = fromNumber(
+  const base = precise(
     line.priceBaseQuantity && line.priceBaseQuantity > 0 ? line.priceBaseQuantity : 1,
   );
-  const gross = multiply(fromNumber(line.quantity), unitPrice(line.netUnitPrice));
+  const gross = multiply(precise(line.quantity), unitPrice(line.netUnitPrice));
   const adjustment = sum((line.allowancesCharges ?? []).map(signed));
   return divide(add(gross, multiply(adjustment, base)), base, { scale: 2, mode: MODE });
 }
@@ -186,7 +185,7 @@ function vatGroups(invoice: Invoice, lineNets: Decimal[]): VatBreakdownEntry[] {
       category: g.category,
       ratePercent: g.ratePercent,
       taxableAmount,
-      taxAmount: cents(percentageOf(taxableAmount, fromNumber(g.ratePercent))),
+      taxAmount: cents(percentageOf(taxableAmount, precise(g.ratePercent))),
       ...(exemption ? { exemption } : {}),
     };
   });

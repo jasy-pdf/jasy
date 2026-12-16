@@ -1,6 +1,6 @@
-import { fromNumber, percentageOf, type Decimal } from "@jasy/decy";
+import { percentageOf, type Decimal } from "@jasy/decy";
 import type { LineAllowanceCharge } from "./invoice.ts";
-import { cents } from "./money.ts";
+import { cents, precise } from "./money.ts";
 
 // The ONE place an allowance/charge turns into a number.
 //
@@ -33,7 +33,7 @@ export function acDerivedAmount(ac: Stated): Decimal | null {
 
 /** `percent` of the base AS WRITTEN (BT-93 is to the cent), so a reader can redo the sum. */
 const percentOfBase = (base: number, percent: number): Decimal =>
-  cents(percentageOf(cents(base), fromNumber(percent)));
+  cents(percentageOf(cents(base), precise(percent)));
 
 /**
  * Whether the percentage pair should be written to XML and paper. Both halves or neither: BT-94

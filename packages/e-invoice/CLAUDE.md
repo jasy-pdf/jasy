@@ -102,7 +102,10 @@ the ONE boundary: every input number becomes a `@jasy/decy` Decimal there, from 
 `ComputedInvoice` is Decimal throughout. Rounding happens per line net (BT-131), per VAT group tax
 (BT-117) and for stated amounts - nowhere else. A unit price (BT-146) is kept AS STATED, at least two
 decimals (the standard sets no limit; KoSIT writes `0.01146`, and cutting `1.505` to `1.50` made the XML
-contradict its own line total); a derived line net is computed from exactly the price written. Output is `toDecimalString`, never `toFixed`
+contradict its own line total); a derived line net is computed from exactly the price written. A quantity, a price or a rate keeps
+`PRECISION` = 10 decimals (`precise`, rounded once from the number's decimal text): decy computes with
+at most 30 and a product adds its factors' decimals, so a price of 16 decimals times a quantity of 15
+crashed. Output is `toDecimalString`, never `toFixed`
 (`(1.005).toFixed(2)` is `"1.00"`); the paper formats the same decimal TEXT through `Intl`.
 
 **Percent and amount can contradict.** An allowance may state both; the amount WINS (it is what the

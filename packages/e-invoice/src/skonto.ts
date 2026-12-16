@@ -8,7 +8,7 @@ import {
   type Decimal,
 } from "@jasy/decy";
 import type { CashDiscount, Invoice, IsoDate, PaymentTerms } from "./invoice.ts";
-import { cents, MODE } from "./money.ts";
+import { cents, MODE, precise } from "./money.ts";
 
 // Skonto (early-payment discount) - the ONE place it is turned into numbers and into text.
 //
@@ -56,7 +56,7 @@ export function resolveDiscounts(
 ): ResolvedDiscount[] {
   return (discounts ?? []).map((d) => {
     const baseAmount = cents(d.baseAmount ?? grossTotal);
-    const discountAmount = cents(percentageOf(baseAmount, fromNumber(d.percent)));
+    const discountAmount = cents(percentageOf(baseAmount, precise(d.percent)));
     return {
       days: d.days,
       percent: d.percent,
