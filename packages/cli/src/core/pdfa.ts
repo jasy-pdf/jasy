@@ -2,6 +2,12 @@
 // validation (that's veraPDF, Java - offered as an optional adapter). It's the structural / metadata
 // layer that actually trips e-invoice PDFs in practice: the rules our own writer satisfies, read
 // backwards. Great as a regression guard for us and a fast local signal for foreign PDFs.
+//
+// Every check reads the PARSED document (`@jasy/pdf/edit`), never the raw bytes: a foreign PDF keeps
+// its catalog, fonts and metadata compressed in object streams, where a text search finds nothing -
+// and so found "missing" where all was there, and "clean" where JavaScript hid in a compressed object.
+
+import { PdfDocument, type PdfDict, type PdfObject, type PdfStream } from "@jasy/pdf/edit";
 
 export interface PdfaCheck {
   id: string;
@@ -16,36 +22,52 @@ export interface PdfaReport {
   checks: PdfaCheck[];
 }
 
+/** What the Factur-X / ZUGFeRD XMP must declare. */
+const AF_RELATIONSHIPS = new Set(["Alternative", "Data", "Source"]);
+
 export function checkPdfA3(pdf: Uint8Array): PdfaReport {
-  const s = Buffer.from(pdf).toString("latin1");
-  const xmp = s.match(/<x:xmpmeta[\s\S]*?<\/x:xmpmeta>/)?.[0] ?? "";
   const checks: PdfaCheck[] = [];
   const add = (id: string, label: string, ok: boolean, detail?: string): void => {
     checks.push({ id, label, ok, detail });
   };
 
-  // header + binary marker (≥4 bytes > 127 on the comment line) - required for PDF/A
-  const version = s.match(/^%PDF-(\d\.\d)/)?.[1];
+  // The header and the binary marker are bytes before any object: read them as bytes.
+  const head = Buffer.from(pdf.subarray(0, 64)).toString("latin1");
+  const version = head.match(/^%PDF-(\d\.\d)/)?.[1];
   add("header", "PDF header & version", !!version, version ? `%PDF-${version}` : "missing");
-  const afterHeader = s.slice(s.indexOf("\n") + 1, s.indexOf("\n") + 9);
+  const second = head.slice(head.search(/\r\n|\r|\n/) + 1).replace(/^\n/, "");
   const binaryMarker =
-    afterHeader.startsWith("%") &&
-    Array.from(afterHeader.slice(1, 5)).some((c) => c.charCodeAt(0) > 127);
+    second.startsWith("%") && Array.from(second.slice(1, 5)).every((c) => c.charCodeAt(0) > 127);
   add("binary-marker", "binary marker comment", binaryMarker);
 
-  // forbidden in PDF/A
-  add("no-encrypt", "not encrypted", !/\/Encrypt\b/.test(s));
-  add("no-javascript", "no JavaScript actions", !/\/JavaScript\b|\/JS\s/.test(s));
-  add("no-lzw", "no LZW compression", !/\/LZWDecode\b/.test(s));
+  const doc = PdfDocument.load(pdf);
+  const catalog = doc.catalog;
+  const objects = doc.objectNumbers().map((num) => doc.getObject(num));
 
-  // trailer /ID (required)
-  add("file-id", "document /ID present", /\/ID\s*\[\s*<[0-9A-Fa-f]/.test(s));
+  // forbidden in PDF/A - anywhere, compressed objects included
+  add("no-encrypt", "not encrypted", !doc.isEncrypted);
+  add("no-javascript", "no JavaScript actions", !objects.some((o) => hasJavaScript(o, 0)));
+  add(
+    "no-lzw",
+    "no LZW compression",
+    !objects.some((o) => isStream(o) && filters(o).includes("LZWDecode")),
+  );
 
-  // XMP metadata + PDF/A identification
-  add("xmp", "XMP metadata present", xmp.length > 0);
-  const part = xmp.match(/pdfaid:part[^0-9]{0,4}(\d)/)?.[1];
+  // trailer /ID (required): two strings - in the trailer, or in the cross-reference stream's dictionary
+  const id = doc.trailer.map.get("ID");
+  add(
+    "file-id",
+    "document /ID present",
+    Array.isArray(id) && id.length === 2 && id.every((part) => kindOf(part) === "string"),
+  );
+
+  // XMP metadata + PDF/A identification - the catalog's /Metadata stream, inflated
+  const metadata = doc.resolve(entry(catalog, "Metadata"));
+  const xmp = isStream(metadata) ? Buffer.from(doc.streamData(metadata)).toString("utf8") : "";
+  add("xmp", "XMP metadata present", /<x:xmpmeta[\s\S]*<\/x:xmpmeta>/.test(xmp));
+  const part = xmp.match(/pdfaid:part(?:>|="|='|\s*=\s*")\s*(\d)/)?.[1];
   add("pdfa-part", "declares PDF/A part 3", part === "3", part ? `part ${part}` : "missing");
-  const conformance = xmp.match(/pdfaid:conformance[^ABU]{0,4}([ABU])/)?.[1];
+  const conformance = xmp.match(/pdfaid:conformance(?:>|="|='|\s*=\s*")\s*([ABU])/)?.[1];
   add(
     "pdfa-conformance",
     "PDF/A conformance level",
@@ -55,7 +77,7 @@ export function checkPdfA3(pdf: Uint8Array): PdfaReport {
 
   // Factur-X / ZUGFeRD XMP extension schema (the e-invoice fingerprint)
   const fxFile =
-    xmp.match(/DocumentFileName[^>]*>\s*([^<\s]+\.xml)/i)?.[1] ??
+    xmp.match(/DocumentFileName(?:>|="|=')\s*([^<"'\s]+\.xml)/i)?.[1] ??
     (/DocumentFileName/i.test(xmp) ? "?" : undefined);
   add(
     "facturx-xmp",
@@ -65,31 +87,74 @@ export function checkPdfA3(pdf: Uint8Array): PdfaReport {
   );
 
   // PDF/A OutputIntent with an embedded ICC profile (needed once colour/transparency is used)
+  const intents = list(doc, entry(catalog, "OutputIntents"));
   add(
     "output-intent",
     "PDF/A OutputIntent (sRGB ICC)",
-    /\/OutputIntent/.test(s) && /\/DestOutputProfile/.test(s) && /\/S\s*\/GTS_PDFA1/.test(s),
+    intents.some(
+      (intent) =>
+        nameOf(entry(intent, "S")) === "GTS_PDFA1" &&
+        isStream(doc.resolve(entry(intent, "DestOutputProfile"))),
+    ),
   );
 
   // the embedded XML attached as an Associated File with a relationship (ZUGFeRD requirement)
+  const associated = list(doc, entry(catalog, "AF"));
   add(
     "associated-file",
     "embedded XML as Associated File",
-    /\/AF\b/.test(s) &&
-      /\/AFRelationship\s*\/(Alternative|Data|Source)/.test(s) &&
-      /\/EF\s*<</.test(s),
+    associated.some(
+      (spec) =>
+        AF_RELATIONSHIPS.has(nameOf(entry(spec, "AFRelationship")) ?? "") &&
+        entry(spec, "EF") !== undefined,
+    ),
   );
 
-  // every font must be embedded (no font descriptor without a font program)
-  // count the descriptor objects (/Type /FontDescriptor), not the /FontDescriptor ref entries
-  const descriptors = (s.match(/\/Type\s*\/FontDescriptor\b/g) ?? []).length;
-  const programs = (s.match(/\/FontFile[23]?\b/g) ?? []).length;
+  // every font must be embedded: each font descriptor carries a font program
+  const descriptors = objects.filter((o) => nameOf(entry(o, "Type")) === "FontDescriptor");
+  const embedded = descriptors.filter((d) =>
+    ["FontFile", "FontFile2", "FontFile3"].some((key) => entry(d, key) !== undefined),
+  );
   add(
     "fonts-embedded",
     "all fonts embedded",
-    descriptors === 0 || programs >= descriptors,
-    `${programs}/${descriptors} programs`,
+    embedded.length === descriptors.length,
+    `${embedded.length}/${descriptors.length} programs`,
   );
 
   return { ok: checks.every((c) => c.ok), checks };
+}
+
+// --- reading the object model (the reader keeps it close to the bytes, so these stay tiny) ---
+
+const kindOf = (o: PdfObject | undefined) =>
+  o !== null && typeof o === "object" && !Array.isArray(o) ? o.kind : undefined;
+const isStream = (o: PdfObject | undefined): o is PdfStream => kindOf(o) === "stream";
+const dictOf = (o: PdfObject | undefined): PdfDict | undefined =>
+  kindOf(o) === "dict" ? (o as PdfDict) : isStream(o) ? o.dict : undefined;
+const entry = (o: PdfObject | undefined, key: string) => dictOf(o)?.map.get(key);
+const nameOf = (o: PdfObject | undefined) =>
+  kindOf(o) === "name" ? (o as { name: string }).name : undefined;
+
+/** An array entry's members, each reference followed; a single value counts as one. */
+function list(doc: PdfDocument, o: PdfObject | undefined): PdfObject[] {
+  const value = doc.resolve(o);
+  if (value === undefined) return [];
+  return (Array.isArray(value) ? value : [value]).map((member) => doc.resolve(member)!);
+}
+
+/** A stream's filters by name. */
+function filters(stream: PdfStream): string[] {
+  const filter = stream.dict.map.get("Filter");
+  return (Array.isArray(filter) ? filter : [filter]).map(nameOf).filter((n) => n !== undefined);
+}
+
+/** A JavaScript action anywhere inside an object - an annotation keeps its action inline. */
+function hasJavaScript(o: PdfObject | undefined, depth: number): boolean {
+  if (o === undefined || o === null || depth > 32) return false;
+  if (Array.isArray(o)) return o.some((member) => hasJavaScript(member, depth + 1));
+  const dict = dictOf(o);
+  if (!dict) return false;
+  if (nameOf(dict.map.get("S")) === "JavaScript" || dict.map.has("JS")) return true;
+  return [...dict.map.values()].some((value) => hasJavaScript(value, depth + 1));
 }
