@@ -286,8 +286,10 @@ Every business term of EN 16931 and of Factur-X Extended has its place in the mo
 carrying its `BT-` / `BG-` code in its doc comment. jasy **writes** EN 16931 and XRechnung, in CII and
 UBL; it **reads** every profile. A field one syntax has no element for is refused by name when you
 write that syntax, never dropped - and so is a Factur-X Extended field, or a list longer than EN 16931
-allows (`NotInProfileError`), read off the EN 16931 schema itself. What EN 16931 requires and an
-invoice lacks, the pre-flight names before the file exists and the reader reports as `missing-term`.
+allows (`NotInProfileError`), read off the EN 16931 schema itself. A term EN 16931 requires and an
+invoice lacks (its register cardinality) is named by the pre-flight before the file exists and reported by
+the reader as `missing-term`. The conditional rules (reverse charge needs both VAT ids, ...) are the
+pre-flight's and the official validators' - `jasy validate` runs all of them on a file you received.
 
 Quantities, prices and rates keep up to ten decimals - more than any bank keeps.
 

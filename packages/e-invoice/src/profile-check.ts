@@ -32,9 +32,16 @@ export function en16931Problems(invoice: Invoice): string[] {
     return moved.map((f) => `${f.was} moved to ${f.now} in rc.2${f.note ? ` (${f.note})` : ""}.`);
   }
   // What EN 16931 cannot hold or requires, read off the schema and the register (register-check.ts).
-  const problems: string[] = registerProblems(
-    derived(invoice, computeInvoice(invoice), "en16931"),
-  ).map((p) => p.message);
+  // What the arithmetic or the derivation refuses (no VAT on a line, a duplicate line id) is the one
+  // sentence: nothing below can be judged without the figures.
+  let problems: string[];
+  try {
+    problems = registerProblems(derived(invoice, computeInvoice(invoice), "en16931")).map(
+      (p) => p.message,
+    );
+  } catch (error) {
+    return [(error as Error).message];
+  }
   const { seller, buyer } = invoice;
 
   // The categories PRESENT, taken from the computed breakdown (BG-23) rather than from the lines:

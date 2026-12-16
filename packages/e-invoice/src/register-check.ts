@@ -31,6 +31,17 @@ const FIELDS: readonly Field[] = [...BINDINGS.values()].flatMap((rows) =>
   ),
 );
 
+/** The VAT breakdown's own bound fields (the per-category exemption reasons and tax point aside). */
+const PER_CATEGORY_FIELDS: readonly Field[] = [...BINDINGS.values()].flatMap((rows) =>
+  rows.flatMap(({ term, binding }) =>
+    "path" in binding &&
+    term.path.startsWith(`${PER_CATEGORY}/`) &&
+    binding.path.startsWith("totals.vatBreakdown[]")
+      ? [{ term, paths: binding.path.split(" | ") }]
+      : [],
+  ),
+);
+
 /**
  * How often each element of a CII path may occur in an EN 16931 file, outermost first (0 =
  * unbounded); `undefined` when EN 16931 has no such element. An attribute is its element's.
@@ -336,6 +347,19 @@ export function registerProblems(invoice: object, profile = "en16931"): Register
         kind: "missing",
         path,
         message: `${path} is missing - ${extended ? "Factur-X Extended" : "EN 16931"} requires it (${term.id} ${term.name}).`,
+      });
+    }
+  }
+
+  // The VAT breakdown is derived, so it is left out above - but a group a received invoice states may
+  // carry Extended figures, and those EN 16931 cannot hold either.
+  for (const { term, paths } of extended ? [] : PER_CATEGORY_FIELDS) {
+    if (enOccurs(term.path)) continue;
+    for (const value of paths.flatMap((path) => valuesAt(invoice, path))) {
+      report({
+        kind: "extended-only",
+        path: value.path,
+        message: `${value.path} (${term.id} ${term.name}) is Factur-X Extended - EN 16931 and XRechnung have no place for it.`,
       });
     }
   }

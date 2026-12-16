@@ -1,6 +1,7 @@
 import {
   add,
   divide,
+  isZero,
   multiply,
   negate,
   percentageOf,
@@ -10,7 +11,7 @@ import {
 } from "@jasy/decy";
 import { acAmount } from "./allowance.ts";
 import { refuseRc1Fields } from "./migration.ts";
-import { cents, MODE, precise, unitPrice } from "./money.ts";
+import { cents, MODE, PRECISION, precise, unitPrice } from "./money.ts";
 import type {
   Invoice,
   InvoiceLine,
@@ -77,10 +78,15 @@ export function priced(line: InvoiceLine, index: number): PricedLine {
  * Net amount of one line (BT-131): quantity x (price / base quantity) + charges - allowances,
  * rounded ONCE. Multiplying the adjustments by the base quantity keeps the division last.
  */
-function lineNet(line: PricedLine): Decimal {
+function lineNet(line: PricedLine, index: number): Decimal {
   const base = precise(
     line.priceBaseQuantity && line.priceBaseQuantity > 0 ? line.priceBaseQuantity : 1,
   );
+  if (isZero(base)) {
+    throw new Error(
+      `lines[${index}].priceBaseQuantity ${line.priceBaseQuantity} is 0 at ${PRECISION} decimals - a price cannot be per nothing.`,
+    );
+  }
   const gross = multiply(precise(line.quantity), unitPrice(line.netUnitPrice));
   const adjustment = sum((line.allowancesCharges ?? []).map(signed));
   return divide(add(gross, multiply(adjustment, base)), base, { scale: 2, mode: MODE });
@@ -97,7 +103,7 @@ export function computeInvoice(invoice: Invoice): ComputedInvoice {
   refuseRc1Fields(invoice);
   const stated = invoice.totals;
   const lineNets = invoice.lines.map((line, i) =>
-    asStated(line.totals?.net, () => lineNet(priced(line, i))),
+    asStated(line.totals?.net, () => lineNet(priced(line, i), i)),
   );
   const lineTotal = asStated(stated?.lineTotal, () => cents(sum(lineNets)));
 

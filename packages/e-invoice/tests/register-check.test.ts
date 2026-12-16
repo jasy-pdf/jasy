@@ -60,6 +60,45 @@ describe("what EN 16931 cannot hold is refused by name", () => {
   });
 });
 
+describe("a VAT group a received invoice states", () => {
+  it("is refused when it carries Extended figures, and written when it does not", async () => {
+    const read = (await readInvoice(write(hardInvoice))).invoice;
+    expect(() => write(read)).not.toThrow();
+    const groups = read.totals!.vatBreakdown!.map((g) => ({ ...g, lineTotal: 1 }));
+    const stated: Invoice = { ...read, totals: { ...read.totals, vatBreakdown: groups } };
+    expect((refusal(stated) as Error).message).toContain(
+      "totals.vatBreakdown[0].lineTotal (BT-X-262",
+    );
+  });
+});
+
+describe("the pre-flight answers in sentences, never with an exception", () => {
+  it("a price base that is nothing at ten decimals", () => {
+    const line = { ...hardInvoice.lines[0]!, priceBaseQuantity: 1e-11 };
+    const invoice: Invoice = { ...hardInvoice, lines: [line] };
+    expect(en16931Problems(invoice)).toEqual([
+      "lines[0].priceBaseQuantity 1e-11 is 0 at 10 decimals - a price cannot be per nothing.",
+    ]);
+    expect(() => write(invoice)).toThrow(/a price cannot be per nothing/);
+    expect(() =>
+      write({ ...hardInvoice, lines: [{ ...line, priceBaseQuantity: 1e-10 }] }),
+    ).not.toThrow();
+  });
+
+  it("two lines with one id", () => {
+    const line = hardInvoice.lines[0]!;
+    const invoice: Invoice = {
+      ...hardInvoice,
+      lines: [
+        { ...line, id: "1" },
+        { ...line, id: "1" },
+      ],
+    };
+    expect(en16931Problems(invoice)).toEqual([expect.stringMatching(/lines\[1\] has the id "1"/)]);
+    expect(xrechnungProblems(invoice)[0]).toMatch(/lines\[1\] has the id "1"/);
+  });
+});
+
 describe("what EN 16931 requires is named before the file exists", () => {
   it("the scheme of an electronic address (BT-34-1, BR-62)", () => {
     const invoice: Invoice = {
