@@ -24,7 +24,11 @@ invoice we author. A received one keeps the figures it states (see the trap belo
   direct debit, Skonto - from the five groups the standard spreads it over.
 
 `template.ts` draws the paper. `profile-check.ts` is the
-pre-flight (`en16931Problems`, `xrechnungProblems`): plain sentences before the file exists. `render.ts`
+pre-flight (`en16931Problems`, `xrechnungProblems`): plain sentences before the file exists.
+`register-check.ts` is what the standard itself says, never written as rules by hand: the EN 16931 XSD
+(`model/en-schema.ts`, generated) decides which elements exist and how often - a Factur-X Extended field
+or a list past its maximum is refused by `complete()` (`NotInProfileError`); the register's cardinality
+decides what is required - said by the pre-flight, and by the reader as `missing-term`. `render.ts`
 assembles the PDF/A-3. `skonto.ts`, `allowance.ts`, `attachment.ts` each own ONE derived thing.
 
 **Provide inputs, we compute the maths.** Anything derivable is derived, in exactly one place, and
@@ -131,6 +135,10 @@ question, checked against the stated line nets.
 - **`exact-money`** - `tests/support/hard-numbers.ts` lands every derived figure on a half cent; the
   expected figures were worked out with integers, never with the code under test. Plus a sweep of
   every net amount 0.01-200.00 at 7 % and 19 %.
+- **`tests/register-check.test.ts`** - an Extended field and a list past EN's maximum are refused, a
+  required term (the scheme of an electronic address) is named, a file lacking BT-115 is reported; the
+  maximal invoice, the hard numbers and a moved rc.1 invoice pass untouched. Every KoSIT and FeRD
+  sample, read, raises nothing its own profile allows (checked by `scripts/read-corpus.mjs`).
 - **`tests/model/api.test.ts`** - the `Invoice` fields users write against, frozen in
   `api/invoice-fields.txt`: one that disappears or changes type fails. A new field is added by
   `node scripts/gen-api.mjs`, and the file's diff must show only added lines. `api/rc1-fields.txt` is

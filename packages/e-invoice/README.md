@@ -285,7 +285,11 @@ dependency-light. Now it has jasy.
 Every business term of EN 16931 and of Factur-X Extended has its place in the model, each field
 carrying its `BT-` / `BG-` code in its doc comment. jasy **writes** EN 16931 and XRechnung, in CII and
 UBL; it **reads** every profile. A field one syntax has no element for is refused by name when you
-write that syntax, never dropped.
+write that syntax, never dropped - and so is a Factur-X Extended field, or a list longer than EN 16931
+allows (`NotInProfileError`), read off the EN 16931 schema itself. What EN 16931 requires and an
+invoice lacks, the pre-flight names before the file exists and the reader reports as `missing-term`.
+
+Quantities, prices and rates keep up to ten decimals - more than any bank keeps.
 
 Pre-1.0: the `Invoice` fields are frozen by a test; from rc.2 on they are only ever added.
 

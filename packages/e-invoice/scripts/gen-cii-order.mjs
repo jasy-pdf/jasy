@@ -21,13 +21,17 @@ const PREFIX = {
   "urn:un:unece:uncefact:data:standard:QualifiedDataType:100": "qdt",
 };
 
-export function ciiOrder() {
+/**
+ * Every complex type of the CII schema in `dir` -> its child elements in schema order:
+ * [name, type, optional, maxOccurs]. `maxOccurs` is `Infinity` for "unbounded".
+ */
+export function schemaTypes(dir = DIR) {
   const types = {};
   let root;
-  for (const file of readdirSync(DIR)
+  for (const file of readdirSync(dir)
     .filter((f) => f.endsWith(".xsd"))
     .sort()) {
-    const source = readFileSync(new URL(file, DIR), "utf8");
+    const source = readFileSync(new URL(file, dir), "utf8");
     const schema = parseXmlDocument(source);
     const attr = (el, name) => el.attributes.find((a) => a.name === name && !a.ns)?.value;
     const target = PREFIX[attr(schema, "targetNamespace")];
@@ -47,7 +51,11 @@ export function ciiOrder() {
         if (child.name === "element") {
           const type = attr(child, "type");
           const optional = inChoice || attr(child, "minOccurs") === "0";
-          return [[`${target}:${attr(child, "name")}`, (type && typeName(type)) || "", optional]];
+          const max = attr(child, "maxOccurs");
+          const occurs = max === "unbounded" ? Infinity : Number(max ?? 1);
+          return [
+            [`${target}:${attr(child, "name")}`, (type && typeName(type)) || "", optional, occurs],
+          ];
         }
         if (child.name === "sequence") return children(child, inChoice);
         return child.name === "choice" ? children(child, true) : [];
@@ -58,6 +66,15 @@ export function ciiOrder() {
       if (node.name === "element")
         root = [`${target}:${attr(node, "name")}`, typeName(attr(node, "type"))];
     }
+  }
+  return { root, types };
+}
+
+/** The Extended schema's order: [name, type, optional] - what the writer places elements by. */
+export function ciiOrder() {
+  const { root, types } = schemaTypes();
+  for (const children of Object.values(types)) {
+    for (const child of children) child.length = 3;
   }
   return { root, types };
 }
