@@ -3,6 +3,8 @@ import type { Invoice, Period } from "./invoice.ts";
 import { cents } from "./money.ts";
 import { computeInvoice } from "./compute.ts";
 import { rc1Fields } from "./migration.ts";
+import { registerProblems } from "./register-check.ts";
+import { derived } from "./write/complete.ts";
 import { acDerivedAmount } from "./allowance.ts";
 import { supportingDocumentProblems } from "./attachment.ts";
 
@@ -29,7 +31,17 @@ export function en16931Problems(invoice: Invoice): string[] {
   if (moved.length) {
     return moved.map((f) => `${f.was} moved to ${f.now} in rc.2${f.note ? ` (${f.note})` : ""}.`);
   }
-  const problems: string[] = [];
+  // What EN 16931 cannot hold or requires, read off the schema and the register (register-check.ts).
+  // What the arithmetic or the derivation refuses (no VAT on a line, a duplicate line id) is the one
+  // sentence: nothing below can be judged without the figures.
+  let problems: string[];
+  try {
+    problems = registerProblems(derived(invoice, computeInvoice(invoice), "en16931")).map(
+      (p) => p.message,
+    );
+  } catch (error) {
+    return [(error as Error).message];
+  }
   const { seller, buyer } = invoice;
 
   // The categories PRESENT, taken from the computed breakdown (BG-23) rather than from the lines:

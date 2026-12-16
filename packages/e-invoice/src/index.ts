@@ -7,6 +7,8 @@ export { computeInvoice } from "./compute.ts";
 export { readInvoice } from "./read/read-invoice.ts";
 export { paymentDue } from "./due.ts";
 export { MOVED_IN_RC2, Rc1InvoiceError, rc1Fields } from "./migration.ts";
+export { NotInProfileError } from "./register-check.ts";
+export type { RegisterProblem } from "./register-check.ts";
 export type { MovedField } from "./migration.ts";
 export type { PaymentDue } from "./due.ts";
 export type { ReadInvoiceResult } from "./read/read-invoice.ts";

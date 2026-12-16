@@ -138,9 +138,6 @@ class CiiWriter {
   write(guideline: string): string {
     this.walk(this.invoice, "", []);
     this.put(GUIDELINE_ID, [], guideline);
-    // CII requires a project name; EN 16931 has none, so the reference stands in (BT-11).
-    const project = this.invoice.project;
-    if (project && project.name === undefined) this.place("project.name", [], project.id);
     return serialize(
       this.root,
       CII_ROOT[1],

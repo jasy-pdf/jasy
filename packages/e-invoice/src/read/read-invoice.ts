@@ -50,7 +50,7 @@ export async function readInvoice(input: Uint8Array | string): Promise<ReadInvoi
     detected.syntax === "cii" ? readCii(detected.root, warnings) : readUbl(detected.root, warnings);
   const terms = read.invoice.payment?.terms;
   if (terms) read.invoice.payment!.terms = terms.map(unfoldSkonto);
-  reportMissing(read.invoice as unknown as Record<string, unknown>, warnings);
+  reportMissing(read.invoice, detected.profile, warnings);
   // No lines is what a Minimum or Basic WL invoice says; an empty list says the same.
   read.invoice.lines ??= [];
 

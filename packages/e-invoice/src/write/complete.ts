@@ -2,6 +2,7 @@ import { equals, fromNumber, isZero, subtract, toDecimalString, type Decimal } f
 import { acAmount, hasPercentage } from "../allowance.ts";
 import type { ComputedInvoice } from "../compute.ts";
 import { refuseRc1Fields } from "../migration.ts";
+import { refuseOutsideProfile } from "../register-check.ts";
 import type { GrossPrice, Invoice, LineAllowanceCharge, LineVat } from "../invoice.ts";
 
 /** The profiles jasy writes. */
@@ -69,12 +70,20 @@ function rated(vat: LineVat): LineVat {
  * The invoice as it is written: the input plus everything derived from it - line ids and net
  * amounts, every total, the VAT breakdown, the Skonto lines of BT-20, the defaults the profile
  * asks for. Both syntaxes and the paper write this, so none of them derives a figure of its own.
+ * What EN 16931 cannot hold (a Factur-X Extended field, a list past its maximum) is refused here.
  */
 export function complete(
   invoice: Invoice,
   computed: ComputedInvoice,
   profile: CiiProfile,
 ): Invoice {
+  const done = derived(invoice, computed, profile);
+  refuseOutsideProfile(done);
+  return done;
+}
+
+/** `complete` without the refusal - what the pre-flight judges. */
+export function derived(invoice: Invoice, computed: ComputedInvoice, profile: CiiProfile): Invoice {
   refuseRc1Fields(invoice); // the computed figures may come from another object
 
   const charges = invoice.allowancesCharges?.filter((a) => a.isCharge) ?? [];
@@ -99,6 +108,10 @@ export function complete(
     type: invoice.type ?? 380, // BT-3: a commercial invoice unless it says otherwise
     ...(profile === "xrechnung" && !invoice.businessProcess
       ? { businessProcess: BUSINESS_PROCESS }
+      : {}),
+    // CII requires a project name (BT-11-0); without one the reference stands in. UBL has no name.
+    ...(invoice.project && invoice.project.name === undefined
+      ? { project: { ...invoice.project, name: invoice.project.id } }
       : {}),
     lines: invoice.lines.map((line, i) => ({
       ...line,

@@ -6,6 +6,7 @@ import { readInvoice } from "../../src/read/read-invoice.ts";
 import { toCII } from "../../src/cii.ts";
 import { computeInvoice } from "../../src/compute.ts";
 import { hardInvoice } from "../support/hard-numbers.ts";
+import { extendedCii } from "../support/extended.ts";
 import type { Invoice } from "../../src/invoice.ts";
 
 /** A CII invoice around the given blocks; each block lands in its place of the header. */
@@ -245,7 +246,7 @@ describe("a further price, beyond the one EN 16931 knows", () => {
         },
       ],
     };
-    const clean = toCII(invoice, computeInvoice(invoice));
+    const clean = extendedCii(invoice);
     const at = clean.lastIndexOf("</ram:AppliedTradeAllowanceCharge>");
     const xml = `${clean.slice(0, at)}<ram:CategoryTradeTax><ram:TypeCode>VAT</ram:TypeCode></ram:CategoryTradeTax>${clean.slice(at)}`;
     expect(clean.lastIndexOf("<ram:GrossPriceProductTradePrice>")).toBeLessThan(at);

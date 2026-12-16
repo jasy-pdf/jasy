@@ -1,7 +1,7 @@
 import {
   add,
   divide,
-  fromNumber,
+  isZero,
   multiply,
   negate,
   percentageOf,
@@ -11,7 +11,7 @@ import {
 } from "@jasy/decy";
 import { acAmount } from "./allowance.ts";
 import { refuseRc1Fields } from "./migration.ts";
-import { cents, MODE, unitPrice } from "./money.ts";
+import { cents, MODE, PRECISION, precise, unitPrice } from "./money.ts";
 import type {
   Invoice,
   InvoiceLine,
@@ -78,13 +78,24 @@ export function priced(line: InvoiceLine, index: number): PricedLine {
  * Net amount of one line (BT-131): quantity x (price / base quantity) + charges - allowances,
  * rounded ONCE. Multiplying the adjustments by the base quantity keeps the division last.
  */
-function lineNet(line: PricedLine): Decimal {
-  const base = fromNumber(
-    line.priceBaseQuantity && line.priceBaseQuantity > 0 ? line.priceBaseQuantity : 1,
-  );
-  const gross = multiply(fromNumber(line.quantity), unitPrice(line.netUnitPrice));
+function lineNet(line: PricedLine, index: number): Decimal {
+  const base = priceBase(line, index);
+  const gross = multiply(precise(line.quantity), unitPrice(line.netUnitPrice));
   const adjustment = sum((line.allowancesCharges ?? []).map(signed));
   return divide(add(gross, multiply(adjustment, base)), base, { scale: 2, mode: MODE });
+}
+
+/** The quantity the price is per (BT-149), 1 when none is given - never one that is 0 when written. */
+function priceBase(line: InvoiceLine, index: number): Decimal {
+  const base = precise(
+    line.priceBaseQuantity && line.priceBaseQuantity > 0 ? line.priceBaseQuantity : 1,
+  );
+  if (isZero(base)) {
+    throw new Error(
+      `lines[${index}].priceBaseQuantity ${line.priceBaseQuantity} is 0 at ${PRECISION} decimals - a price cannot be per nothing.`,
+    );
+  }
+  return base;
 }
 
 const vatKey = (category: VatCategory, rate: number) => `${category}@${rate}`;
@@ -97,9 +108,11 @@ export function computeInvoice(invoice: Invoice): ComputedInvoice {
   // Every write path computes first: an rc.1 invoice is named here, field by field, not crashed on.
   refuseRc1Fields(invoice);
   const stated = invoice.totals;
-  const lineNets = invoice.lines.map((line, i) =>
-    asStated(line.totals?.net, () => lineNet(priced(line, i))),
-  );
+  // Every line, a stated net or not: its price base is written either way.
+  const lineNets = invoice.lines.map((line, i) => {
+    priceBase(line, i);
+    return asStated(line.totals?.net, () => lineNet(priced(line, i), i));
+  });
   const lineTotal = asStated(stated?.lineTotal, () => cents(sum(lineNets)));
 
   const docAC = invoice.allowancesCharges ?? [];
@@ -186,7 +199,7 @@ function vatGroups(invoice: Invoice, lineNets: Decimal[]): VatBreakdownEntry[] {
       category: g.category,
       ratePercent: g.ratePercent,
       taxableAmount,
-      taxAmount: cents(percentageOf(taxableAmount, fromNumber(g.ratePercent))),
+      taxAmount: cents(percentageOf(taxableAmount, precise(g.ratePercent))),
       ...(exemption ? { exemption } : {}),
     };
   });

@@ -19,7 +19,7 @@ const MINIMUM = `<?xml version="1.0" encoding="UTF-8"?>
 </rsm:CrossIndustryInvoice>`;
 
 describe("readInvoice", () => {
-  it("reads a Minimum invoice and names each field its type requires and the file lacks", async () => {
+  it("reads a Minimum invoice and names each group EN 16931 requires and the file lacks", async () => {
     const read = await readInvoice(MINIMUM);
     expect(read).toMatchObject({ syntax: "cii", profile: "minimum", container: "xml" });
     expect(read.invoice.lines).toEqual([]);
@@ -28,7 +28,8 @@ describe("readInvoice", () => {
       ["missing-term", "lines"],
       ["missing-term", "buyer.address"],
     ]);
-    expect(read.warnings.map((w) => w.message.split(" ")[0])).toEqual(["BG-25", "BG-8"]);
+    expect(read.warnings[0]?.message).toContain("(BG-25 INVOICE LINE)");
+    expect(read.warnings[1]?.message).toContain("(BG-8 BUYER POSTAL ADDRESS)");
   });
 
   it("refuses what is no invoice", async () => {

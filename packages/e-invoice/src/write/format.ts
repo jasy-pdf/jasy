@@ -1,6 +1,6 @@
-import { fromNumber, toDecimalString } from "@jasy/decy";
+import { toDecimalString } from "@jasy/decy";
 import { toBase64 } from "../attachment.ts";
-import { cents, unitPrice } from "../money.ts";
+import { cents, precise, unitPrice } from "../money.ts";
 import { BINDINGS } from "../model/binding.ts";
 
 /**
@@ -17,8 +17,8 @@ export function formatValue(
   if (typeof value === "number") {
     if (dataType === "A") return toDecimalString(cents(value));
     if (dataType === "U") return toDecimalString(unitPrice(value));
-    // xs:decimal has no exponent: 1e-7 is 0.0000001.
-    return toDecimalString(fromNumber(value));
+    // A quantity or a rate as it is computed with; xs:decimal has no exponent: 1e-7 is 0.0000001.
+    return toDecimalString(precise(value));
   }
   const text = String(value);
   return dataType === "D" && dates === "102" ? text.replace(/-/g, "") : text;

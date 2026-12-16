@@ -5,6 +5,7 @@ import { computeInvoice } from "../src/compute.ts";
 import { readInvoice } from "../src/read/read-invoice.ts";
 import type { Invoice } from "../src/invoice.ts";
 import { hardInvoice } from "./support/hard-numbers.ts";
+import { extendedCii } from "./support/extended.ts";
 
 // What a writer must not do quietly: drop a stated figure, put a value where it means something else,
 // or write what the schema cannot read.
@@ -31,11 +32,11 @@ describe("a figure the invoice states is written", () => {
     }
   });
 
-  it("keeps the Extended figures of a stated VAT group in CII", async () => {
+  it("keeps the Extended figures of a stated VAT group in Extended CII", async () => {
     const source = (await readInvoice(cii(hardInvoice))).invoice;
     const groups = source.totals!.vatBreakdown!.map((g) => ({ ...g, lineTotal: 1, grandTotal: 2 }));
     const stated: Invoice = { ...source, totals: { ...source.totals, vatBreakdown: groups } };
-    const back = (await readInvoice(cii(stated))).invoice;
+    const back = (await readInvoice(extendedCii(stated))).invoice;
     expect(back.totals?.vatBreakdown?.[0]).toMatchObject({ lineTotal: 1, grandTotal: 2 });
   });
 });
@@ -68,7 +69,7 @@ describe("a value lands only where it means what it says", () => {
 
   it("refuses a further gross price without the first, which it would be read back as", () => {
     const invoice = oneLine({ additionalPrices: [{ kind: "gross", amount: 12 }] });
-    expect(() => cii(invoice)).toThrow(/set grossPrice first/);
+    expect(() => extendedCii(invoice)).toThrow(/set grossPrice first/);
   });
 
   it("refuses a generated line id that an explicit one already uses", () => {
@@ -109,7 +110,7 @@ describe("a derived value is derived only where it is exact", () => {
   });
 
   it("writes a decimal without an exponent, which xs:decimal does not allow", () => {
-    const xml = cii(oneLine({ chargeFreeQuantity: { value: 0.0000001, unit: "C62" } }));
+    const xml = extendedCii(oneLine({ chargeFreeQuantity: { value: 0.0000001, unit: "C62" } }));
     expect(xml).toContain(">0.0000001</ram:ChargeFreeQuantity>");
     expect(xml).not.toMatch(/>\d(\.\d+)?e-\d+</);
   });

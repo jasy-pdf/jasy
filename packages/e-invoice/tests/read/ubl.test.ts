@@ -7,6 +7,7 @@ import { toUBL } from "../../src/ubl.ts";
 import { computeInvoice } from "../../src/compute.ts";
 import type { Invoice } from "../../src/invoice.ts";
 import { hardInvoice } from "../support/hard-numbers.ts";
+import { extensionUbl } from "../support/extended.ts";
 
 const NS = `xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
   xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"`;
@@ -170,13 +171,13 @@ describe("what a foreign file may do that we never wrote", () => {
         { ...line, id: "2", parentId: "1" },
       ],
     };
-    const xml = toUBL(invoice, computeInvoice(invoice), "xrechnung").replace(
+    const xml = extensionUbl(invoice).replace(
       "<cac:InvoiceLine><cbc:ID>1</cbc:ID>",
       "<cac:InvoiceLine><cbc:ID> 1 </cbc:ID>",
     );
     const read = await readInvoice(xml);
     expect(read.invoice.lines[1]?.parentId).toBe(read.invoice.lines[0]?.id);
-    expect(() => toUBL(read.invoice, computeInvoice(read.invoice), "xrechnung")).not.toThrow();
+    expect(() => extensionUbl(read.invoice)).not.toThrow();
   });
 });
 
