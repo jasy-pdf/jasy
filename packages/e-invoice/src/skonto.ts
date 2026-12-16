@@ -75,10 +75,16 @@ const decimal2 = (value: Decimal) => toDecimalString(round(value, { scale: 2, mo
  * The structured line XRechnung reads Skonto out of. `BASISBETRAG` is written whenever the user gave
  * one explicitly; left off it defaults to the payable amount on the reader's side too.
  */
+/** Five digits of days, 273 years: what the reader takes as a tier. */
+const MAX_DAYS = 99_999;
+
 export function skontoLine(d: CashDiscount): string {
   // The line holds two decimals; a finer rate would bill one discount and state another.
   if (!equals(round(fromNumber(d.percent), { scale: 2, mode: MODE }), fromNumber(d.percent))) {
     throw new Error(`Skonto ${d.percent} % has more than the two decimals XRechnung writes.`);
+  }
+  if (!Number.isInteger(d.days) || d.days < 0 || d.days > MAX_DAYS) {
+    throw new Error(`Skonto within ${d.days} days: a whole number of days up to ${MAX_DAYS}.`);
   }
   const base = d.baseAmount === undefined ? "" : `BASISBETRAG=${decimal2(cents(d.baseAmount))}#`;
   return `#SKONTO#TAGE=${d.days}#PROZENT=${decimal2(fromNumber(d.percent))}#${base}`;
@@ -99,7 +105,7 @@ export function paymentTermsText(
   return [terms, ...discounts.map(skontoLine)].filter(Boolean).join("\n") + "\n";
 }
 
-// Five digits of days are 273 years; a longer number is no deadline and stays text.
+// Written and read alike: a longer number of days is no deadline and stays text.
 const SKONTO_LINE =
   /^\s*#SKONTO#TAGE=(\d{1,5})#PROZENT=(\d+(?:\.\d+)?)#(?:BASISBETRAG=(-?\d+(?:\.\d+)?)#)?\s*$/;
 

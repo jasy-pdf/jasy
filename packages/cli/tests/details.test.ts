@@ -151,6 +151,16 @@ describe("the totals are what the invoice states", () => {
   });
 });
 
+describe("an invoice without lines (Minimum)", () => {
+  it("shows the totals it states and n/a for the rest, never a computed 0.00", () => {
+    const minimum: Invoice = { ...base, lines: [], totals: { grandTotal: 119, duePayable: 119 } };
+    const text = exportText(minimum, computeInvoice(minimum));
+    expect(text).toMatch(/Net\s+n\/a/);
+    expect(text).toMatch(/VAT\s+n\/a/);
+    expect(text).toMatch(/Total EUR\s+119\.00/);
+  });
+});
+
 describe("a total the invoice neither states nor lets us compute", () => {
   // An Extended group line carries no VAT; without stated totals there is nothing to show.
   const unknown: Invoice = { ...base, lines: [{ name: "Group", netUnitPrice: 100 }] };

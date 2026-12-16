@@ -57,6 +57,19 @@ describe("what the payer needs, in one place", () => {
     expect(paymentDue(group).amount).toBe(59.5);
   });
 
+  it("needs no total for a Skonto tier that names its own base", () => {
+    const group: Invoice = {
+      ...hardInvoice,
+      allowancesCharges: [],
+      lines: [{ name: "Group", netUnitPrice: 50 }],
+      payment: { terms: [{ cashDiscounts: [{ days: 14, percent: 2, baseAmount: 50 }] }] },
+      totals: { duePayable: 59.5 },
+    };
+    expect(paymentDue(group).cashDiscounts).toEqual([
+      expect.objectContaining({ discount: 1, amount: 58.5 }),
+    ]);
+  });
+
   it("calls a direct debit agreed, beside a transfer the invoice also offers", () => {
     const both: Invoice = {
       ...hardInvoice,

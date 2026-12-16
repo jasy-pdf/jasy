@@ -35,14 +35,16 @@ const addressLine = (a?: {
  */
 export function summary(inv: Invoice, t: ComputedInvoice | undefined) {
   const stated = inv.totals;
-  // Neither stated nor computable (a line without VAT) is UNKNOWN, never 0.00.
+  // Neither stated nor computable (a line without VAT) is UNKNOWN, never 0.00 - and without lines
+  // (a Minimum invoice) there is nothing to compute from: an empty sum is no stated zero.
+  const derived = inv.lines.length ? t : undefined;
   const pick = (value: number | undefined, computed: Decimal | undefined) =>
     value !== undefined ? cents(value) : computed;
   return {
-    net: pick(stated?.taxBasisTotal, t?.taxBasisTotal), // BT-109
-    vat: pick(stated?.taxTotal, t?.taxTotal), // BT-110
-    gross: pick(stated?.grandTotal, t?.grandTotal), // BT-112
-    due: pick(stated?.duePayable, t?.duePayable), // BT-115
+    net: pick(stated?.taxBasisTotal, derived?.taxBasisTotal), // BT-109
+    vat: pick(stated?.taxTotal, derived?.taxTotal), // BT-110
+    gross: pick(stated?.grandTotal, derived?.grandTotal), // BT-112
+    due: pick(stated?.duePayable, derived?.duePayable), // BT-115
     currency: inv.currency,
   };
 }

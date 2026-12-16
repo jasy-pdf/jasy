@@ -254,3 +254,15 @@ describe("a further price, beyond the one EN 16931 knows", () => {
     expect(read.invoice.lines[0]?.additionalPrices?.[0]?.amount).toBe(13);
   });
 });
+
+describe("an amount in a foreign currency, with more than its currency", () => {
+  it("keeps every attribute, the first and the last", async () => {
+    const xml = toCII(hardInvoice, computeInvoice(hardInvoice)).replace(
+      /<ram:GrandTotalAmount>/,
+      `<ram:GrandTotalAmount currencyID="USD" audit="source">`,
+    );
+    const read = await readInvoice(xml);
+    expect(read.extras.map((e) => e.value)).toEqual(expect.arrayContaining(["USD", "source"]));
+    expect(read.invoice.totals?.grandTotal).toBeUndefined();
+  });
+});

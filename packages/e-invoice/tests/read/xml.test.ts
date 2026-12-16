@@ -59,6 +59,18 @@ describe("parseXmlDocument", () => {
     expect(() => parseXmlDocument(`<R>\r  <A>\r  </B>\r</R>`)).toThrow(/line 3, column 3/);
   });
 
+  it("accepts every name XML allows, the astral planes and combining marks included", () => {
+    for (const name of ["\u{10000}", "a\u{EFFFF}", "e\u0301", "_a-b.c\u00B7", "\u00C0x"]) {
+      expect(parseXmlDocument(`<${name}/>`).name).toBe(name);
+    }
+  });
+
+  it("refuses what XML forbids at a name's start", () => {
+    for (const name of ["\u0301e", "-a", "1a", ".a", "\u{F0000}"]) {
+      expect(() => parseXmlDocument(`<${name}/>`)).toThrow(XmlSyntaxError);
+    }
+  });
+
   it("accepts the xml prefix bound to its own namespace", () => {
     const xml = `<R xmlns:xml="http://www.w3.org/XML/1998/namespace" xml:lang="de"/>`;
     expect(parseXmlDocument(xml).attributes[0]).toMatchObject({ name: "lang", value: "de" });

@@ -68,7 +68,12 @@ export function paymentDue(invoice: Invoice): PaymentDue {
     cashDiscounts: terms
       .flatMap((t) =>
         t.cashDiscounts?.length
-          ? resolveDiscounts(t.cashDiscounts, invoice.issueDate, grand())
+          ? resolveDiscounts(
+              t.cashDiscounts,
+              invoice.issueDate,
+              // Unused when every tier names its own base: no total needed, none computed.
+              t.cashDiscounts.some((d) => d.baseAmount === undefined) ? grand() : cents(0),
+            )
           : [],
       )
       .sort((a, b) => a.deadline.localeCompare(b.deadline))

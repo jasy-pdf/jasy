@@ -82,7 +82,8 @@ export function complete(
   void roundingAmount;
 
   const ids = invoice.lines.map((line, i) => line.id ?? String(i + 1));
-  const twice = ids.findIndex((id, i) => ids.indexOf(id) !== i);
+  const seen = new Set<string>();
+  const twice = ids.findIndex((id) => seen.size === seen.add(id).size);
   if (twice !== -1) {
     throw new Error(
       `lines[${twice}] has the id "${ids[twice]}" of an earlier line; give every line its own id.`,

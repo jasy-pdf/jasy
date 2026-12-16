@@ -229,6 +229,16 @@ describe("read back out of the payment terms", () => {
     expect(unfoldSkonto({ description: text })).toEqual({ description: text });
   });
 
+  it("writes only as many days as it reads back", () => {
+    expect(
+      unfoldSkonto({ description: paymentTermsText(undefined, [{ days: 99_999, percent: 2 }]) }),
+    ).toMatchObject({ cashDiscounts: [{ days: 99_999, percent: 2 }] });
+    expect(() => paymentTermsText(undefined, [{ days: 100_000, percent: 2 }])).toThrow(
+      /up to 99999/,
+    );
+    expect(() => paymentTermsText(undefined, [{ days: 1.5, percent: 2 }])).toThrow(/whole number/);
+  });
+
   it("refuses a rate finer than the two decimals the line holds", () => {
     expect(() => paymentTermsText(undefined, [{ days: 14, percent: 2.004 }])).toThrow(
       /two decimals/,

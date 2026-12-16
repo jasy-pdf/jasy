@@ -48,9 +48,14 @@ const PREDEFINED = new Map([
 /** Far beyond any invoice, well within the stack the recursive reader and its consumers need. */
 const MAX_DEPTH = 512;
 
-// XML 1.0 Name, without the colon (QNames are split on it).
-const NC_NAME =
-  /^[A-Za-z_À-ÖØ-öø-˿Ͱ-ͽͿ-῿‌-‍⁰-↏Ⰰ-⿯、-퟿豈-﷏ﷰ-�][\w.\-·À-ÖØ-öø-ͽͿ-῿‌-‍‿⁀⁰-↏Ⰰ-⿯、-퟿豈-﷏ﷰ-�]*$/;
+// XML 1.0 (5th ed.) Name without the colon (QNames are split on it), by code point: astral too.
+const NAME_START =
+  "A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D" +
+  "\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\u{10000}-\\u{EFFFF}";
+const NC_NAME = new RegExp(
+  `^[${NAME_START}][${NAME_START}\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040]*$`,
+  "u",
+);
 
 interface RawElement {
   qname: string;

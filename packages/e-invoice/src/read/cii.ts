@@ -88,23 +88,25 @@ class CiiReader {
     const frame = { el, path };
     const frames = [...stack, frame];
 
+    // An amount in a currency the invoice does not use is no figure of it: all of it is kept, none placed.
+    const currency = el.attributes.find((a) => a.ns === "" && a.name === "currencyID");
+    const problem =
+      currency &&
+      currencyProblem(
+        currency.value,
+        this.currency,
+        this.taxCurrency,
+        path.endsWith("/ram:TaxTotalAmount"),
+      );
+    if (problem) {
+      this.warn("invalid-value", `${problem}.`, `${path}/@currencyID`);
+      this.unknown(el, path);
+      return;
+    }
     for (const attr of el.attributes) {
       if (attr.ns === XSI) continue;
       const attrPath = `${path}/@${attr.name}`;
-      if (attr.ns === "" && attr.name === "currencyID") {
-        const problem = currencyProblem(
-          attr.value,
-          this.currency,
-          this.taxCurrency,
-          path.endsWith("/ram:TaxTotalAmount"),
-        );
-        if (!problem) continue;
-        // An amount in a currency the invoice does not use is no figure of it: kept, never placed.
-        this.warn("invalid-value", `${problem}.`, attrPath);
-        this.extra(attrPath, attr.value, el);
-        this.extra(path, el.text, el);
-        return;
-      }
+      if (attr.ns === "" && attr.name === "currencyID") continue; // checked above
       if (attr.ns !== "" || !this.value(attrPath, attr.value, el, frames, keys, overflow)) {
         this.extra(attrPath, attr.value, el);
       }

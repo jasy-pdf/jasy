@@ -232,3 +232,27 @@ describe("what a foreign producer adds", () => {
     expect(read.notes?.[0]?.text).toBe("a\r\nb");
   });
 });
+
+describe("a number no double can hold, however long", () => {
+  it.each([
+    ["400 digits", "9".repeat(400)],
+    ["31 decimals", `1.${"1".repeat(31)}`],
+  ])("keeps %s as text instead of failing the whole invoice", async (_what, text) => {
+    const xml = toUBL(hardInvoice, computeInvoice(hardInvoice)).replace(
+      /<cbc:PriceAmount currencyID="EUR">[^<]+<\/cbc:PriceAmount>/,
+      `<cbc:PriceAmount currencyID="EUR">${text}</cbc:PriceAmount>`,
+    );
+    const read = await readInvoice(xml);
+    expect(read.extras.map((e) => e.value)).toContain(text);
+  });
+
+  it("keeps every attribute of an amount in a foreign currency", async () => {
+    const xml = toUBL(hardInvoice, computeInvoice(hardInvoice)).replace(
+      /<cbc:PayableAmount currencyID="EUR">/,
+      `<cbc:PayableAmount currencyID="USD" audit="source">`,
+    );
+    const read = await readInvoice(xml);
+    expect(read.extras.map((e) => e.value)).toEqual(expect.arrayContaining(["source", "USD"]));
+    expect(read.invoice.totals?.duePayable).toBeUndefined();
+  });
+});

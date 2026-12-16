@@ -26,6 +26,15 @@ const plain = (text: string) =>
     .replace(/\.$/, "")
     .replace(/^(-?)\./, "$10.");
 
+/** decy refuses what no double holds (Infinity, more than 30 decimals): that is "not exact" too. */
+function exact(value: number, text: string): boolean {
+  try {
+    return Number.isFinite(value) && equals(fromNumber(value), decimal(plain(text)));
+  } catch {
+    return false;
+  }
+}
+
 export type Parsed = { value: unknown } | { problem: string };
 
 /** `format` is the date format code of the element (UNTDID 2379); only 102 is a calendar day. */
@@ -35,12 +44,11 @@ export function parseValue(kind: ValueKind, raw: string, format?: string): Parse
   switch (kind) {
     case "number": {
       if (!DECIMAL.test(text)) return { problem: `"${text}" is no number` };
-      const value = Number(text);
       // The model holds numbers: a figure a double cannot carry exactly is kept as text, never rounded.
-      if (!equals(fromNumber(value), decimal(plain(text)))) {
-        return { problem: `${text} cannot be held exactly as a number` };
-      }
-      return { value };
+      const value = Number(text);
+      return exact(value, text)
+        ? { value }
+        : { problem: `${text} cannot be held exactly as a number` };
     }
     case "boolean":
       return text === "true" || text === "false"
