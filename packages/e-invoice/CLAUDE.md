@@ -128,6 +128,13 @@ question, checked against the stated line nets.
 - **`exact-money`** - `tests/support/hard-numbers.ts` lands every derived figure on a half cent; the
   expected figures were worked out with integers, never with the code under test. Plus a sweep of
   every net amount 0.01-200.00 at 7 % and 19 %.
+- **`tests/model/api.test.ts`** - the `Invoice` fields users write against, frozen in
+  `api/invoice-fields.txt`: one that disappears or changes type fails. A new field is added by
+  `node scripts/gen-api.mjs`, and the file's diff must show only added lines. `api/rc1-fields.txt` is
+  what rc.1 took: each is unchanged or in the migration table.
+- **`tests/migration.test.ts`** - an rc.1 invoice (`tests/support/rc1-invoice.ts`, frozen) is refused
+  with every moved field named (`Rc1InvoiceError`), and moved as `src/migration.ts` says it writes what
+  rc.1 wrote (`tests/fixtures/rc1/`, produced by the rc.1 source).
 - **`tests/read/round-trip.test.ts`** - `readInvoice(write(x))` deep-equals `complete(x)`, both
   syntaxes, plus the same bytes once more. Values, not only bytes: a reader that leaves `#AAI#text` raw
   writes the same bytes again and would pass a byte check.

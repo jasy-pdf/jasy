@@ -576,6 +576,12 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
   exception to "per render": kept process-wide (successes only), one CDN file per emoji.
 - **Font URLs resolve at REGISTRATION**, like a file path - a dead link fails on the line that asked.
   15 s timeout, 32 MB ceiling enforced while the body arrives, `FontUrlError`.
+- **A public field is only ever ADDED.** Users' code is written against every option and every
+  `Invoice` field; one that is renamed, moved or narrowed breaks all of it on an update nobody expects
+  to break (a `^` range takes the next rc by itself). New capability is a new optional field. The one
+  exception is a change of the standard itself, and that is Flo's call first. It happened once:
+  `@jasy/e-invoice` rc.2 reshaped 40 fields; `src/migration.ts` names each, and
+  `tests/model/api.test.ts` freezes the fields so it cannot happen again unnoticed.
 - **Element constructors take one options object; renderers read `getProps()`, never privates;
   content operators live only in `PdfBackend` and the field faces.**
 

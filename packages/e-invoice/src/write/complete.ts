@@ -1,6 +1,7 @@
 import { equals, fromNumber, isZero, subtract, toDecimalString, type Decimal } from "@jasy/decy";
 import { acAmount, hasPercentage } from "../allowance.ts";
 import type { ComputedInvoice } from "../compute.ts";
+import { refuseRc1Fields } from "../migration.ts";
 import type { GrossPrice, Invoice, LineAllowanceCharge, LineVat } from "../invoice.ts";
 
 /** The profiles jasy writes. */
@@ -74,6 +75,8 @@ export function complete(
   computed: ComputedInvoice,
   profile: CiiProfile,
 ): Invoice {
+  refuseRc1Fields(invoice); // the computed figures may come from another object
+
   const charges = invoice.allowancesCharges?.filter((a) => a.isCharge) ?? [];
   const allowances = invoice.allowancesCharges?.filter((a) => !a.isCharge) ?? [];
   const { paidAmount, roundingAmount, ...input } = invoice;

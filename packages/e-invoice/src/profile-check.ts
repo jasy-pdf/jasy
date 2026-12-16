@@ -2,6 +2,7 @@ import { equals, toDecimalString } from "@jasy/decy";
 import type { Invoice, Period } from "./invoice.ts";
 import { cents } from "./money.ts";
 import { computeInvoice } from "./compute.ts";
+import { rc1Fields } from "./migration.ts";
 import { acDerivedAmount } from "./allowance.ts";
 import { supportingDocumentProblems } from "./attachment.ts";
 
@@ -23,6 +24,11 @@ import { supportingDocumentProblems } from "./attachment.ts";
  * more than a missing one.
  */
 export function en16931Problems(invoice: Invoice): string[] {
+  // An rc.1 invoice first moves its fields; nothing below can be judged before.
+  const moved = rc1Fields(invoice);
+  if (moved.length) {
+    return moved.map((f) => `${f.was} moved to ${f.now} in rc.2${f.note ? ` (${f.note})` : ""}.`);
+  }
   const problems: string[] = [];
   const { seller, buyer } = invoice;
 
@@ -160,6 +166,7 @@ export function xrechnungProblems(invoice: Invoice): string[] {
   };
   const { seller, buyer, payment } = invoice;
   problems.push(...en16931Problems(invoice));
+  if (rc1Fields(invoice).length) return problems; // only the moves, as above
 
   require(invoice.buyerReference, "XRechnung needs the Leitweg-ID - set invoice.buyerReference (BT-10).");
 

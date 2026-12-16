@@ -10,6 +10,7 @@ import {
   type Decimal,
 } from "@jasy/decy";
 import { acAmount } from "./allowance.ts";
+import { refuseRc1Fields } from "./migration.ts";
 import { cents, MODE, unitPrice } from "./money.ts";
 import type {
   Invoice,
@@ -93,6 +94,8 @@ const asStated = (value: number | undefined, derive: () => Decimal): Decimal =>
   value === undefined ? derive() : cents(value);
 
 export function computeInvoice(invoice: Invoice): ComputedInvoice {
+  // Every write path computes first: an rc.1 invoice is named here, field by field, not crashed on.
+  refuseRc1Fields(invoice);
   const stated = invoice.totals;
   const lineNets = invoice.lines.map((line, i) =>
     asStated(line.totals?.net, () => lineNet(priced(line, i))),
