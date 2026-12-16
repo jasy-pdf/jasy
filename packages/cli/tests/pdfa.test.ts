@@ -242,3 +242,11 @@ describe("checkPdfA3 never passes what it could not read, nor refuses what is we
     expect(report.checks.find((c) => c.id === "pdfa-conformance")?.ok).toBe(true);
   });
 });
+
+describe("checkPdfA3 walks a huge array without overflowing the stack", () => {
+  it("reads an array of 300,000 members", async () => {
+    const huge: PdfObject = Array.from({ length: 300_000 }, () => 0);
+    const packed = withObjectStreams((await renderZugferd(invoice)).bytes, undefined, [huge]);
+    expect(checkPdfA3(packed).checks.find((c) => c.id === "no-javascript")?.ok).toBe(true);
+  });
+});

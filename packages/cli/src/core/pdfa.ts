@@ -229,14 +229,15 @@ function hasJavaScript(root: PdfObject | undefined): boolean {
   while (stack.length) {
     const o = stack.pop();
     if (o === undefined || o === null) continue;
+    // One by one: spreading a huge array into push() overflows the call stack.
     if (Array.isArray(o)) {
-      stack.push(...o);
+      for (const member of o) stack.push(member);
       continue;
     }
     const dict = dictOf(o);
     if (!dict) continue;
     if (nameOf(dict.map.get("S")) === "JavaScript" || dict.map.has("JS")) return true;
-    stack.push(...dict.map.values());
+    for (const value of dict.map.values()) stack.push(value);
   }
   return false;
 }
