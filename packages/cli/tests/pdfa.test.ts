@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
+import { zlibSync } from "fflate";
 import { renderZugferd } from "@jasy/e-invoice";
 import { checkPdfA3 } from "../src/core/pdfa.ts";
 import type { PdfObject } from "../../../src/lib/edit/objects.ts";
-import { withObjectStreams } from "./support/object-streams.ts";
+import { nextObjectNumber, withObjectStreams } from "./support/object-streams.ts";
 
 const invoice = {
   number: "RE-1",
@@ -97,5 +98,76 @@ describe("checkPdfA3 reads a PDF whose objects sit in object streams", () => {
     });
     const fonts = checkPdfA3(packed).checks.find((c) => c.id === "fonts-embedded");
     expect(fonts?.ok).toBe(false);
+  });
+});
+
+describe("checkPdfA3 reads what a PDF may write indirectly, or hostile", () => {
+  const rendered = renderZugferd(invoice).then((r) => r.bytes);
+  const name = (n: string): PdfObject => ({ kind: "name", name: n });
+  const isDict = (o: PdfObject): o is Extract<PdfObject, { kind: "dict" }> =>
+    typeof o === "object" && o !== null && !Array.isArray(o) && o.kind === "dict";
+  const isStreamObject = (o: PdfObject): o is Extract<PdfObject, { kind: "stream" }> =>
+    typeof o === "object" && o !== null && !Array.isArray(o) && o.kind === "stream";
+  const trailerNumber = (bytes: Uint8Array, key: string) =>
+    Number(new RegExp(`/${key} (\\d+) 0 R`).exec(Buffer.from(bytes).toString("latin1"))![1]);
+
+  it("follows a filter given as a reference: an indirect /LZWDecode is still LZW", async () => {
+    const bytes = await rendered;
+    // A bare name object, and one stream that names its filter by reference to it.
+    const filter = nextObjectNumber(bytes);
+    let pointed = false;
+    const packed = withObjectStreams(
+      bytes,
+      (_num, object) => {
+        if (!pointed && isStreamObject(object)) {
+          object.dict.map.set("Filter", { kind: "ref", num: filter, gen: 0 });
+          pointed = true;
+        }
+        return object;
+      },
+      [name("LZWDecode")],
+    );
+    expect(checkPdfA3(packed).checks.find((c) => c.id === "no-lzw")?.ok).toBe(false);
+  });
+
+  it("counts a simple font with no descriptor as not embedded", async () => {
+    const bytes = await rendered;
+    // Helvetica, named and not embedded.
+    const helvetica: PdfObject = {
+      kind: "dict",
+      map: new Map<string, PdfObject>([
+        ["Type", name("Font")],
+        ["Subtype", name("Type1")],
+        ["BaseFont", name("Helvetica")],
+      ]),
+    };
+    const packed = withObjectStreams(bytes, undefined, [helvetica]);
+    const fonts = checkPdfA3(packed).checks.find((c) => c.id === "fonts-embedded");
+    expect(fonts?.ok).toBe(false);
+  });
+
+  it("fails the XMP checks, not the command, on metadata that inflates past the reader's ceiling", async () => {
+    const bytes = await rendered;
+    const catalog = trailerNumber(bytes, "Root");
+    let metadata = -1;
+    const packed = withObjectStreams(bytes, (num, object) => {
+      if (num === catalog && isDict(object)) {
+        const ref = object.map.get("Metadata") as { num: number };
+        metadata = ref.num;
+      }
+      return object;
+    });
+    // 70 MB of zeros, a few kilobytes deflated: past the 64 MB ceiling.
+    const bomb = zlibSync(new Uint8Array(70 * 1024 * 1024));
+    const hostile = withObjectStreams(packed, (num, object) => {
+      if (num === metadata && isStreamObject(object)) {
+        object.dict.map.set("Filter", name("FlateDecode"));
+        object.raw = bomb;
+      }
+      return object;
+    });
+    let report: ReturnType<typeof checkPdfA3> | undefined;
+    expect(() => (report = checkPdfA3(hostile))).not.toThrow();
+    expect(report!.checks.find((c) => c.id === "xmp")?.ok).toBe(false);
   });
 });

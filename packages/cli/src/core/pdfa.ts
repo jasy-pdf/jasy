@@ -22,7 +22,10 @@ export interface PdfaReport {
   checks: PdfaCheck[];
 }
 
-/** What the Factur-X / ZUGFeRD XMP must declare. */
+/** The fonts that need a descriptor of their own to be embedded. */
+const SIMPLE_FONTS = new Set(["Type1", "TrueType", "MMType1"]);
+
+/** How the embedded invoice may relate to the PDF (Factur-X). */
 const AF_RELATIONSHIPS = new Set(["Alternative", "Data", "Source"]);
 
 export function checkPdfA3(pdf: Uint8Array): PdfaReport {
@@ -41,6 +44,8 @@ export function checkPdfA3(pdf: Uint8Array): PdfaReport {
   add("binary-marker", "binary marker comment", binaryMarker);
 
   const doc = PdfDocument.load(pdf);
+  // Any dictionary value may be an indirect reference (`/Filter 12 0 R`): always followed.
+  const entry = (o: PdfObject | undefined, key: string) => doc.resolve(dictOf(o)?.map.get(key));
   const catalog = doc.catalog;
   const objects = doc.objectNumbers().map((num) => doc.getObject(num));
 
@@ -50,7 +55,7 @@ export function checkPdfA3(pdf: Uint8Array): PdfaReport {
   add(
     "no-lzw",
     "no LZW compression",
-    !objects.some((o) => isStream(o) && filters(o).includes("LZWDecode")),
+    !objects.some((o) => isStream(o) && filters(doc, o).includes("LZWDecode")),
   );
 
   // trailer /ID (required): two strings - in the trailer, or in the cross-reference stream's dictionary
@@ -62,8 +67,8 @@ export function checkPdfA3(pdf: Uint8Array): PdfaReport {
   );
 
   // XMP metadata + PDF/A identification - the catalog's /Metadata stream, inflated
-  const metadata = doc.resolve(entry(catalog, "Metadata"));
-  const xmp = isStream(metadata) ? Buffer.from(doc.streamData(metadata)).toString("utf8") : "";
+  const metadata = entry(catalog, "Metadata");
+  const xmp = isStream(metadata) ? metadataText(doc, metadata) : "";
   add("xmp", "XMP metadata present", /<x:xmpmeta[\s\S]*<\/x:xmpmeta>/.test(xmp));
   const part = xmp.match(/pdfaid:part(?:>|="|='|\s*=\s*")\s*(\d)/)?.[1];
   add("pdfa-part", "declares PDF/A part 3", part === "3", part ? `part ${part}` : "missing");
@@ -93,8 +98,7 @@ export function checkPdfA3(pdf: Uint8Array): PdfaReport {
     "PDF/A OutputIntent (sRGB ICC)",
     intents.some(
       (intent) =>
-        nameOf(entry(intent, "S")) === "GTS_PDFA1" &&
-        isStream(doc.resolve(entry(intent, "DestOutputProfile"))),
+        nameOf(entry(intent, "S")) === "GTS_PDFA1" && isStream(entry(intent, "DestOutputProfile")),
     ),
   );
 
@@ -110,16 +114,24 @@ export function checkPdfA3(pdf: Uint8Array): PdfaReport {
     ),
   );
 
-  // every font must be embedded: each font descriptor carries a font program
+  // every font must be embedded: each font descriptor carries a font program, and a simple font
+  // (Type1, TrueType, MMType1) has a descriptor at all - Helvetica named without one is not embedded.
+  // A Type0 font's descendant carries the descriptor; a Type3 font draws its own glyphs.
   const descriptors = objects.filter((o) => nameOf(entry(o, "Type")) === "FontDescriptor");
   const embedded = descriptors.filter((d) =>
     ["FontFile", "FontFile2", "FontFile3"].some((key) => entry(d, key) !== undefined),
   );
+  const bare = objects.filter(
+    (o) =>
+      nameOf(entry(o, "Type")) === "Font" &&
+      SIMPLE_FONTS.has(nameOf(entry(o, "Subtype")) ?? "") &&
+      entry(o, "FontDescriptor") === undefined,
+  );
   add(
     "fonts-embedded",
     "all fonts embedded",
-    embedded.length === descriptors.length,
-    `${embedded.length}/${descriptors.length} programs`,
+    embedded.length === descriptors.length && bare.length === 0,
+    `${embedded.length}/${descriptors.length + bare.length} programs`,
   );
 
   return { ok: checks.every((c) => c.ok), checks };
@@ -132,7 +144,7 @@ const kindOf = (o: PdfObject | undefined) =>
 const isStream = (o: PdfObject | undefined): o is PdfStream => kindOf(o) === "stream";
 const dictOf = (o: PdfObject | undefined): PdfDict | undefined =>
   kindOf(o) === "dict" ? (o as PdfDict) : isStream(o) ? o.dict : undefined;
-const entry = (o: PdfObject | undefined, key: string) => dictOf(o)?.map.get(key);
+
 const nameOf = (o: PdfObject | undefined) =>
   kindOf(o) === "name" ? (o as { name: string }).name : undefined;
 
@@ -143,10 +155,24 @@ function list(doc: PdfDocument, o: PdfObject | undefined): PdfObject[] {
   return (Array.isArray(value) ? value : [value]).map((member) => doc.resolve(member)!);
 }
 
-/** A stream's filters by name. */
-function filters(stream: PdfStream): string[] {
-  const filter = stream.dict.map.get("Filter");
-  return (Array.isArray(filter) ? filter : [filter]).map(nameOf).filter((n) => n !== undefined);
+/** A stream's filters by name, each indirect reference followed. */
+function filters(doc: PdfDocument, stream: PdfStream): string[] {
+  const filter = doc.resolve(stream.dict.map.get("Filter"));
+  return (Array.isArray(filter) ? filter : [filter])
+    .map((f) => nameOf(doc.resolve(f)))
+    .filter((n) => n !== undefined);
+}
+
+/**
+ * The XMP as text. A stream that cannot be read - one that inflates past the reader's ceiling, built
+ * to exhaust memory - has no metadata to show: the XMP checks fail, the command does not.
+ */
+function metadataText(doc: PdfDocument, stream: PdfStream): string {
+  try {
+    return Buffer.from(doc.streamData(stream)).toString("utf8");
+  } catch {
+    return "";
+  }
 }
 
 /** A JavaScript action anywhere inside an object - an annotation keeps its action inline. */

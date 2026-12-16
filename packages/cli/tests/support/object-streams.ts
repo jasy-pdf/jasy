@@ -6,10 +6,18 @@ import { PdfDocument } from "../../../../src/lib/edit/document.ts";
 import type { PdfObject } from "../../../../src/lib/edit/objects.ts";
 import { serialize } from "../../../../src/lib/edit/writer.ts";
 
-/** `change` may replace an object (by number) before it is packed. */
+/** The number the first of `extra` objects gets in `withObjectStreams`. */
+export const nextObjectNumber = (pdf: Uint8Array) =>
+  Math.max(...PdfDocument.load(pdf).objectNumbers()) + 1;
+
+/**
+ * `change` may replace an object (by number) before it is packed - a stream's content through `raw`;
+ * `extra` objects are added, numbered from `nextObjectNumber(pdf)` on.
+ */
 export function withObjectStreams(
   pdf: Uint8Array,
   change: (num: number, object: PdfObject) => PdfObject = (_n, o) => o,
+  extra: PdfObject[] = [],
 ): Uint8Array {
   const doc = PdfDocument.load(pdf);
   const latin1 = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
@@ -25,20 +33,22 @@ export function withObjectStreams(
   const firstTwo = Buffer.from(pdf.subarray(0, 32)).toString("latin1").split("\n").slice(0, 2);
   push(`${firstTwo.join("\n")}\n`);
 
-  const numbers = doc.objectNumbers().sort((a, b) => a - b);
+  const first = nextObjectNumber(pdf);
+  const numbers = [...doc.objectNumbers().sort((a, b) => a - b), ...extra.map((_, i) => first + i)];
   const packed: [number, string][] = [];
   const offsets = new Map<number, number>();
   for (const num of numbers) {
-    const object = change(num, doc.getObject(num)!);
+    const object = num >= first ? extra[num - first]! : change(num, doc.getObject(num)!);
     if (
       typeof object === "object" &&
       object !== null &&
       !Array.isArray(object) &&
       object.kind === "stream"
     ) {
-      // The bytes as they sit in the file, still filtered: sliced by the (possibly indirect) /Length.
+      // The bytes as they sit in the file, still filtered: sliced by the (possibly indirect) /Length -
+      // or the ones `change` put in `raw`.
       const size = doc.resolve(object.dict.map.get("Length")) as number;
-      const data = pdf.subarray(object.start, object.start + size);
+      const data = object.raw.length ? object.raw : pdf.subarray(object.start, object.start + size);
       object.dict.map.set("Length", data.length);
       offsets.set(num, length);
       push(`${num} 0 obj\n${serialize(object.dict)}\nstream\n`);
