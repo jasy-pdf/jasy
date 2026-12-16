@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { toCII } from "../src/cii.ts";
 import { computeInvoice } from "../src/compute.ts";
-import { xrechnungProblems } from "../src/profile-check.ts";
+import { en16931Problems, xrechnungProblems } from "../src/profile-check.ts";
 import { Invoice } from "../src/invoice.ts";
 
 const complete: Invoice = {
@@ -80,6 +80,25 @@ describe("XRechnung profile", () => {
     expect(problems.some((p) => p.includes("BT-49"))).toBe(true);
     expect(problems.some((p) => p.includes("BT-42"))).toBe(true);
     expect(problems.some((p) => p.includes("BT-43"))).toBe(true);
+  });
+
+  it("counts an identifier by its value: an empty id is no identifier", () => {
+    const empty: Invoice = {
+      ...complete,
+      seller: { ...complete.seller, electronicAddress: { id: "", scheme: "EM" } },
+      buyer: { ...complete.buyer, electronicAddress: { id: "" } },
+    };
+    const problems = xrechnungProblems(empty);
+    expect(problems.some((p) => p.includes("BT-34"))).toBe(true);
+    expect(problems.some((p) => p.includes("BT-49"))).toBe(true);
+
+    const reverseCharge: Invoice = {
+      ...complete,
+      lines: complete.lines.map((l) => ({ ...l, vat: { category: "AE" } })),
+      vatExemptionReasons: { AE: { text: "Reverse charge" } },
+      buyer: { ...complete.buyer, vatId: undefined, legalRegistration: { id: "" } },
+    };
+    expect(en16931Problems(reverseCharge).some((p) => p.includes("BT-47"))).toBe(true);
   });
 });
 

@@ -46,7 +46,7 @@ export function en16931Problems(invoice: Invoice): string[] {
         "Reverse charge (AE) needs a seller identifier - set invoice.seller.vatId (BT-31) or invoice.seller.taxNumber (BT-32).",
       );
     }
-    if (!buyer.vatId && !buyer.legalRegistration) {
+    if (!buyer.vatId && !buyer.legalRegistration?.id) {
       problems.push(
         "Reverse charge (AE) needs a buyer identifier - set invoice.buyer.vatId (BT-48) or invoice.buyer.legalRegistration.id (BT-47).",
       );
@@ -176,8 +176,10 @@ export function xrechnungProblems(invoice: Invoice): string[] {
   require(invoice.currency === "EUR" ||
     invoice.taxCurrency, `The invoice is in ${invoice.currency}, so the VAT total is also owed in EUR - set invoice.taxCurrency (BT-6) and invoice.taxTotalInTaxCurrency (BT-111).`);
 
-  require(seller.electronicAddress, "XRechnung needs the seller's electronic address - set invoice.seller.electronicAddress (BT-34).");
-  require(buyer.electronicAddress, "XRechnung needs the buyer's electronic address - set invoice.buyer.electronicAddress (BT-49).");
+  require(seller.electronicAddress
+    ?.id, "XRechnung needs the seller's electronic address - set invoice.seller.electronicAddress.id (BT-34).");
+  require(buyer.electronicAddress
+    ?.id, "XRechnung needs the buyer's electronic address - set invoice.buyer.electronicAddress.id (BT-49).");
 
   const contact = seller.contacts?.[0];
   require(contact?.name, "XRechnung needs a seller contact name - set invoice.seller.contacts[0].name (BT-41).");
