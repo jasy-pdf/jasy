@@ -79,6 +79,14 @@ export function priced(line: InvoiceLine, index: number): PricedLine {
  * rounded ONCE. Multiplying the adjustments by the base quantity keeps the division last.
  */
 function lineNet(line: PricedLine, index: number): Decimal {
+  const base = priceBase(line, index);
+  const gross = multiply(precise(line.quantity), unitPrice(line.netUnitPrice));
+  const adjustment = sum((line.allowancesCharges ?? []).map(signed));
+  return divide(add(gross, multiply(adjustment, base)), base, { scale: 2, mode: MODE });
+}
+
+/** The quantity the price is per (BT-149), 1 when none is given - never one that is 0 when written. */
+function priceBase(line: InvoiceLine, index: number): Decimal {
   const base = precise(
     line.priceBaseQuantity && line.priceBaseQuantity > 0 ? line.priceBaseQuantity : 1,
   );
@@ -87,9 +95,7 @@ function lineNet(line: PricedLine, index: number): Decimal {
       `lines[${index}].priceBaseQuantity ${line.priceBaseQuantity} is 0 at ${PRECISION} decimals - a price cannot be per nothing.`,
     );
   }
-  const gross = multiply(precise(line.quantity), unitPrice(line.netUnitPrice));
-  const adjustment = sum((line.allowancesCharges ?? []).map(signed));
-  return divide(add(gross, multiply(adjustment, base)), base, { scale: 2, mode: MODE });
+  return base;
 }
 
 const vatKey = (category: VatCategory, rate: number) => `${category}@${rate}`;
@@ -102,9 +108,11 @@ export function computeInvoice(invoice: Invoice): ComputedInvoice {
   // Every write path computes first: an rc.1 invoice is named here, field by field, not crashed on.
   refuseRc1Fields(invoice);
   const stated = invoice.totals;
-  const lineNets = invoice.lines.map((line, i) =>
-    asStated(line.totals?.net, () => lineNet(priced(line, i), i)),
-  );
+  // Every line, a stated net or not: its price base is written either way.
+  const lineNets = invoice.lines.map((line, i) => {
+    priceBase(line, i);
+    return asStated(line.totals?.net, () => lineNet(priced(line, i), i));
+  });
   const lineTotal = asStated(stated?.lineTotal, () => cents(sum(lineNets)));
 
   const docAC = invoice.allowancesCharges ?? [];

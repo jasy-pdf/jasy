@@ -80,6 +80,8 @@ describe("the pre-flight answers in sentences, never with an exception", () => {
       "lines[0].priceBaseQuantity 1e-11 is 0 at 10 decimals - a price cannot be per nothing.",
     ]);
     expect(() => write(invoice)).toThrow(/a price cannot be per nothing/);
+    const stated: Invoice = { ...invoice, lines: [{ ...line, totals: { net: 10 } }] };
+    expect(() => write(stated)).toThrow(/a price cannot be per nothing/);
     expect(() =>
       write({ ...hardInvoice, lines: [{ ...line, priceBaseQuantity: 1e-10 }] }),
     ).not.toThrow();
