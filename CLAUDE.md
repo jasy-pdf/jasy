@@ -472,8 +472,10 @@ for weeks on an invoice described as "every field the parser handles" and could 
 a field the parser did not handle. Exhaustive fixtures are shaped by the MODEL and TESTED as exhaustive
 (`fixture-is-maximal`); every symmetry test (paper↔XML, CII↔UBL, write↔read) runs against that one.
 
-**`fixture-is-maximal` matches a field NAME anywhere in the file.** Known weakness, unfixed:
-`baseAmount`/`percent` passed vacuously once `cashDiscounts` introduced those names.
+**Check a field by its PATH, from the register, never by its name.** `fixture-is-maximal` once matched
+a field name anywhere in the file, and `baseAmount`/`percent` passed vacuously once `cashDiscounts`
+used those names. And a reader is checked by the MODEL it returns, not by the bytes it writes again: a
+value left raw (`#AAI#text` as note text) round-trips to the same bytes.
 
 **Comments describe what breaks on the NEXT grab, not what broke on the last one.** Bug archaeology
 ("this looked for the wrong tag", "it was silence for a day") belongs here or in git, never in source.
@@ -574,6 +576,12 @@ enforces it (`skonto.ts` for "Skonto is not an allowance"), and everywhere else 
   exception to "per render": kept process-wide (successes only), one CDN file per emoji.
 - **Font URLs resolve at REGISTRATION**, like a file path - a dead link fails on the line that asked.
   15 s timeout, 32 MB ceiling enforced while the body arrives, `FontUrlError`.
+- **A public field is only ever ADDED.** Users' code is written against every option and every
+  `Invoice` field; one that is renamed, moved or narrowed breaks all of it on an update nobody expects
+  to break (a `^` range takes the next rc by itself). New capability is a new optional field. The one
+  exception is a change of the standard itself, and that is Flo's call first. It happened once:
+  `@jasy/e-invoice` rc.2 reshaped 40 fields; `src/migration.ts` names each, and
+  `tests/model/api.test.ts` freezes the fields so it cannot happen again unnoticed.
 - **Element constructors take one options object; renderers read `getProps()`, never privates;
   content operators live only in `PdfBackend` and the field faces.**
 

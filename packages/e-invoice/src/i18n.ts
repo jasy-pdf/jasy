@@ -36,12 +36,28 @@ export interface InvoiceLabels {
   deliveryLocation: string;
   orderLine: string;
   originCountry: string;
+  /** BT-158 / BG-32 - what the item is classified as, and its attributes. */
+  classification: string;
+  /** BT-148 - the price before the price discount (BT-147). */
+  grossPrice: string;
+  /** BT-16 / BT-15 - the despatch and receiving advice this invoice refers to. */
+  despatchAdvice: string;
+  receivingAdvice: string;
+  /** BG-11 - who settles the seller's VAT in the buyer's country. */
+  taxRepresentative: string;
+  /** BT-7, or BT-8: what the tax point is, as one of the three UNTDID 2005 codes EN 16931 allows. */
+  taxPoint: string;
+  taxPointCodes: Record<"3" | "35" | "432", string>;
+  /** BG-18 */
+  card: string;
   /** BT-111 - the VAT total in the accounting currency, when that is a different one. */
   vatIn: string;
   amountDue: string;
   payment: string;
   payableBy: string;
   bankDetails: string;
+  /** BT-84 when it is not an IBAN. */
+  accountNumber: string;
   remittance: string;
   invoiceNumber: string;
   invoiceDate: string;
@@ -110,11 +126,20 @@ const de: InvoiceLabels = {
   deliveryLocation: "Lieferort-Nr.",
   orderLine: "Bestellposition",
   originCountry: "Ursprungsland",
+  classification: "Klassifikation",
+  grossPrice: "Bruttopreis",
+  despatchAdvice: "Versandanzeige",
+  receivingAdvice: "Wareneingangsmeldung",
+  taxRepresentative: "Steuerlicher Vertreter",
+  taxPoint: "Steuerzeitpunkt",
+  taxPointCodes: { "3": "Rechnungsdatum", "35": "Lieferdatum", "432": "Zahlungsdatum" },
+  card: "Zahlungskarte",
   vatIn: "USt in",
   amountDue: "Zahlbetrag",
   payment: "Zahlung",
   payableBy: "Zahlbar bis",
   bankDetails: "Bankverbindung",
+  accountNumber: "Kontonr.",
   remittance: "Verwendungszweck",
   invoiceNumber: "Rechnungsnummer",
   invoiceDate: "Rechnungsdatum",
@@ -179,11 +204,20 @@ const en: InvoiceLabels = {
   deliveryLocation: "Location no.",
   orderLine: "Order line",
   originCountry: "Country of origin",
+  classification: "Classification",
+  grossPrice: "Gross price",
+  despatchAdvice: "Despatch advice",
+  receivingAdvice: "Receiving advice",
+  taxRepresentative: "Tax representative",
+  taxPoint: "Tax point",
+  taxPointCodes: { "3": "Invoice date", "35": "Delivery date", "432": "Date of payment" },
+  card: "Payment card",
   vatIn: "VAT in",
   amountDue: "Amount due",
   payment: "Payment",
   payableBy: "Payable by",
   bankDetails: "Bank details",
+  accountNumber: "Account no.",
   remittance: "Reference",
   invoiceNumber: "Invoice no.",
   invoiceDate: "Invoice date",
@@ -248,11 +282,20 @@ const fr: InvoiceLabels = {
   deliveryLocation: "N° de lieu",
   orderLine: "Ligne de commande",
   originCountry: "Pays d'origine",
+  classification: "Classification",
+  grossPrice: "Prix brut",
+  despatchAdvice: "Avis d'expédition",
+  receivingAdvice: "Avis de réception",
+  taxRepresentative: "Représentant fiscal",
+  taxPoint: "Fait générateur de la TVA",
+  taxPointCodes: { "3": "Date de facture", "35": "Date de livraison", "432": "Date de paiement" },
+  card: "Carte de paiement",
   vatIn: "TVA en",
   amountDue: "Net à payer",
   payment: "Paiement",
   payableBy: "À payer avant le",
   bankDetails: "Coordonnées bancaires",
+  accountNumber: "N° de compte",
   remittance: "Référence",
   invoiceNumber: "N° de facture",
   invoiceDate: "Date de facture",
@@ -306,7 +349,7 @@ export function resolveLabels(
 export interface Formatters {
   /** A currency amount, e.g. de → "1.234,56 €", en → "€1,234.56". */
   money(value: Decimal): string;
-  /** A unit price: like `money`, but with up to four decimals when it has them ("1,505 €"). */
+  /** A unit price: like `money`, but with every decimal it has ("1,505 €"). */
   price(value: Decimal): string;
   /**
    * The same, in a currency that is NOT the document's - only BT-111 needs this. `money` binds
@@ -339,7 +382,8 @@ export function makeFormatters(locale: Locale = "de", currency: string): Formatt
     style: "currency",
     currency,
     minimumFractionDigits: 2,
-    maximumFractionDigits: 4,
+    // A price keeps every decimal it was stated with (money.ts unitPrice).
+    maximumFractionDigits: 20,
   });
   const number = new Intl.NumberFormat(tag, { maximumFractionDigits: 2 });
   const percent = new Intl.NumberFormat(tag, { style: "percent", maximumFractionDigits: 2 });

@@ -1,10 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-import { toUBL } from "../src/ubl";
-import { computeInvoice } from "../src/compute";
-import { Invoice } from "../src/invoice";
-import { maximalInvoice } from "./support/maximal";
+import { toUBL } from "../src/ubl.ts";
+import { computeInvoice } from "../src/compute.ts";
+import { Invoice } from "../src/invoice.ts";
+import { maximalInvoice } from "./support/maximal.ts";
+import { readSchema } from "./support/ubl-schema.ts";
 
 /**
  * UBL element order, checked against the VENDORED OASIS schema - the twin of `cii-order.test.ts`.
@@ -16,39 +15,6 @@ import { maximalInvoice } from "./support/maximal";
  *
  * As in the CII twin, the expected order is DERIVED from the schema, never copied into this file.
  */
-
-const SCHEMA_DIRS = [
-  join(__dirname, "..", "schema", "ubl", "maindoc"),
-  join(__dirname, "..", "schema", "ubl", "common"),
-];
-
-function readSchema(): { typeOf: Map<string, string>; orderOf: Map<string, string[]> } {
-  const typeOf = new Map<string, string>();
-  const orderOf = new Map<string, string[]>();
-  const strip = (s: string) => s.replace(/^[a-z]+:/i, "");
-
-  for (const dir of SCHEMA_DIRS) {
-    for (const file of readdirSync(dir)
-      .filter((f) => f.endsWith(".xsd"))
-      .sort()) {
-      const xsd = readFileSync(join(dir, file), "utf8");
-
-      // UBL declares elements globally and REFERENCES them inside a type, unlike the CII schema.
-      for (const m of xsd.matchAll(/<xsd?:element[^>]*\sname="(\w+)"[^>]*\stype="([\w:]+)"/g)) {
-        if (!typeOf.has(m[1])) typeOf.set(m[1], strip(m[2]));
-      }
-      for (const m of xsd.matchAll(
-        /<xsd?:complexType name="(\w+)">([\s\S]*?)<\/xsd?:complexType>/g,
-      )) {
-        const children = [...m[2].matchAll(/<xsd?:element[^>]*\sref="[\w]+:(\w+)"/g)].map(
-          (e) => e[1],
-        );
-        if (children.length > 0) orderOf.set(m[1], children);
-      }
-    }
-  }
-  return { typeOf, orderOf };
-}
 
 /** Every element that has children, as (parent name, child names in document order). */
 function parentsOf(xml: string): { parent: string; children: string[] }[] {

@@ -10,11 +10,13 @@ import {
   type Decimal,
 } from "@jasy/decy";
 import { acAmount } from "./allowance.ts";
+import { refuseRc1Fields } from "./migration.ts";
 import { cents, MODE, unitPrice } from "./money.ts";
-import {
-  AllowanceCharge,
+import type {
   Invoice,
   InvoiceLine,
+  LineAllowanceCharge,
+  LineVat,
   VatCategory,
   VatExemptionReason,
 } from "./invoice.ts";
@@ -23,6 +25,9 @@ import {
 // (BR-CO-*) hold by construction. Exact decimals throughout (see `money.ts`); EN 16931 rounds in
 // two places only - each line net (BT-131) and each VAT group's tax (BT-117) - and every total is
 // an exact sum of those.
+//
+// What the invoice STATES is taken as stated and only the rest derived: a received invoice bills
+// what it says, converted or drawn, even a cent off our arithmetic. One we write states nothing.
 
 /** One VAT breakdown group (BG-23), keyed by category + rate. */
 export interface VatBreakdownEntry {
@@ -49,14 +54,31 @@ export interface ComputedInvoice {
 }
 
 /** An allowance/charge with its sign: what it does to the amount it sits on. */
-const signed = (ac: AllowanceCharge): Decimal =>
+const signed = (ac: LineAllowanceCharge): Decimal =>
   ac.isCharge ? acAmount(ac) : negate(acAmount(ac));
+
+/** A line with what its net amount is computed from. */
+export type PricedLine = InvoiceLine & { quantity: number; netUnitPrice: number; vat: LineVat };
+
+/**
+ * The line as `computeInvoice` needs it. A file read from Minimum or Basic WL may lack these, an
+ * invoice to write may not; the pre-flight names the gap before anything is written.
+ */
+export function priced(line: InvoiceLine, index: number): PricedLine {
+  const missing = [
+    line.quantity === undefined && "quantity (BT-129)",
+    line.netUnitPrice === undefined && "netUnitPrice (BT-146)",
+    line.vat === undefined && "vat (BG-30)",
+  ].filter(Boolean);
+  if (missing.length) throw new Error(`lines[${index}] has no ${missing.join(", ")}.`);
+  return line as PricedLine;
+}
 
 /**
  * Net amount of one line (BT-131): quantity x (price / base quantity) + charges - allowances,
  * rounded ONCE. Multiplying the adjustments by the base quantity keeps the division last.
  */
-function lineNet(line: InvoiceLine): Decimal {
+function lineNet(line: PricedLine): Decimal {
   const base = fromNumber(
     line.priceBaseQuantity && line.priceBaseQuantity > 0 ? line.priceBaseQuantity : 1,
   );
@@ -67,13 +89,72 @@ function lineNet(line: InvoiceLine): Decimal {
 
 const vatKey = (category: VatCategory, rate: number) => `${category}@${rate}`;
 
-export function computeInvoice(invoice: Invoice): ComputedInvoice {
-  const lineNets = invoice.lines.map(lineNet);
-  const lineTotal = cents(sum(lineNets));
+/** The stated amount, or the derived one when nothing is stated. */
+const asStated = (value: number | undefined, derive: () => Decimal): Decimal =>
+  value === undefined ? derive() : cents(value);
 
-  const docAC: AllowanceCharge[] = invoice.allowancesCharges ?? [];
-  const allowanceTotal = cents(sum(docAC.filter((a) => !a.isCharge).map(acAmount)));
-  const chargeTotal = cents(sum(docAC.filter((a) => a.isCharge).map(acAmount)));
+export function computeInvoice(invoice: Invoice): ComputedInvoice {
+  // Every write path computes first: an rc.1 invoice is named here, field by field, not crashed on.
+  refuseRc1Fields(invoice);
+  const stated = invoice.totals;
+  const lineNets = invoice.lines.map((line, i) =>
+    asStated(line.totals?.net, () => lineNet(priced(line, i))),
+  );
+  const lineTotal = asStated(stated?.lineTotal, () => cents(sum(lineNets)));
+
+  const docAC = invoice.allowancesCharges ?? [];
+  const allowanceTotal = asStated(stated?.allowanceTotal, () =>
+    cents(sum(docAC.filter((a) => !a.isCharge).map(acAmount))),
+  );
+  const chargeTotal = asStated(stated?.chargeTotal, () =>
+    cents(sum(docAC.filter((a) => a.isCharge).map(acAmount))),
+  );
+  const vatBreakdown = stated?.vatBreakdown?.length
+    ? stated.vatBreakdown.map((g): VatBreakdownEntry => {
+        const exemption = invoice.vatExemptionReasons?.[g.category];
+        return {
+          category: g.category,
+          ratePercent: g.ratePercent ?? 0,
+          taxableAmount: cents(g.taxableAmount),
+          taxAmount: cents(g.taxAmount),
+          ...(exemption ? { exemption } : {}),
+        };
+      })
+    : vatGroups(invoice, lineNets);
+
+  const taxBasisTotal = asStated(stated?.taxBasisTotal, () =>
+    add(subtract(lineTotal, allowanceTotal), chargeTotal),
+  );
+  const taxTotal = asStated(stated?.taxTotal, () =>
+    cents(sum(vatBreakdown.map((g) => g.taxAmount))),
+  );
+  const grandTotal = asStated(stated?.grandTotal, () => add(taxBasisTotal, taxTotal));
+  const paidAmount = cents(invoice.paidAmount ?? 0);
+  // BT-114 is ADDED, per EN 16931: it moves the PAYABLE, not the invoice total. The CII XSD puts
+  // the element before the grand total, which reads as though it moved that instead - it does not.
+  const roundingAmount = cents(invoice.roundingAmount ?? 0);
+  const duePayable = asStated(stated?.duePayable, () =>
+    add(subtract(grandTotal, paidAmount), roundingAmount),
+  );
+
+  return {
+    lineNets,
+    lineTotal,
+    allowanceTotal,
+    chargeTotal,
+    taxBasisTotal,
+    taxTotal,
+    grandTotal,
+    paidAmount,
+    roundingAmount,
+    duePayable,
+    vatBreakdown,
+  };
+}
+
+/** BG-23 derived: the line nets and document allowances and charges, by category and rate. */
+function vatGroups(invoice: Invoice, lineNets: Decimal[]): VatBreakdownEntry[] {
+  const docAC = invoice.allowancesCharges ?? [];
 
   // BG-23: group by (category, rate). Taxable = matching line nets +- matching document-level
   // allowances/charges, each already to the cent, so the sum is exact.
@@ -91,13 +172,14 @@ export function computeInvoice(invoice: Invoice): ComputedInvoice {
     return group;
   };
   invoice.lines.forEach((line, i) => {
+    if (!line.vat) throw new Error(`lines[${i}] has no vat (BG-30).`);
     groupFor(line.vat.category, line.vat.ratePercent ?? 0).parts.push(lineNets[i]!);
   });
   docAC.forEach((ac) => {
     groupFor(ac.vat.category, ac.vat.ratePercent ?? 0).parts.push(signed(ac));
   });
 
-  const vatBreakdown: VatBreakdownEntry[] = [...groups.values()].map((g) => {
+  return [...groups.values()].map((g) => {
     const taxableAmount = cents(sum(g.parts));
     const exemption = invoice.vatExemptionReasons?.[g.category];
     return {
@@ -108,27 +190,4 @@ export function computeInvoice(invoice: Invoice): ComputedInvoice {
       ...(exemption ? { exemption } : {}),
     };
   });
-
-  const taxBasisTotal = add(subtract(lineTotal, allowanceTotal), chargeTotal);
-  const taxTotal = cents(sum(vatBreakdown.map((g) => g.taxAmount)));
-  const grandTotal = add(taxBasisTotal, taxTotal);
-  const paidAmount = cents(invoice.paidAmount ?? 0);
-  // BT-114 is ADDED, per EN 16931: it moves the PAYABLE, not the invoice total. The CII XSD puts
-  // the element before the grand total, which reads as though it moved that instead - it does not.
-  const roundingAmount = cents(invoice.roundingAmount ?? 0);
-  const duePayable = add(subtract(grandTotal, paidAmount), roundingAmount);
-
-  return {
-    lineNets,
-    lineTotal,
-    allowanceTotal,
-    chargeTotal,
-    taxBasisTotal,
-    taxTotal,
-    grandTotal,
-    paidAmount,
-    roundingAmount,
-    duePayable,
-    vatBreakdown,
-  };
 }

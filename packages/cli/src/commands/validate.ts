@@ -17,7 +17,7 @@ const red = (s: string): string => paint("31", s);
 const dim = (s: string): string => paint("2", s);
 const bold = (s: string): string => paint("1", s);
 
-export function validateCommand(args: string[]): void {
+export async function validateCommand(args: string[]): Promise<void> {
   const file = args.find((a) => !a.startsWith("-"));
   const verbose = args.includes("-v") || args.includes("--verbose");
   const json = args.includes("--json");
@@ -42,7 +42,7 @@ export function validateCommand(args: string[]): void {
     return;
   }
 
-  const read = readInvoice(bytes);
+  const read = await readInvoice(bytes);
 
   // XML business rules (Schematron) - EN 16931, plus the XRechnung BR-DE delta when it's an XRechnung.
   // The rule set is picked automatically from what detect() found (syntax + CIUS).

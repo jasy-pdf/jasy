@@ -2,12 +2,21 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { basename, resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createScreen, createDraw, createInputManager, type RGB } from "@jano-editor/ui";
-import { equals, toDecimalString as money } from "@jasy/decy";
 import { readInvoice, type ReadResult } from "../core/read.js";
 import { describeInvoice } from "../core/detect.js";
 import { checkPdfA3, type PdfaReport } from "../core/pdfa.js";
 import { validateInvoiceXml, profileFor, type ValidationReport } from "../core/validate.js";
-import { exportInvoice, detailLines, lineDetailLines, type ExportFormat } from "../core/export.js";
+import {
+  exportInvoice,
+  detailLines,
+  lineDetailLines,
+  lineNet,
+  summary,
+  shown,
+  dueDiffers,
+  UNKNOWN_TOTALS,
+  type ExportFormat,
+} from "../core/export.js";
 import { detectTools } from "../core/verapdf.js";
 import { openFileDialog } from "./file-open.js";
 
@@ -116,32 +125,39 @@ export function launchTui(): void {
 
     // the parsed invoice itself (number, parties, lines, totals)
     const inv = read.invoice;
-    if (inv && read.totals) {
+    if (inv) {
       const t = read.totals;
+      const s = summary(inv, t);
       rows.push({ text: fit(inv.number, w - 16), fg: INK, status: inv.issueDate, statusFg: MUTED });
       rows.push({ text: fit(`${inv.seller.name}  →  ${inv.buyer.name}`, w - 6), fg: MUTED });
       rows.push({ text: "", fg: MUTED });
       for (const [i, l] of inv.lines.entries()) {
         rows.push({
-          text: fit(`${l.quantity} ${l.unit}  ${l.name}`, w - 14),
+          text: fit(
+            `${[l.quantity, l.unit].filter((v) => v !== undefined).join(" ")}  ${l.name}`,
+            w - 14,
+          ),
           fg: INK,
-          status: money(t.lineNets[i]),
+          status: lineNet(t, inv, i),
           statusFg: MUTED,
         });
         for (const sub of lineDetailLines(l))
           rows.push({ text: fit(`    ${sub}`, w - 6), fg: MUTED });
       }
       rows.push({
-        text: `net ${money(t.taxBasisTotal)}   VAT ${money(t.taxTotal)}`,
+        text: `net ${shown(s.net)}   VAT ${shown(s.vat)}`,
         fg: MUTED,
-        status: `${money(t.grandTotal)} ${inv.currency}`,
+        status: `${shown(s.gross)} ${inv.currency}`,
         statusFg: INK,
       });
-      if (!equals(t.duePayable, t.grandTotal)) {
+      if (Object.values(s).includes(undefined)) {
+        rows.push({ text: fit(UNKNOWN_TOTALS, w - 6), fg: YELLOW, status: "", statusFg: MUTED });
+      }
+      if (dueDiffers(s)) {
         rows.push({
           text: "due",
           fg: MUTED,
-          status: `${money(t.duePayable)} ${inv.currency}`,
+          status: `${shown(s.due)} ${inv.currency}`,
           statusFg: INK,
         });
       }
@@ -151,6 +167,10 @@ export function launchTui(): void {
         rows.push({ text: "", fg: MUTED });
         for (const line of details) rows.push({ text: fit(line, w - 6), fg: MUTED });
       }
+      rows.push({ text: "", fg: MUTED });
+    } else if (read.error) {
+      // Why the file is no invoice, as the reader says it.
+      rows.push({ text: fit(read.error, w - 6), fg: ERR });
       rows.push({ text: "", fg: MUTED });
     }
 
@@ -216,7 +236,7 @@ export function launchTui(): void {
 
     const header = buildHeader(w); // pinned
     const body = buildBody(w); // scrollable
-    const canExport = !!(loaded?.read.invoice && loaded.read.totals);
+    const canExport = !!loaded?.read.invoice;
 
     // the crane sits above the box - only on the true start screen (nothing loaded) and only if it fits
     const showCrane =
@@ -296,7 +316,7 @@ export function launchTui(): void {
 
   function exportTo(format: ExportFormat): void {
     const inv = loaded?.read.invoice;
-    if (!inv || !loaded?.read.totals) return;
+    if (!inv || !loaded) return;
     const name = `${inv.number.replace(/[^\w.-]+/g, "_")}.${format === "txt" ? "txt" : format}`;
     try {
       writeFileSync(resolve(process.cwd(), name), exportInvoice(inv, loaded.read.totals, format));
@@ -314,7 +334,7 @@ export function launchTui(): void {
       scroll = 0;
       try {
         const bytes = readFileSync(chosen);
-        const read = readInvoice(bytes);
+        const read = await readInvoice(bytes);
         const pdfa = read.isPdf ? checkPdfA3(bytes) : null;
         let rules: ValidationReport | null = null;
         if (read.meta.syntax !== "unknown") {

@@ -1,37 +1,61 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { BINDINGS } from "../src/model/binding.ts";
+import { computeInvoice } from "../src/compute.ts";
+import { toCII } from "../src/cii.ts";
+import { toUBL } from "../src/ubl.ts";
+import { complete } from "../src/write/complete.ts";
+import { readInvoice } from "../src/read/read-invoice.ts";
+import { maximalInvoice } from "./support/maximal.ts";
 
 /**
- * `maximalInvoice` claims to set EVERY field of the model. This checks the claim.
- *
- * It exists because the claim was once false: a second fixture of the same name, used by the order
- * tests, was missing six field names - `reasonCode` and `vatExemptionReasons` among them. A fixture
- * that is "maximal" by NAME quietly stops covering what it is supposed to cover, and every test
- * built on it goes green for the wrong reason.
+ * `maximalInvoice` claims to set EVERY term of EN 16931. This checks the claim against the register,
+ * on the values themselves: a field counts when the fixture SETS it, not when its name appears in
+ * the file. A fixture that is "maximal" by name quietly stops covering what it should, and every
+ * symmetry test built on it goes green for the wrong reason.
  */
 
 const read = (rel: string) => readFileSync(join(__dirname, "..", rel), "utf8");
 
-/** Every property name declared in the invoice model, at any nesting level. */
-function modelFields(): string[] {
-  const source = read("src/invoice.ts");
-  const names = [...source.matchAll(/^\s{2}(\w+)\??:/gm)].map((m) => m[1]);
-  return [...new Set(names)];
+/** BT-48 and BT-63 are VAT ids; the element they share reads a tax number too, which is Extended. */
+const NOT_EN = new Set(["buyer.taxNumber", "sellerTaxRepresentative.taxNumber"]);
+
+/** Every model field an EN 16931 term is bound to, `[]` kept. */
+const EN_FIELDS: string[] = [
+  ...new Set(
+    [...BINDINGS.values()].flatMap((rows) =>
+      rows.flatMap(({ term, binding }) =>
+        "path" in binding && term.enCardinality ? binding.path.split(" | ") : [],
+      ),
+    ),
+  ),
+]
+  .filter((field) => !NOT_EN.has(field))
+  .sort();
+
+/** The fields `value` sets; a VAT category key of `vatExemptionReasons` reads as the field itself. */
+function setFields(value: unknown, path = "", out = new Set<string>()): Set<string> {
+  if (value === undefined) return out;
+  if (Array.isArray(value)) value.forEach((v) => setFields(v, `${path}[]`, out));
+  else if (value && typeof value === "object" && !(value instanceof Uint8Array)) {
+    for (const [key, child] of Object.entries(value))
+      setFields(child, path ? `${path}.${key}` : key, out);
+  } else out.add(path.replace(/^vatExemptionReasons\.[A-Z]+\./, "vatExemptionReasons."));
+  return out;
 }
 
-describe("the maximal fixture really is maximal", () => {
-  const fixture = read("tests/support/maximal.ts");
-  const fields = modelFields();
+const computed = computeInvoice(maximalInvoice);
+const written = setFields(complete(maximalInvoice, computed, "en16931"));
 
-  it("found the model at all", () => {
-    expect(fields.length).toBeGreaterThan(50);
-    expect(fields).toContain("vatExemptionReasons");
-    expect(fields).toContain("reasonCode");
+describe("the maximal fixture really is maximal", () => {
+  it("found the register at all", () => {
+    expect(EN_FIELDS.length).toBeGreaterThan(150);
+    expect(EN_FIELDS).toContain("vatExemptionReasons.code");
   });
 
-  it.each(fields)("sets %s", (field) => {
-    expect(new RegExp(`\\b${field}\\b`).test(fixture)).toBe(true);
+  it.each(EN_FIELDS)("sets %s", (field) => {
+    expect(written.has(field)).toBe(true);
   });
 
   it("is the only one of its kind", () => {
@@ -44,5 +68,26 @@ describe("the maximal fixture really is maximal", () => {
       expect(read(file), file).toContain("support/maximal");
       expect(read(file), file).not.toMatch(/const maximal(Invoice)?\s*:\s*Invoice\s*=\s*\{/);
     }
+  });
+});
+
+describe("every EN term of it comes back out of both syntaxes", () => {
+  it("CII", async () => {
+    const back = setFields((await readInvoice(toCII(maximalInvoice, computed))).invoice);
+    expect(EN_FIELDS.filter((field) => !back.has(field))).toEqual([]);
+  });
+
+  it("UBL, but for what it has no element for", async () => {
+    const back = setFields((await readInvoice(toUBL(maximalInvoice, computed))).invoice);
+    expect(EN_FIELDS.filter((field) => !back.has(field))).toEqual([
+      // Factur-X's own details of a term (the register's -0 / -1 rows).
+      "buyer.contacts[].department",
+      "lines[].grossPrice.baseQuantity.unit",
+      "lines[].grossPrice.baseQuantity.value",
+      // UBL tells an IBAN by its shape; MARK-IBAN has none and reads back as an account number.
+      "payment.means[].account.iban",
+      "project.name",
+      "seller.contacts[].department",
+    ]);
   });
 });

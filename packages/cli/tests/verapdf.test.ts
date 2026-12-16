@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseVeraReport } from "../src/core/verapdf";
+import { parseVeraReport } from "../src/core/verapdf.ts";
 
 // real veraPDF 1.30 `--format xml` shapes (captured from live runs)
 const PASS = `<report><jobs><job><validationReport jobEndStatus="normal" profileName="PDF/A-3b validation profile" statement="PDF file is compliant with Validation Profile requirements." isCompliant="true"><details passedRules="146" failedRules="0" passedChecks="3745" failedChecks="0"></details></validationReport></job></jobs></report>`;

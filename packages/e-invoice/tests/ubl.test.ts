@@ -1,24 +1,23 @@
 import { describe, it, expect } from "vitest";
-import { toUBL } from "../src/ubl";
-import { computeInvoice } from "../src/compute";
-import { Invoice } from "../src/invoice";
+import { toUBL } from "../src/ubl.ts";
+import { computeInvoice } from "../src/compute.ts";
+import { Invoice } from "../src/invoice.ts";
 
 const invoice: Invoice = {
   number: "RE-1",
   issueDate: "2026-06-18",
   currency: "EUR",
-  dueDate: "2026-07-02",
   buyerReference: "04011000-12345-34",
   seller: {
     name: "Muster GmbH",
     vatId: "DE123456789",
-    electronicAddress: "rechnung@muster.de",
+    electronicAddress: { id: "rechnung@muster.de", scheme: "EM" },
     address: { line1: "Hauptstr. 1", city: "Berlin", postCode: "10115", country: "DE" },
-    contact: { name: "Erika", phone: "+49 30 1", email: "k@muster.de" },
+    contacts: [{ name: "Erika", phone: "+49 30 1", email: "k@muster.de" }],
   },
   buyer: {
     name: "Amt",
-    electronicAddress: "amt@bund.de",
+    electronicAddress: { id: "amt@bund.de", scheme: "EM" },
     address: { line1: "Weg 5", city: "Bonn", postCode: "53113", country: "DE" },
   },
   lines: [
@@ -30,7 +29,10 @@ const invoice: Invoice = {
       vat: { category: "S", ratePercent: 19 },
     },
   ],
-  payment: { iban: "DE02120300000000202051" },
+  payment: {
+    means: [{ code: "58", account: { iban: "DE02120300000000202051" } }],
+    terms: [{ dueDate: "2026-07-02" }],
+  },
 };
 
 describe("toUBL", () => {
@@ -56,7 +58,7 @@ describe("a line's object reference (BT-128)", () => {
   it("carries type code 130, or PEPPOL-EN16931-R101 rejects the invoice", () => {
     const withRef: Invoice = {
       ...invoice,
-      lines: [{ ...invoice.lines[0]!, objectRef: "OBJ-7" }],
+      lines: [{ ...invoice.lines[0]!, objectRefs: [{ id: "OBJ-7" }] }],
     };
     expect(toUBL(withRef, computeInvoice(withRef))).toContain(
       "<cac:DocumentReference><cbc:ID>OBJ-7</cbc:ID><cbc:DocumentTypeCode>130</cbc:DocumentTypeCode></cac:DocumentReference>",

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { inflateRawSync } from "node:zlib";
 import { computeInvoice } from "@jasy/e-invoice";
-import { exportJson, exportText, exportXlsx, exportInvoice } from "../src/core/export";
+import { exportJson, exportText, exportXlsx, exportInvoice } from "../src/core/export.ts";
 
 /** Minimal ZIP reader: walk the local headers, inflate each part (method 8) - mirrors our writer. */
 function unzip(buf: Buffer): Record<string, string> {

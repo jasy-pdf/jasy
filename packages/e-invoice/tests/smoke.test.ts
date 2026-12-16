@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { renderPdf } from "@jasy/pdf";
-import { toCII, computeInvoice } from "../src/index";
+import { toCII, computeInvoice } from "../src/index.ts";
 
 describe("@jasy/e-invoice", () => {
   it("exposes its public API (compute + CII)", () => {

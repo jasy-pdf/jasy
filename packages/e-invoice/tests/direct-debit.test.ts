@@ -23,17 +23,16 @@ const base: Invoice = {
   seller: {
     name: "Muster GmbH",
     vatId: "DE123456789",
-    electronicAddress: "re@muster.invalid",
+    electronicAddress: { id: "re@muster.invalid", scheme: "EM" },
     address: { city: "Berlin", postCode: "10115", country: "DE" },
-    contact: { name: "A", phone: "1", email: "a@muster.invalid" },
+    contacts: [{ name: "A", phone: "1", email: "a@muster.invalid" }],
   },
   buyer: {
     name: "Kunde AG",
-    electronicAddress: "re@kunde.invalid",
+    electronicAddress: { id: "re@kunde.invalid", scheme: "EM" },
     address: { city: "München", postCode: "80331", country: "DE" },
   },
   delivery: { date: "2026-09-01" },
-  dueDate: "2026-09-23",
   lines: [
     {
       name: "Wartung",
@@ -44,12 +43,10 @@ const base: Invoice = {
     },
   ],
   payment: {
-    meansCode: "59", // SEPA direct debit
-    directDebit: {
-      mandateReference: "MND-2026-0042",
-      creditorId: "DE98ZZZ09999999999",
-      debitedIban: "DE02120300000000202051",
-    },
+    // SEPA direct debit
+    means: [{ code: "59", debitedAccount: { iban: "DE02120300000000202051" } }],
+    creditorId: "DE98ZZZ09999999999",
+    terms: [{ dueDate: "2026-09-23", mandateReference: "MND-2026-0042" }],
   },
 };
 
@@ -79,8 +76,7 @@ describe("CII puts the three fields in three different places", () => {
   it("emits the payment terms even when nothing but the mandate is set", () => {
     const bare: Invoice = {
       ...base,
-      dueDate: undefined,
-      payment: { meansCode: "59", directDebit: { mandateReference: "M-1" } },
+      payment: { means: [{ code: "59" }], terms: [{ mandateReference: "M-1" }] },
     };
     expect(toCII(bare, computeInvoice(bare))).toContain(
       "<ram:DirectDebitMandateID>M-1</ram:DirectDebitMandateID>",
@@ -130,7 +126,10 @@ describe("the paper tells the payer what is about to be collected", () => {
   });
 
   it("says nothing when the invoice is paid by transfer", async () => {
-    const transfer: Invoice = { ...base, payment: { meansCode: "58", iban: "DE02" } };
+    const transfer: Invoice = {
+      ...base,
+      payment: { means: [{ code: "58", account: { iban: "DE02" } }] },
+    };
     expect(await printed(transfer)).not.toContain("SEPA-Lastschrift");
   });
 });
@@ -143,24 +142,30 @@ describe("the pre-flight, including a rule that was wrong before", () => {
   });
 
   it("still demands one for a real credit transfer", () => {
-    const transfer: Invoice = { ...base, payment: { meansCode: "58" } };
+    const transfer: Invoice = { ...base, payment: { means: [{ code: "58" }] } };
     expect(xrechnungProblems(transfer).join(" ")).toContain("BT-84");
   });
 
   it("demands a mandate reference for a collection", () => {
-    const noMandate: Invoice = { ...base, payment: { meansCode: "59" } };
+    const noMandate: Invoice = { ...base, payment: { means: [{ code: "59" }] } };
     expect(xrechnungProblems(noMandate).join(" ")).toContain("BT-89");
   });
 
   it("does not ask for a mandate when nobody is collecting", () => {
-    const transfer: Invoice = { ...base, payment: { meansCode: "58", iban: "DE02" } };
+    const transfer: Invoice = {
+      ...base,
+      payment: { means: [{ code: "58", account: { iban: "DE02" } }] },
+    };
     expect(xrechnungProblems(transfer).join(" ")).not.toContain("BT-89");
   });
 });
 
 describe("absent means untouched", () => {
   it("adds nothing to either syntax", () => {
-    const plain: Invoice = { ...base, payment: { meansCode: "58", iban: "DE02" } };
+    const plain: Invoice = {
+      ...base,
+      payment: { means: [{ code: "58", account: { iban: "DE02" } }] },
+    };
     const c = computeInvoice(plain);
     expect(toCII(plain, c)).not.toContain("DirectDebitMandateID");
     expect(toCII(plain, c)).not.toContain("CreditorReferenceID");

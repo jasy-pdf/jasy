@@ -1,14 +1,14 @@
 import { beforeAll, describe, it, expect } from "vitest";
-import { defaultInvoiceTemplate, documentTitle } from "../src/template";
-import { computeInvoice } from "../src/compute";
-import { resolveLabels, makeFormatters } from "../src/i18n";
-import { Invoice } from "../src/invoice";
-import { printedText } from "./support/printed";
-import { maximalInvoice as maximal } from "./support/maximal";
-import { en16931Problems } from "../src/profile-check";
-import { renderZugferd } from "../src/render";
-import { toCII } from "../src/cii";
-import { toUBL } from "../src/ubl";
+import { defaultInvoiceTemplate, documentTitle } from "../src/template.ts";
+import { computeInvoice } from "../src/compute.ts";
+import { resolveLabels, makeFormatters } from "../src/i18n.ts";
+import { Invoice } from "../src/invoice.ts";
+import { printedText } from "./support/printed.ts";
+import { maximalInvoice as maximal } from "./support/maximal.ts";
+import { en16931Problems } from "../src/profile-check.ts";
+import { renderZugferd } from "../src/render.ts";
+import { toCII } from "../src/cii.ts";
+import { toUBL } from "../src/ubl.ts";
 
 /**
  * Every field that reaches the XML must reach the PAPER.
@@ -29,6 +29,14 @@ const NOT_PRINTED: Record<string, string> = {
   "MARK-SELLEREADDR":
     "BT-34 is a Peppol routing address, not correspondence - the contact email is printed",
   "MARK-BUYEREADDR": "BT-49, same reason as BT-34",
+  "MARK-PROCESS": "BT-23 names the business process for routing software, not for a reader",
+};
+
+/** Factur-X's own details of a term, which EN 16931's UBL binding has no element for. */
+const NOT_IN_UBL: Record<string, string> = {
+  "MARK-PROJECTNAME": "BT-11-0: UBL's ProjectReference holds the id only",
+  "MARK-SELLERDEPT": "BT-41-0: UBL's Contact has no department",
+  "MARK-BUYERDEPT": "BT-56-0: UBL's Contact has no department",
 };
 
 describe("every field that reaches the XML reaches the paper", () => {
@@ -77,7 +85,9 @@ describe.each([
   // the CII carried neither. Running it over BOTH generators is the second half of the lesson - the
   // first fixes went into cii.ts alone, and UBL quietly kept three of the same holes.
   const xml = generate(maximal, computeInvoice(maximal), "en16931");
-  const markers = [...new Set(JSON.stringify(maximal).match(/MARK-[A-Z0-9]+/g) ?? [])];
+  const markers = [...new Set(JSON.stringify(maximal).match(/MARK-[A-Z0-9]+/g) ?? [])].filter(
+    (m) => _syntax === "CII" || !(m in NOT_IN_UBL),
+  );
 
   it.each(markers)("emits %s", (marker) => {
     expect(xml).toContain(marker);
@@ -92,7 +102,7 @@ describe("the identifiers a zero-VAT category demands", () => {
     ({
       ...maximal,
       seller: { ...maximal.seller, vatId: undefined, taxNumber: undefined },
-      buyer: { ...maximal.buyer, vatId: undefined, legalRegistrationId: undefined },
+      buyer: { ...maximal.buyer, vatId: undefined, legalRegistration: undefined },
       allowancesCharges: undefined,
       vatExemptionReasons: { [category]: { text: "Grund" } },
       lines: [{ name: "Leistung", quantity: 1, unit: "C62", netUnitPrice: 100, vat: { category } }],
@@ -120,7 +130,7 @@ describe("the identifiers a zero-VAT category demands", () => {
       const ok = {
         ...invoice,
         seller: { ...invoice.seller, vatId: "DE123456789" },
-        buyer: { ...invoice.buyer, legalRegistrationId: "FN 123456a" },
+        buyer: { ...invoice.buyer, legalRegistration: { id: "FN 123456a" } },
       };
       expect(en16931Problems(ok)).toEqual([]);
     });
@@ -132,7 +142,7 @@ describe("the identifiers a zero-VAT category demands", () => {
       const notEnough = {
         ...invoice,
         seller: { ...invoice.seller, vatId: "DE123456789" },
-        buyer: { ...invoice.buyer, legalRegistrationId: "FN 123456a" },
+        buyer: { ...invoice.buyer, legalRegistration: { id: "FN 123456a" } },
       };
       expect(en16931Problems(notEnough).join(" ")).toMatch(/buyer VAT ID.*BT-48/);
     });
@@ -164,7 +174,7 @@ describe("the identifiers a zero-VAT category demands", () => {
     const onlyOnAdjustment = (isCharge: boolean): Invoice => ({
       ...maximal,
       seller: { ...maximal.seller, vatId: undefined, taxNumber: undefined },
-      buyer: { ...maximal.buyer, vatId: undefined, legalRegistrationId: undefined },
+      buyer: { ...maximal.buyer, vatId: undefined, legalRegistration: undefined },
       vatExemptionReasons: { AE: { text: "Reverse charge" } },
       lines: [
         {
@@ -195,7 +205,7 @@ describe("the identifiers a zero-VAT category demands", () => {
       ...maximal,
       allowancesCharges: undefined,
       vatExemptionReasons: undefined,
-      buyer: { ...maximal.buyer, vatId: undefined, legalRegistrationId: undefined },
+      buyer: { ...maximal.buyer, vatId: undefined, legalRegistration: undefined },
       lines: [
         {
           name: "L",

@@ -4,7 +4,6 @@ import { toCII } from "../src/cii.ts";
 import { toUBL } from "../src/ubl.ts";
 import { computeInvoice } from "../src/compute.ts";
 import { paymentTermsText } from "../src/skonto.ts";
-import { cents } from "../src/money.ts";
 import { defaultInvoiceTemplate } from "../src/template.ts";
 import { resolveLabels, makeFormatters } from "../src/i18n.ts";
 import { printedText } from "./support/printed.ts";
@@ -84,14 +83,9 @@ describe("a half cent rounds away from zero, in both syntaxes", () => {
   });
 
   it("a Skonto base keeps its half cent in the machine-readable line", () => {
-    expect(
-      paymentTermsText(
-        undefined,
-        [{ days: 14, percent: 2, baseAmount: 8.165 }],
-        "2026-10-15",
-        cents(0),
-      ),
-    ).toContain("BASISBETRAG=8.17#");
+    expect(paymentTermsText(undefined, [{ days: 14, percent: 2, baseAmount: 8.165 }])).toContain(
+      "BASISBETRAG=8.17#",
+    );
   });
 
   it("a stated tax total in another currency is written to the cent, not truncated", () => {
@@ -108,6 +102,7 @@ describe("a unit price is written as stated, not cut to two decimals", () => {
     [1.505, "1.505"],
     [12.199, "12.199"],
     [0.0001, "0.0001"],
+    [0.01146, "0.01146"], // KoSIT's own sample 03.04a: five decimals, not ours to round
   ])("%s", (price, written) => {
     const inv = one(1, price);
     expect(cii(inv)).toContain(ciiAmount("ChargeAmount", written));

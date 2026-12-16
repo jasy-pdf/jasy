@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { computeInvoice } from "@jasy/e-invoice";
 import type { Invoice } from "@jasy/e-invoice";
-import { detailLines, lineDetailLines, exportText } from "../src/core/export";
+import { detailLines, lineDetailLines, exportText, exportJson } from "../src/core/export.ts";
 import { maximalInvoice } from "../../e-invoice/tests/support/maximal.ts";
 
 /**
@@ -35,8 +35,8 @@ describe("every field the maximal invoice carries reaches the text", () => {
     ["Skonto, with its deadline", /Skonto\s+2% if paid by 2026-/],
     ["the second Skonto tier with its own base", /Skonto\s+1% if paid by/],
     ["the direct-debit mandate", /Direct debit\s+mandate MARK-MANDATE/],
-    ["the creditor id", /creditor MARK-CREDITORID/],
-    ["the debited account", /debited MARK-DEBITEDIBAN/],
+    ["the creditor id", /Creditor\s+MARK-CREDITORID/],
+    ["the debited account", /Debited\s+MARK-DEBITEDIBAN/],
     ["the preceding invoices", /Corrects\s+MARK-PRECEDING \(2026-06-30\), MARK-PRECEDING2/],
     ["an attachment with its file", /Attached\s+MARK-DOCDESC \(MARK-DOCREF\) - MARK-DOCFILE\.csv/],
     ["an attachment that is a link", /Attached\s+MARK-DOCREF2 - https:\/\/example\.invalid/],
@@ -72,7 +72,10 @@ describe("what is shown only when it is there", () => {
   });
 
   it("prints a note without a code when there is none", () => {
-    const noted = { ...base, notes: ["Danke.", "Bitte Rechnungsnummer angeben."] };
+    const noted = {
+      ...base,
+      notes: [{ text: "Danke." }, { text: "Bitte Rechnungsnummer angeben." }],
+    };
     const lines = detailLines(noted, computeInvoice(noted)).filter((l) => l.startsWith("Note"));
     expect(lines).toEqual(["Note         Danke.", "Note         Bitte Rechnungsnummer angeben."]);
   });
@@ -118,9 +121,63 @@ describe("the label column never glues onto its value", () => {
     // "Direct debit" is exactly as wide as the column; a pad alone would produce "Direct debitmandate".
     const dd: Invoice = {
       ...base,
-      payment: { meansCode: "59", directDebit: { mandateReference: "M-1" } },
+      payment: { means: [{ code: "59" }], terms: [{ mandateReference: "M-1" }] },
     };
     const line = detailLines(dd, computeInvoice(dd)).find((l) => l.startsWith("Direct debit"));
     expect(line).toBe("Direct debit mandate M-1");
+  });
+});
+
+describe("the totals are what the invoice states", () => {
+  it("shows a Minimum invoice's stated totals, not 0.00 from lines it does not have", () => {
+    const minimum: Invoice = {
+      ...base,
+      lines: [],
+      totals: { taxBasisTotal: 198, taxTotal: 37.62, grandTotal: 235.62, duePayable: 235.62 },
+    };
+    const text = exportText(minimum, computeInvoice(minimum));
+    expect(text).toMatch(/Total EUR\s+235\.62/);
+  });
+
+  it("shows a line's stated net, not our arithmetic from its price", () => {
+    const stated: Invoice = {
+      ...base,
+      lines: [{ ...base.lines[0]!, totals: { net: 100.02 } }],
+      totals: { grandTotal: 120 },
+    };
+    const text = exportText(stated, computeInvoice(stated));
+    expect(text).toMatch(/L\s+100\.02\n/);
+    expect(text).toMatch(/Total EUR\s+120\.00/);
+  });
+});
+
+describe("an invoice without lines (Minimum)", () => {
+  it("shows the totals it states and n/a for the rest, never a computed 0.00", () => {
+    const minimum: Invoice = { ...base, lines: [], totals: { grandTotal: 119, duePayable: 119 } };
+    const text = exportText(minimum, computeInvoice(minimum));
+    expect(text).toMatch(/Net\s+n\/a/);
+    expect(text).toMatch(/VAT\s+n\/a/);
+    expect(text).toMatch(/Total EUR\s+119\.00/);
+  });
+});
+
+describe("a total the invoice neither states nor lets us compute", () => {
+  // An Extended group line carries no VAT; without stated totals there is nothing to show.
+  const unknown: Invoice = { ...base, lines: [{ name: "Group", netUnitPrice: 100 }] };
+
+  it("is n/a in the text, never 0.00", () => {
+    expect(() => computeInvoice(unknown)).toThrow();
+    const text = exportText(unknown, undefined);
+    expect(text).toMatch(/Total EUR\s+n\/a/);
+    expect(text).not.toContain("0.00");
+  });
+
+  it("is null in JSON, not 0", () => {
+    expect(JSON.parse(exportJson(unknown, undefined)).totals).toMatchObject({
+      net: null,
+      vat: null,
+      gross: null,
+      due: null,
+    });
   });
 });

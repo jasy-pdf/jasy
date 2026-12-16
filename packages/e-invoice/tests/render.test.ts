@@ -1,20 +1,19 @@
 import { describe, it, expect } from "vitest";
-import { renderZugferd } from "../src/render";
-import { Invoice } from "../src/invoice";
-import { toCII } from "../src/cii";
-import { computeInvoice } from "../src/compute";
+import { renderZugferd } from "../src/render.ts";
+import { Invoice } from "../src/invoice.ts";
+import { toCII } from "../src/cii.ts";
+import { computeInvoice } from "../src/compute.ts";
 
 const invoice: Invoice = {
   number: "RE-2026-001",
   issueDate: "2026-06-17",
   currency: "EUR",
-  dueDate: "2026-07-01",
   buyerReference: "04011000-12345-34",
   period: { start: "2026-06-01", end: "2026-06-30" },
   seller: {
     name: "Muster GmbH",
     vatId: "DE123456789",
-    electronicAddress: "rechnung@muster.de",
+    electronicAddress: { id: "rechnung@muster.de", scheme: "EM" },
     address: { line1: "Hauptstr. 1", city: "Berlin", postCode: "10115", country: "DE" },
   },
   buyer: { name: "Kunde AG", address: { city: "München", postCode: "80331", country: "DE" } },
@@ -34,7 +33,10 @@ const invoice: Invoice = {
       vat: { category: "S", ratePercent: 7 },
     },
   ],
-  payment: { iban: "DE02120300000000202051", bic: "BYLADEM1001" },
+  payment: {
+    means: [{ code: "58", account: { iban: "DE02120300000000202051", bic: "BYLADEM1001" } }],
+    terms: [{ dueDate: "2026-07-01" }],
+  },
 };
 
 describe("renderZugferd", () => {
@@ -73,9 +75,9 @@ describe("renderZugferd", () => {
       ...invoice,
       seller: {
         ...invoice.seller,
-        contact: { name: "Max Muster", phone: "+49 30 123456", email: "max@muster.de" },
+        contacts: [{ name: "Max Muster", phone: "+49 30 123456", email: "max@muster.de" }],
       },
-      buyer: { ...invoice.buyer, electronicAddress: "einkauf@kunde.de" },
+      buyer: { ...invoice.buyer, electronicAddress: { id: "einkauf@kunde.de", scheme: "EM" } },
     };
     const pdf = Buffer.from(
       (await renderZugferd(xrechnung, { profile: "xrechnung" })).bytes,

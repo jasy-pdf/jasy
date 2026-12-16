@@ -7,10 +7,23 @@ pixel. Read this before touching anything here.
 
 ## The shape
 
-`src/invoice.ts` is the model and the public API; every field carries its `BT-` / `BG-` code in its
-own doc comment. `compute.ts` derives every total and the VAT breakdown - the user never types a sum,
-so the BR-CO total rules cannot fail. `cii.ts` and `ubl.ts` write the two syntaxes from the same
-model and the same computed figures. `template.ts` draws the paper. `profile-check.ts` is the
+ONE `Invoice` model for writing and reading (`src/model/`, re-exported by `src/invoice.ts`): every
+Factur-X Extended term at its place, each field with its `BT-` / `BG-` code. `compute.ts` derives every
+total and the VAT breakdown - the user never types a sum, so the BR-CO total rules cannot fail for an
+invoice we author. A received one keeps the figures it states (see the trap below).
+
+- **Write** (`src/write/`): `complete()` puts every derived value into the model (line ids, totals, VAT
+  groups, BT-83); `cii.ts` / `ubl.ts` then write it from the bindings (`model/binding.ts`,
+  `model/ubl-binding.ts`) in the order generated from the vendored XSDs (`model/cii-order.ts`,
+  `model/ubl-order.ts`, by `scripts/gen-*-order.mjs`). A field without a place in a syntax THROWS by name;
+  a new field needs a binding row, not writer code. Skonto stays tiers in the model; the writers fold
+  them into the BT-20 text (`foldSkonto`) and the reader unfolds them again.
+- **Read** (`src/read/`): `readInvoice(pdf | xml)` - the same bindings backwards; `warnings` with stable
+  codes, `extras` for what no standard defines. What it reads, written again, is `complete(invoice)`.
+  `due` (`due.ts`, `paymentDue`) gathers what the payer needs - amount, date, accounts, reference,
+  direct debit, Skonto - from the five groups the standard spreads it over.
+
+`template.ts` draws the paper. `profile-check.ts` is the
 pre-flight (`en16931Problems`, `xrechnungProblems`): plain sentences before the file exists. `render.ts`
 assembles the PDF/A-3. `skonto.ts`, `allowance.ts`, `attachment.ts` each own ONE derived thing.
 
@@ -31,14 +44,13 @@ The term LIST itself was compiled from knowledge and then cross-checked against 
 syntax binding (2026-09-11): two address-line-3 terms were missing and are in now; the register and
 Peppol name the same business terms. The crawl is one command away if the list ever changes.
 
-Deferred on purpose, documented in `invoice.ts`: tax representative (BG-11/12), payment card (BG-18),
-item attributes (BG-32), item classification (BT-158). Left for 1.1 on the board: BT-147/148 (list
-price with discount - a BG-27 line allowance already expresses the same money), BT-7/8 (VAT point
-date), BT-15/16 (receiving/despatch advice).
+Every EN 16931 term is modelled, written, read and printed; `fixture-is-maximal` derives the list
+from the register (`terms.ts`), not from memory.
 
 ## The schemas are the authority, not memory
 
-`schema/cii` (Factur-X 1.10.0 = ZUGFeRD 2.6.0) and `schema/ubl` (UBL 2.1) are vendored. **CII is sequence-bound**: a
+`schema/cii` (Factur-X 1.10.0 = ZUGFeRD 2.6.0, EN 16931), `schema/cii-extended` (the Extended XSD the
+order is generated from) and `schema/ubl` (UBL 2.1) are vendored. **CII is sequence-bound**: a
 correct element in the wrong slot is an invalid file, and the business-rule validator does not check
 sequence. `tests/cii-order.test.ts` and `tests/ubl-order.test.ts` DERIVE the expected order from the
 XSDs, never from a hand-typed list; they caught `AccountingCost` before `BuyerReference` and
@@ -88,22 +100,25 @@ with a reason. A value in the XML the paper does not show is a bug, not a decisi
 short exactly where EN 16931 rounds half away from zero (42.50 at 19 % gave 8.07 VAT). `money.ts` is
 the ONE boundary: every input number becomes a `@jasy/decy` Decimal there, from its shortest text, and
 `ComputedInvoice` is Decimal throughout. Rounding happens per line net (BT-131), per VAT group tax
-(BT-117) and for stated amounts - nowhere else. A unit price (BT-146) keeps up to FOUR decimals (the
-standard sets no limit; cutting `1.505` to `1.50` made the XML contradict its own line total) and the
-line net is computed from exactly the price written. Output is `toDecimalString`, never `toFixed`
+(BT-117) and for stated amounts - nowhere else. A unit price (BT-146) is kept AS STATED, at least two
+decimals (the standard sets no limit; KoSIT writes `0.01146`, and cutting `1.505` to `1.50` made the XML
+contradict its own line total); a derived line net is computed from exactly the price written. Output is `toDecimalString`, never `toFixed`
 (`(1.005).toFixed(2)` is `"1.00"`); the paper formats the same decimal TEXT through `Intl`.
 
 **Percent and amount can contradict.** An allowance may state both; the amount WINS (it is what the
 totals use) and `profile-check` reports the disagreement with both figures. Overruling the user
 silently would hide a typo.
 
-**`fixture-is-maximal` matches a field NAME anywhere in the file.** Known weakness, unfixed:
-`baseAmount`/`percent` passed vacuously once `cashDiscounts` introduced those names.
+**A received invoice is what it STATES.** Its totals and line nets are shown as written, never
+recomputed: a Minimum invoice has no lines, an Extended one may have group lines without quantity, and
+valid KoSIT samples state nets a cent off price x quantity. Whether the figures agree is BR-CO's
+question, checked against the stated line nets.
 
 ## The tests that guard, and what each one is for
 
-- **`fixture-is-maximal`** - `tests/support/maximal.ts` sets every field of the model, and this test
-  reads the model to prove it. Every symmetry test runs against THAT fixture and no other: a fixture
+- **`fixture-is-maximal`** - `tests/support/maximal.ts` sets every EN 16931 term, and this test proves
+  it against the register: every term's model path is SET in `complete(maximal)` and comes back from
+  both syntaxes (UBL minus its named gaps). Every symmetry test runs against THAT fixture and no other: a fixture
   shaped by the consumer cannot find what the consumer lacks (the CLI round-trip ran for weeks on
   one shaped by the parser and could never notice a missing field).
 - **`completeness`** - every field that reaches the XML reaches the paper.
@@ -113,8 +128,16 @@ silently would hide a typo.
 - **`exact-money`** - `tests/support/hard-numbers.ts` lands every derived figure on a half cent; the
   expected figures were worked out with integers, never with the code under test. Plus a sweep of
   every net amount 0.01-200.00 at 7 % and 19 %.
-- **`packages/cli/tests/parse.test.ts`** - `generate → parse → regenerate` is byte-identical against
-  `maximalInvoice`, both syntaxes. A field the writer learns and the reader does not fails here.
+- **`tests/model/api.test.ts`** - the `Invoice` fields users write against, frozen in
+  `api/invoice-fields.txt`: one that disappears or changes type fails. A new field is added by
+  `node scripts/gen-api.mjs`, and the file's diff must show only added lines. `api/rc1-fields.txt` is
+  what rc.1 took: each is unchanged or in the migration table.
+- **`tests/migration.test.ts`** - an rc.1 invoice (`tests/support/rc1-invoice.ts`, frozen) is refused
+  with every moved field named (`Rc1InvoiceError`), and moved as `src/migration.ts` says it writes what
+  rc.1 wrote (`tests/fixtures/rc1/`, produced by the rc.1 source).
+- **`tests/read/round-trip.test.ts`** - `readInvoice(write(x))` deep-equals `complete(x)`, both
+  syntaxes, plus the same bytes once more. Values, not only bytes: a reader that leaves `#AAI#text` raw
+  writes the same bytes again and would pass a byte check.
 
 ## How to verify - the three gates, and only one is ours
 
@@ -136,6 +159,9 @@ silently would hide a typo.
      must FAIL; `scripts/validators.mjs` (root) runs veraPDF, xmllint and the full KoSIT validator with
      the XRechnung configuration over them. Locally: the same two commands, with `VERAPDF`, `KOSIT_JAR`,
      `KOSIT_CONFIG` set (versions and checksums in `.github/workflows/pr.yml`).
+   - **Reading foreign invoices**: `scripts/read-corpus.mjs <dir>` reads every file and fails on an extra, a
+     warning or a value of the file it cannot find again in the model. CI runs it over the whole KoSIT
+     XRechnung test suite (pinned, checksummed); locally run it on the FeRD examples too.
    - **KoSIT reads CII against D16B, not Factur-X.** They differ: D16B holds ONE
      `InvoiceReferencedDocument`, Factur-X any number, so `toCII` refuses a second one for XRechnung. An
      XSD check against our vendored Factur-X schema does not find such a difference; KoSIT does.

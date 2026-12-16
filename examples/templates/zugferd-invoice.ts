@@ -7,20 +7,23 @@ import type { Invoice } from "@jasy/e-invoice";
 const invoice: Invoice = {
   number: "RE-2026-0142",
   issueDate: "2026-06-20",
-  dueDate: "2026-07-04",
   currency: "EUR",
   buyerReference: "PO-99213",
   notes: [
-    "Thank you for your business. Conformant ZUGFeRD invoice generated with @jasy/e-invoice.",
+    {
+      text: "Thank you for your business. Conformant ZUGFeRD invoice generated with @jasy/e-invoice.",
+    },
   ],
 
   seller: {
     name: "Muster Studio GmbH",
     vatId: "DE123456789",
-    legalRegistrationId: "HRB 12345 B",
-    electronicAddress: "rechnung@muster-studio.de",
+    legalRegistration: { id: "HRB 12345 B" },
+    electronicAddress: { id: "rechnung@muster-studio.de", scheme: "EM" },
     address: { line1: "Hauptstraße 1", postCode: "10115", city: "Berlin", country: "DE" },
-    contact: { name: "Erika Muster", phone: "+49 30 1234567", email: "kontakt@muster-studio.de" },
+    contacts: [
+      { name: "Erika Muster", phone: "+49 30 1234567", email: "kontakt@muster-studio.de" },
+    ],
   },
 
   buyer: {
@@ -73,11 +76,17 @@ const invoice: Invoice = {
   ],
 
   payment: {
-    meansCode: "58", // SEPA credit transfer
-    iban: "DE02120300000000202051",
-    bic: "BYLADEM1001",
-    accountName: "Muster Studio GmbH",
-    terms: "Zahlbar innerhalb 14 Tagen netto.",
+    means: [
+      {
+        code: "58", // SEPA credit transfer
+        account: {
+          iban: "DE02120300000000202051",
+          bic: "BYLADEM1001",
+          name: "Muster Studio GmbH",
+        },
+      },
+    ],
+    terms: [{ dueDate: "2026-07-04", description: "Zahlbar innerhalb 14 Tagen netto." }],
   },
 };
 

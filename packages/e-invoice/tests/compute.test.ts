@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { toDecimalString as text } from "@jasy/decy";
-import { computeInvoice } from "../src/compute";
-import { Invoice } from "../src/invoice";
+import { computeInvoice } from "../src/compute.ts";
+import { Invoice } from "../src/invoice.ts";
 
 const base = {
   number: "RE-1",
@@ -60,9 +60,7 @@ describe("computeInvoice", () => {
           netUnitPrice: 9.9,
           priceBaseQuantity: 100,
           vat: { category: "S", ratePercent: 19 },
-          allowancesCharges: [
-            { isCharge: false, amount: 0.75, vat: { category: "S", ratePercent: 19 } },
-          ],
+          allowancesCharges: [{ isCharge: false, amount: 0.75 }],
         },
       ],
     };

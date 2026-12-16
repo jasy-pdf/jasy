@@ -46,6 +46,8 @@ const RATE: AllowanceCharge = {
   vat: { category: "S", ratePercent: 19 },
   reason: "Mengenrabatt",
 };
+/** The same rate on a line, which has no VAT of its own. */
+const { vat: _lineVat, ...LINE_RATE } = RATE;
 
 describe("a percentage becomes an amount, in exactly one place", () => {
   it("derives it", () => {
@@ -135,7 +137,7 @@ describe("the paper shows the rate, not just the euros", () => {
     const text = await printed({
       ...base,
       lines: [
-        { ...base.lines[0]!, allowancesCharges: [{ ...RATE, baseAmount: 1000, percent: 5 }] },
+        { ...base.lines[0]!, allowancesCharges: [{ ...LINE_RATE, baseAmount: 1000, percent: 5 }] },
       ],
     });
     expect(text).toMatch(/5\s*%/);
@@ -163,7 +165,7 @@ describe("a contradiction is reported, never silently resolved", () => {
   it("finds it on a line too, and says which line", () => {
     const problems = en16931Problems({
       ...base,
-      lines: [{ ...base.lines[0]!, allowancesCharges: [{ ...RATE, amount: 55 }] }],
+      lines: [{ ...base.lines[0]!, allowancesCharges: [{ ...LINE_RATE, amount: 55 }] }],
     });
     expect(problems.join(" ")).toContain("invoice.lines[0].allowancesCharges[0]");
   });

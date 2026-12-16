@@ -14,14 +14,12 @@ export function cents(value: Decimal | number): Decimal {
 }
 
 /**
- * A unit price (BT-146): at least two decimals, at most four. The standard sets no limit; four is
- * ours, and the line net is computed from exactly the price written, so the XML never contradicts
- * itself (PEPPOL-EN16931-R120).
+ * A unit price (BT-146) exactly as stated, with at least two decimals. The standard sets no limit,
+ * and a price is the seller's - rounding 0.01146 to 0.0115 bills a different one. A DERIVED line net
+ * is computed from exactly the price written, so what we author never contradicts itself
+ * (PEPPOL-EN16931-R120); a received invoice keeps the net it states.
  */
 export function unitPrice(value: number): Decimal {
-  let price = round(fromNumber(value), { scale: 4, mode: MODE });
-  while (price.scale > 2 && price.units % 10n === 0n) {
-    price = round(price, { scale: price.scale - 1, mode: MODE });
-  }
-  return price;
+  const price = fromNumber(value);
+  return price.scale < 2 ? round(price, { scale: 2, mode: MODE }) : price;
 }

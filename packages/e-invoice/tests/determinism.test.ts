@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
-import { renderZugferd } from "../src/render";
-import { Invoice } from "../src/invoice";
+import { renderZugferd } from "../src/render.ts";
+import { Invoice } from "../src/invoice.ts";
 
 // An archived or audited invoice gets re-rendered years later - from the same data, by the same
 // version. If the two files differ, every downstream hash, signature and diff is worthless. Nothing
@@ -11,12 +11,11 @@ const invoice: Invoice = {
   number: "RE-2026-001",
   issueDate: "2026-06-17",
   currency: "EUR",
-  dueDate: "2026-07-01",
   buyerReference: "04011000-12345-34",
   seller: {
     name: "Muster GmbH",
     vatId: "DE123456789",
-    electronicAddress: "rechnung@muster.de",
+    electronicAddress: { id: "rechnung@muster.de", scheme: "EM" },
     address: { line1: "Hauptstr. 1", city: "Berlin", postCode: "10115", country: "DE" },
   },
   buyer: { name: "Kunde AG", address: { city: "München", postCode: "80331", country: "DE" } },
@@ -36,7 +35,10 @@ const invoice: Invoice = {
       vat: { category: "S", ratePercent: 7 },
     },
   ],
-  payment: { iban: "DE02120300000000202051", bic: "BYLADEM1001" },
+  payment: {
+    means: [{ code: "58", account: { iban: "DE02120300000000202051", bic: "BYLADEM1001" } }],
+    terms: [{ dueDate: "2026-07-01" }],
+  },
 };
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");

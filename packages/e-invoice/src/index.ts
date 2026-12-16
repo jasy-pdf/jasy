@@ -4,6 +4,20 @@
 
 export * from "./invoice.ts";
 export { computeInvoice } from "./compute.ts";
+export { readInvoice } from "./read/read-invoice.ts";
+export { paymentDue } from "./due.ts";
+export { MOVED_IN_RC2, Rc1InvoiceError, rc1Fields } from "./migration.ts";
+export type { MovedField } from "./migration.ts";
+export type { PaymentDue } from "./due.ts";
+export type { ReadInvoiceResult } from "./read/read-invoice.ts";
+export type { InvoiceProfile, InvoiceSyntax } from "./read/detect.ts";
+export type { ReadExtra, ReadWarning, ReadWarningCode } from "./read/warnings.ts";
+export {
+  InvoiceReadError,
+  NotAnInvoiceError,
+  UnsupportedInvoiceError,
+  XmlSyntaxError,
+} from "./read/errors.ts";
 export type { ComputedInvoice, VatBreakdownEntry } from "./compute.ts";
 export { toCII } from "./cii.ts";
 export { toUBL } from "./ubl.ts";
