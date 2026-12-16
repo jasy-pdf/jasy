@@ -22,13 +22,29 @@ export interface PdfaReport {
   checks: PdfaCheck[];
 }
 
+/** The checks that read the document rather than its first bytes, in report order. */
+const DOCUMENT_CHECKS: [string, string][] = [
+  ["no-encrypt", "not encrypted"],
+  ["no-javascript", "no JavaScript actions"],
+  ["no-lzw", "no LZW compression"],
+  ["file-id", "document /ID present"],
+  ["xmp", "XMP metadata present"],
+  ["pdfa-part", "declares PDF/A part 3"],
+  ["pdfa-conformance", "PDF/A conformance level"],
+  ["facturx-xmp", "Factur-X/ZUGFeRD XMP extension"],
+  ["output-intent", "PDF/A OutputIntent (sRGB ICC)"],
+  ["associated-file", "embedded XML as Associated File"],
+  ["fonts-embedded", "all fonts embedded"],
+];
+
 /** The fonts that need a descriptor of their own to be embedded. */
 const SIMPLE_FONTS = new Set(["Type1", "TrueType", "MMType1"]);
 
 /** How the embedded invoice may relate to the PDF (Factur-X). */
 const AF_RELATIONSHIPS = new Set(["Alternative", "Data", "Source"]);
 
-export function checkPdfA3(pdf: Uint8Array): PdfaReport {
+/** `maxStreamSize`: the reader's ceiling for one inflated stream (the reader's default when omitted). */
+export function checkPdfA3(pdf: Uint8Array, options: { maxStreamSize?: number } = {}): PdfaReport {
   const checks: PdfaCheck[] = [];
   const add = (id: string, label: string, ok: boolean, detail?: string): void => {
     checks.push({ id, label, ok, detail });
@@ -43,19 +59,47 @@ export function checkPdfA3(pdf: Uint8Array): PdfaReport {
     second.startsWith("%") && Array.from(second.slice(1, 5)).every((c) => c.charCodeAt(0) > 127);
   add("binary-marker", "binary marker comment", binaryMarker);
 
-  const doc = PdfDocument.load(pdf);
+  let doc: PdfDocument;
+  let catalog: PdfObject | undefined;
+  try {
+    doc = PdfDocument.load(pdf, options);
+    catalog = doc.catalog;
+  } catch (error) {
+    // Not even the catalog reads: every check that needs the document fails, with the reason.
+    const why = `PDF not readable: ${error instanceof Error ? error.message : String(error)}`;
+    for (const [id, label] of DOCUMENT_CHECKS) add(id, label, false, why);
+    return { ok: false, checks };
+  }
   // Any dictionary value may be an indirect reference (`/Filter 12 0 R`): always followed.
   const entry = (o: PdfObject | undefined, key: string) => doc.resolve(dictOf(o)?.map.get(key));
-  const catalog = doc.catalog;
-  const objects = doc.objectNumbers().map((num) => doc.getObject(num));
+
+  // An object that cannot be read (its object stream inflates past the ceiling) is not checked - so the
+  // checks that need every object cannot pass, and the command still reports.
+  let unreadable = 0;
+  const objects = doc.objectNumbers().map((num) => {
+    try {
+      return doc.getObject(num);
+    } catch {
+      unreadable++;
+      return undefined;
+    }
+  });
+  const whole = unreadable === 0;
+  const unread = whole ? undefined : `${unreadable} objects unreadable`;
 
   // forbidden in PDF/A - anywhere, compressed objects included
   add("no-encrypt", "not encrypted", !doc.isEncrypted);
-  add("no-javascript", "no JavaScript actions", !objects.some((o) => hasJavaScript(o, 0)));
+  add(
+    "no-javascript",
+    "no JavaScript actions",
+    whole && !objects.some((o) => hasJavaScript(o)),
+    unread,
+  );
   add(
     "no-lzw",
     "no LZW compression",
-    !objects.some((o) => isStream(o) && filters(doc, o).includes("LZWDecode")),
+    whole && !objects.some((o) => isStream(o) && filters(doc, o).includes("LZWDecode")),
+    unread,
   );
 
   // trailer /ID (required): two strings - in the trailer, or in the cross-reference stream's dictionary
@@ -70,9 +114,10 @@ export function checkPdfA3(pdf: Uint8Array): PdfaReport {
   const metadata = entry(catalog, "Metadata");
   const xmp = isStream(metadata) ? metadataText(doc, metadata) : "";
   add("xmp", "XMP metadata present", /<x:xmpmeta[\s\S]*<\/x:xmpmeta>/.test(xmp));
-  const part = xmp.match(/pdfaid:part(?:>|="|='|\s*=\s*")\s*(\d)/)?.[1];
+  // As an attribute (`pdfaid:part = '3'`, either quote) or an element (`<pdfaid:part> 3 </...>`).
+  const part = xmp.match(/pdfaid:part\s*(?:=\s*["']|>)\s*(\d)/)?.[1];
   add("pdfa-part", "declares PDF/A part 3", part === "3", part ? `part ${part}` : "missing");
-  const conformance = xmp.match(/pdfaid:conformance(?:>|="|='|\s*=\s*")\s*([ABU])/)?.[1];
+  const conformance = xmp.match(/pdfaid:conformance\s*(?:=\s*["']|>)\s*([ABU])/)?.[1];
   add(
     "pdfa-conformance",
     "PDF/A conformance level",
@@ -130,8 +175,8 @@ export function checkPdfA3(pdf: Uint8Array): PdfaReport {
   add(
     "fonts-embedded",
     "all fonts embedded",
-    embedded.length === descriptors.length && bare.length === 0,
-    `${embedded.length}/${descriptors.length + bare.length} programs`,
+    whole && embedded.length === descriptors.length && bare.length === 0,
+    unread ?? `${embedded.length}/${descriptors.length + bare.length} programs`,
   );
 
   return { ok: checks.every((c) => c.ok), checks };
@@ -175,12 +220,23 @@ function metadataText(doc: PdfDocument, stream: PdfStream): string {
   }
 }
 
-/** A JavaScript action anywhere inside an object - an annotation keeps its action inline. */
-function hasJavaScript(o: PdfObject | undefined, depth: number): boolean {
-  if (o === undefined || o === null || depth > 32) return false;
-  if (Array.isArray(o)) return o.some((member) => hasJavaScript(member, depth + 1));
-  const dict = dictOf(o);
-  if (!dict) return false;
-  if (nameOf(dict.map.get("S")) === "JavaScript" || dict.map.has("JS")) return true;
-  return [...dict.map.values()].some((value) => hasJavaScript(value, depth + 1));
+/**
+ * A JavaScript action anywhere inside an object - an annotation keeps its action inline, and an action
+ * chains the next one inline (`/Next`) as deep as it likes: walked with a stack, never cut off.
+ */
+function hasJavaScript(root: PdfObject | undefined): boolean {
+  const stack: (PdfObject | undefined)[] = [root];
+  while (stack.length) {
+    const o = stack.pop();
+    if (o === undefined || o === null) continue;
+    if (Array.isArray(o)) {
+      stack.push(...o);
+      continue;
+    }
+    const dict = dictOf(o);
+    if (!dict) continue;
+    if (nameOf(dict.map.get("S")) === "JavaScript" || dict.map.has("JS")) return true;
+    stack.push(...dict.map.values());
+  }
+  return false;
 }

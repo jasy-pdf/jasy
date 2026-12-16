@@ -171,3 +171,74 @@ describe("checkPdfA3 reads what a PDF may write indirectly, or hostile", () => {
     expect(report!.checks.find((c) => c.id === "xmp")?.ok).toBe(false);
   });
 });
+
+describe("checkPdfA3 never passes what it could not read, nor refuses what is well formed", () => {
+  const rendered = renderZugferd(invoice).then((r) => r.bytes);
+  const asDict = (map: [string, PdfObject][]): PdfObject => ({ kind: "dict", map: new Map(map) });
+  const named = (n: string): PdfObject => ({ kind: "name", name: n });
+
+  it("fails what needs every object when an object stream inflates past the ceiling", async () => {
+    const packed = withObjectStreams(await rendered);
+    let report: ReturnType<typeof checkPdfA3> | undefined;
+    expect(() => (report = checkPdfA3(packed, { maxStreamSize: 64 }))).not.toThrow();
+    for (const id of ["no-javascript", "no-lzw", "fonts-embedded"]) {
+      expect(report!.checks.find((c) => c.id === id)).toMatchObject({ ok: false });
+    }
+  });
+
+  it("finds JavaScript at the end of a long chain of /Next actions", async () => {
+    let action: PdfObject = asDict([
+      ["S", named("JavaScript")],
+      ["JS", { kind: "string", bytes: new TextEncoder().encode("app.alert(1)"), hex: false }],
+    ]);
+    for (let i = 0; i < 40; i++)
+      action = asDict([
+        ["S", named("GoTo")],
+        ["Next", action],
+      ]);
+    const packed = withObjectStreams(await rendered, undefined, [action]);
+    expect(checkPdfA3(packed).checks.find((c) => c.id === "no-javascript")?.ok).toBe(false);
+  });
+
+  it.each([
+    ["an attribute in single quotes, spaced", `pdfaid:part = '3' pdfaid:conformance = 'B'`],
+    [
+      "elements with whitespace",
+      `<pdfaid:part> 3 </pdfaid:part><pdfaid:conformance> B </pdfaid:conformance>`,
+    ],
+  ])("reads the PDF/A identification as %s", async (_form, identification) => {
+    const bytes = await rendered;
+    const xmp = Buffer.from(bytes)
+      .toString("latin1")
+      .match(/<\?xpacket begin[\s\S]*?<\?xpacket end[^>]*>/)![0];
+    const changed = xmp
+      .replace(/<pdfaid:part>\s*3\s*<\/pdfaid:part>|pdfaid:part="3"/, "")
+      .replace(/<pdfaid:conformance>\s*B\s*<\/pdfaid:conformance>|pdfaid:conformance="B"/, "")
+      .replace(
+        "</rdf:Description>",
+        `${identification.startsWith("<") ? identification : ""}</rdf:Description>`,
+      )
+      .replace(
+        /<rdf:Description /,
+        `<rdf:Description ${identification.startsWith("<") ? "" : identification} `,
+      );
+    const packed = withObjectStreams(bytes, (_num, object) => {
+      if (
+        typeof object === "object" &&
+        object &&
+        "dict" in object &&
+        object.dict.map.get("Subtype")
+      ) {
+        const sub = object.dict.map.get("Subtype") as { name?: string };
+        if (sub.name === "XML" && Buffer.from(bytes).toString("latin1").includes("pdfaid")) {
+          object.dict.map.delete("Filter");
+          object.raw = new TextEncoder().encode(changed);
+        }
+      }
+      return object;
+    });
+    const report = checkPdfA3(packed);
+    expect(report.checks.find((c) => c.id === "pdfa-part")?.ok).toBe(true);
+    expect(report.checks.find((c) => c.id === "pdfa-conformance")?.ok).toBe(true);
+  });
+});
