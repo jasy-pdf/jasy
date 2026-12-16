@@ -32,11 +32,11 @@ describe("a figure the invoice states is written", () => {
     }
   });
 
-  it("keeps the Extended figures of a stated VAT group in CII", async () => {
+  it("keeps the Extended figures of a stated VAT group in Extended CII", async () => {
     const source = (await readInvoice(cii(hardInvoice))).invoice;
     const groups = source.totals!.vatBreakdown!.map((g) => ({ ...g, lineTotal: 1, grandTotal: 2 }));
     const stated: Invoice = { ...source, totals: { ...source.totals, vatBreakdown: groups } };
-    const back = (await readInvoice(cii(stated))).invoice;
+    const back = (await readInvoice(extendedCii(stated))).invoice;
     expect(back.totals?.vatBreakdown?.[0]).toMatchObject({ lineTotal: 1, grandTotal: 2 });
   });
 });
