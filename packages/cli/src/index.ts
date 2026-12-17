@@ -55,7 +55,7 @@ usage:
   jasy read <file>            read a PDF/XML invoice and show what it is
   jasy read <file> --xml      print the embedded XML to stdout
   jasy read <file> -o x.xml   save the embedded XML to a file
-  jasy validate <file>        check EN 16931 rules + PDF/A-3 structure (exit 1 if invalid)
+  jasy validate <file>        check the business rules + PDF/A-3 structure (exit 1 if invalid)
   jasy validate <file> -v     also list every passing check
   jasy export <file> -f json  write the invoice as JSON (or txt) to stdout
   jasy export <file> -o x.xlsx export the invoice as a spreadsheet

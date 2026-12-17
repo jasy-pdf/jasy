@@ -5,7 +5,12 @@ import { createScreen, createDraw, createInputManager, type RGB } from "@jano-ed
 import { readInvoice, type ReadResult } from "../core/read.js";
 import { describeInvoice } from "../core/detect.js";
 import { checkPdfA3, type PdfaReport } from "../core/pdfa.js";
-import { validateInvoiceXml, profileFor, type ValidationReport } from "../core/validate.js";
+import {
+  validateInvoiceXml,
+  profileFor,
+  rulesName,
+  type ValidationReport,
+} from "../core/validate.js";
 import {
   exportInvoice,
   detailLines,
@@ -174,9 +179,9 @@ export function launchTui(): void {
       rows.push({ text: "", fg: MUTED });
     }
 
-    // XML business rules (Schematron) - EN 16931, + XRechnung BR-DE when applicable
+    // XML business rules (Schematron) - the rules of the file's profile
     rows.push({
-      text: rules?.profile.startsWith("xrechnung") ? "XRechnung rules" : "EN 16931 rules",
+      text: `${rules ? rulesName(rules.profile) : "EN 16931"} rules`,
       fg: INK,
       status: rules ? (rules.valid ? "OK" : `${rules.errors.length} errors`) : "n/a",
       statusFg: rules ? (rules.valid ? OK : ERR) : FAINT,

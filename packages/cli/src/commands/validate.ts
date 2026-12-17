@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { resolve, basename } from "node:path";
 import { readInvoice, type ReadResult } from "../core/read.js";
 import { describeInvoice } from "../core/detect.js";
-import { validateInvoiceXml, profileFor, type ValidationReport } from "../core/validate.js";
+import {
+  validateInvoiceXml,
+  profileFor,
+  rulesName,
+  type ValidationReport,
+} from "../core/validate.js";
 import { checkPdfA3, type PdfaReport } from "../core/pdfa.js";
 import { findVerapdf, runVeraPdf, type VeraReport } from "../core/verapdf.js";
 
@@ -102,7 +107,7 @@ function toJson(
     // structure, not the full ISO 19005 check.
     complete: !read.isPdf || vera !== null,
     businessRules: rules && {
-      kind: rules.profile.startsWith("xrechnung") ? "XRechnung" : "EN 16931",
+      kind: rulesName(rules.profile),
       profile: rules.profile,
       valid: rules.valid,
       errors: rules.errors,
@@ -143,13 +148,13 @@ function printReport(
   ok: boolean,
   verbose: boolean,
 ): void {
-  const label = (s: string): string => s.padEnd(20);
+  const label = (s: string): string => s.padEnd(25);
   console.log(`\n  ${bold(basename(file))}  ${dim("·")}  ${describeInvoice(read.meta)}\n`);
 
   // business rules
   if (rules) {
     const n = rules.errors.length;
-    const name = rules.profile.startsWith("xrechnung") ? "XRechnung rules" : "EN 16931 rules";
+    const name = `${rulesName(rules.profile)} rules`;
     console.log(
       `  ${label(name)}${rules.valid ? green("✓ valid") : red(`✗ ${n} error${n === 1 ? "" : "s"}`)}`,
     );
