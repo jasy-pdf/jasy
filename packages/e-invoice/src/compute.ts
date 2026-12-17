@@ -10,7 +10,7 @@ import {
   type Decimal,
 } from "@jasy/decy";
 import { acAmount } from "./allowance.ts";
-import { billed, lineTree, type LineTree } from "./line-kind.ts";
+import { billed, lineTree, parentCycle, type LineTree } from "./line-kind.ts";
 import { refuseRc1Fields } from "./migration.ts";
 import { cents, MODE, PRECISION, precise, unitPrice } from "./money.ts";
 import type {
@@ -180,7 +180,7 @@ function netsOf(lines: readonly InvoiceLine[], tree: LineTree): Decimal[] {
   const open = new Set<number>();
   const net = (i: number): Decimal => {
     if (nets[i]) return nets[i]!;
-    if (open.has(i)) throw new Error(`lines[${i}] is inside its own group (parentId).`);
+    if (open.has(i)) throw new Error(parentCycle(lines) ?? `lines[${i}] is inside its own group.`);
     open.add(i);
     const line = lines[i]!;
     // Every line, a stated net or not: its price base is written either way.

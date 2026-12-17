@@ -1,7 +1,7 @@
 import { equals, sum, toDecimalString } from "@jasy/decy";
 import type { Invoice, Period } from "./invoice.ts";
 import { cents } from "./money.ts";
-import { computeInvoice } from "./compute.ts";
+import { computeInvoice, type ComputedInvoice } from "./compute.ts";
 import { rc1Fields } from "./migration.ts";
 import { registerProblems } from "./register-check.ts";
 import { derived } from "./write/complete.ts";
@@ -39,10 +39,10 @@ export function en16931Problems(
   // What the arithmetic or the derivation refuses (no VAT on a line, a duplicate line id) is the one
   // sentence: nothing below can be judged without the figures.
   let problems: string[];
+  let computed: ComputedInvoice;
   try {
-    problems = registerProblems(derived(invoice, computeInvoice(invoice), profile), profile).map(
-      (p) => p.message,
-    );
+    computed = computeInvoice(invoice);
+    problems = registerProblems(derived(invoice, computed, profile), profile).map((p) => p.message);
   } catch (error) {
     return [(error as Error).message];
   }
@@ -52,7 +52,7 @@ export function en16931Problems(
   // BR-AE-03 / BR-AE-04 apply to a document-level allowance or charge too, and those form their own
   // breakdown group even when no line carries the category. Reading the breakdown is reading exactly
   // what the rules are written against.
-  const categories = new Set(computeInvoice(invoice).vatBreakdown.map((v) => v.category));
+  const categories = new Set(computed.vatBreakdown.map((v) => v.category));
 
   // BR-AE-02/03/04: reverse charge. Both sides need AN identifier, and the standard accepts
   // alternatives - the seller's tax number does, and so does the buyer's legal registration id.
@@ -167,7 +167,7 @@ export function en16931Problems(
 
   // BR-FXEXT-08: a group that states its net states the sum of the lines below it.
   const tree = lineTree(invoice.lines);
-  const { lineNets } = computeInvoice(invoice);
+  const { lineNets } = computed;
   invoice.lines.forEach((line, i) => {
     const net = line.totals?.net;
     if (tree.kinds[i] !== "GROUP" || net === undefined) return;

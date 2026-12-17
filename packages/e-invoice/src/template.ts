@@ -394,7 +394,8 @@ function totals(
   valueLine: (l: string, v: string, o?: { strong?: boolean; size?: number }) => PDFElement,
 ): PDFElement {
   const lines: PDFElement[] = [];
-  const hasDocAC = !isZero(c.allowanceTotal) || !isZero(c.chargeTotal);
+  const hasDocAC =
+    !isZero(c.allowanceTotal) || !isZero(c.chargeTotal) || !!invoice.logisticsCharges?.length;
 
   if (hasDocAC) {
     lines.push(valueLine(L.subtotal, fmt.money(c.lineTotal)));

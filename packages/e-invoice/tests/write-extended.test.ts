@@ -99,6 +99,45 @@ describe("writing Factur-X Extended", () => {
     expect(printed.slice(note, note + 6)).not.toContain("€0.00");
   });
 
+  it("prints a free logistics charge too: the XML states it", async () => {
+    const free = {
+      ...groupedInvoice,
+      logisticsCharges: [
+        {
+          description: "Free shipping",
+          amount: 0,
+          vat: { category: "S" as const, ratePercent: 19 },
+        },
+      ],
+    };
+    const printed = await printedText(
+      defaultInvoiceTemplate(
+        free,
+        computeInvoice(free),
+        resolveLabels("en"),
+        makeFormatters("en", "EUR"),
+      ),
+    );
+    expect(printed).toContain("Free shipping");
+  });
+
+  it("refuses groups that hold each other, stated nets or not", () => {
+    const cycle = {
+      ...groupedInvoice,
+      lines: [
+        ...groupedInvoice.lines,
+        { id: "A", parentId: "B", name: "Group A", totals: { net: 10 } },
+        { id: "B", parentId: "A", name: "Group B", totals: { net: 10 } },
+      ],
+    };
+    expect(() => toCII(cycle, computeInvoice(cycle), "extended")).toThrowError(
+      'lines[7] is inside its own group: "A" -> "B" -> "A" (parentId).',
+    );
+    expect(en16931Problems(cycle, "extended")).toEqual([
+      'lines[7] is inside its own group: "A" -> "B" -> "A" (parentId).',
+    ]);
+  });
+
   it("is refused by name in EN 16931, and in UBL", () => {
     expect(() => toCII(groupedInvoice, computeInvoice(groupedInvoice), "en16931")).toThrowError(
       NotInProfileError,

@@ -40,6 +40,25 @@ export function lineTree(lines: readonly InvoiceLine[]): LineTree {
   return { kinds, children, depths };
 }
 
+/** A line that is, through its groups, inside itself - said with the ids around the circle. */
+export function parentCycle(lines: readonly InvoiceLine[]): string | undefined {
+  const ids = lineIds(lines);
+  const index = new Map<string, number>();
+  ids.forEach((id, i) => index.has(id) || index.set(id, i));
+  for (let i = 0; i < lines.length; i++) {
+    const path = [i];
+    for (let p = index.get(lines[i]!.parentId ?? ""); p !== undefined; ) {
+      path.push(p);
+      if (p === i) {
+        return `lines[${i}] is inside its own group: ${path.map((k) => `"${ids[k]}"`).join(" -> ")} (parentId).`;
+      }
+      if (path.length > lines.length) break;
+      p = index.get(lines[p]!.parentId ?? "");
+    }
+  }
+  return undefined;
+}
+
 /** Whether a line of that kind is billed: counted in the line total and the VAT breakdown. */
 export const billed = (kind: string | undefined): boolean =>
   kind === undefined || kind === "DETAIL";
