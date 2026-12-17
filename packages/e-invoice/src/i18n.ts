@@ -4,6 +4,7 @@
 // no dependency). Default locale is `de` (ZUGFeRD is a German standard / German-market-first).
 
 import { toDecimalString, type Decimal } from "@jasy/decy";
+import { precise } from "./money.ts";
 
 export type Locale = "de" | "en" | "fr";
 
@@ -385,8 +386,13 @@ export function makeFormatters(locale: Locale = "de", currency: string): Formatt
     // A price keeps every decimal it was stated with (money.ts unitPrice).
     maximumFractionDigits: 20,
   });
-  const number = new Intl.NumberFormat(tag, { maximumFractionDigits: 2 });
-  const percent = new Intl.NumberFormat(tag, { style: "percent", maximumFractionDigits: 2 });
+  // A quantity or a rate keeps the decimals the XML writes (money.ts PRECISION), so paper and XML agree.
+  const number = new Intl.NumberFormat(tag, { maximumFractionDigits: 20 });
+  const percent = new Intl.NumberFormat(tag, {
+    style: "unit",
+    unit: "percent",
+    maximumFractionDigits: 20,
+  });
   const date = new Intl.DateTimeFormat(tag, {
     year: "numeric",
     month: "2-digit",
@@ -402,8 +408,8 @@ export function makeFormatters(locale: Locale = "de", currency: string): Formatt
     price: (value) => price.format(text(value)),
     moneyIn: (value, other) =>
       new Intl.NumberFormat(tag, { style: "currency", currency: other }).format(text(value)),
-    number: (n) => number.format(n),
-    percent: (ratePercent) => percent.format(ratePercent / 100),
+    number: (n) => number.format(text(precise(n))),
+    percent: (ratePercent) => percent.format(text(precise(ratePercent))),
     date: (iso) => date.format(utc(iso)),
     currencyName: () => currencyNames.of(currency) ?? currency,
     period: (start, end) =>

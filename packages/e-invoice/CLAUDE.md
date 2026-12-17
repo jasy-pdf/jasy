@@ -17,7 +17,9 @@ invoice we author. A received one keeps the figures it states (see the trap belo
   `model/ubl-binding.ts`) in the order generated from the vendored XSDs (`model/cii-order.ts`,
   `model/ubl-order.ts`, by `scripts/gen-*-order.mjs`). A field without a place in a syntax THROWS by name;
   a new field needs a binding row, not writer code. Skonto stays tiers in the model; the writers fold
-  them into the BT-20 text (`foldSkonto`) and the reader unfolds them again.
+  them into the BT-20 text (`foldSkonto`) and the reader unfolds them again. Profiles: EN 16931 and
+  XRechnung in CII and UBL, Factur-X Extended in CII only (`toUBL` refuses it); `complete()` measures
+  what the invoice holds against the profile it writes.
 - **Read** (`src/read/`): `readInvoice(pdf | xml)` - the same bindings backwards; `warnings` with stable
   codes, `extras` for what no standard defines. What it reads, written again, is `complete(invoice)`.
   `due` (`due.ts`, `paymentDue`) gathers what the payer needs - amount, date, accounts, reference,
@@ -112,6 +114,15 @@ at most 30 and a product adds its factors' decimals, so a price of 16 decimals t
 crashed. Output is `toDecimalString`, never `toFixed`
 (`(1.005).toFixed(2)` is `"1.00"`); the paper formats the same decimal TEXT through `Intl`.
 
+**A group line is not billed.** In Factur-X Extended a line may belong to another (`parentId`); the line
+above states the SUM of its lines (GROUP), an INFORMATION line is shown and never billed. Only DETAIL
+lines (and lines without a kind) count in BT-106 and the VAT breakdown - counted the EN 16931 way, the
+group is billed twice, and EN 16931's rules call a valid Extended file invalid for exactly that. A
+billed line may list its parts below it as INFORMATION (a set sold as one, FeRD X06); a billed line
+below a billed line is refused by `complete()`.
+`line-kind.ts` is the one place that knows the kinds; totals, writer, pre-flight and paper ask it. A
+logistics service charge (BG-X-42) is a document charge: in BT-108 and its VAT group.
+
 **Percent and amount can contradict.** An allowance may state both; the amount WINS (it is what the
 totals use) and `profile-check` reports the disagreement with both figures. Overruling the user
 silently would hide a typo.
@@ -162,13 +173,16 @@ question, checked against the stated line nets.
    - Attachments really embedded: `pdfdetach -list <file>.pdf`, and `pdfdetach -save N` to prove the
      bytes survive.
    - **Business rules locally: `node packages/cli/dist/index.js validate <file>`** runs the official
-     EN 16931 schematron plus the KoSIT XRechnung rules (compiled, `packages/cli/assets/validation/`).
+     EN 16931 schematron plus the KoSIT XRechnung rules, and FeRD's own for Factur-X Minimum, Basic WL
+     and Extended (compiled, `packages/cli/assets/validation/`).
      It caught BR-DE-18 (the line break after the last Skonto line) that no test of ours had. Run it on
      EVERY profile and syntax, and pass the profile to `toUBL` - it defaults to EN 16931.
    - **CI runs them all on every PR** (`Official validators`): `scripts/validation-set.mjs` writes a real
      invoice (`hard-numbers.ts`) and the maximal one in both profiles and syntaxes, plus two files that
-     must FAIL; `scripts/validators.mjs` (root) runs veraPDF, xmllint and the full KoSIT validator with
-     the XRechnung configuration over them. Locally: the same two commands, with `VERAPDF`, `KOSIT_JAR`,
+     must FAIL, and a Factur-X Extended invoice with group lines (`grouped.ts`) for the Extended XSD and
+     FeRD's Extended schematron (as `jasy validate` runs it - KoSIT has no Extended);
+     `scripts/validators.mjs` (root) runs veraPDF, xmllint and the full KoSIT validator with the
+     XRechnung configuration over them. Locally: the same two commands, with `VERAPDF`, `KOSIT_JAR`,
      `KOSIT_CONFIG` set (versions and checksums in `.github/workflows/pr.yml`).
    - **Reading foreign invoices**: `scripts/read-corpus.mjs <dir>` reads every file and fails on an extra, a
      warning or a value of the file it cannot find again in the model. CI runs it over the whole KoSIT

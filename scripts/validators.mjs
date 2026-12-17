@@ -19,6 +19,7 @@ if (!set || !KOSIT_JAR || !KOSIT_CONFIG) {
 const XSD = {
   cii: "packages/e-invoice/schema/cii/Factur-X_1.10.0_EN16931.xsd",
   ubl: "packages/e-invoice/schema/ubl/maindoc/UBL-Invoice-2.1.xsd",
+  extended: "packages/e-invoice/schema/cii-extended/Factur-X_1.10.0_EXTENDED.xsd",
 };
 
 const files = (dir, ext) =>
@@ -90,6 +91,34 @@ for (const xml of files("schema", ".xml").filter((f) => !basename(f).startsWith(
 }
 const fail = kosit("fail");
 for (const xml of files("fail", ".xml")) expect(!fail(xml).accepted, xml, "rejected by KoSIT");
+
+// Factur-X Extended: KoSIT has no scenario for it. The Extended XSD, and FeRD's Extended schematron
+// as `jasy validate` runs it (compiled, packages/cli/assets/validation).
+const { validateInvoiceXml } = await import("../packages/cli/dist/core/validate.js");
+for (const pdf of files("extended", ".pdf"))
+  expect(compliant(pdf), pdf, "PDF/A-3b compliant (veraPDF)");
+for (const xml of files("extended", ".xml")) {
+  const r = run("xmllint", ["--noout", "--schema", XSD.extended, xml]);
+  expect(
+    r.status === 0,
+    xml,
+    `Extended XSD-valid (xmllint)${r.status === 0 ? "" : `\n${r.stderr}`}`,
+  );
+  const report = validateInvoiceXml(readFileSync(xml, "utf-8"), "facturx-extended");
+  const why = report.errors
+    .slice(0, 3)
+    .map((e) => `${e.id}: ${e.text}`)
+    .join("; ");
+  expect(
+    report.valid,
+    xml,
+    `valid under the Factur-X Extended rules${report.valid ? "" : `: ${why}`}`,
+  );
+}
+for (const xml of files("extended/fail", ".xml")) {
+  const report = validateInvoiceXml(readFileSync(xml, "utf-8"), "facturx-extended");
+  expect(!report.valid, xml, "rejected by the Factur-X Extended rules");
+}
 
 if (problems.length) {
   console.error(`\n${problems.length} problem(s)`);

@@ -49,3 +49,17 @@ describe("the service period, for the eye", () => {
     expect(de.period("2026-06-01", "2026-06-30")).not.toContain("Mai");
   });
 });
+
+// The paper states what the XML states: a quantity, a base quantity and a rate keep up to ten decimals.
+describe("numbers on the paper", () => {
+  it("keeps every decimal the XML carries", () => {
+    const en = makeFormatters("en", "EUR");
+    expect(en.number(0.001)).toBe("0.001");
+    expect(en.number(2.5055)).toBe("2.5055");
+    expect(en.number(12)).toBe("12");
+    expect(en.number(0.1 + 0.2)).toBe("0.3"); // the decimal the XML writes, not the float
+    expect(en.percent(19)).toBe("19%");
+    expect(en.percent(7.375)).toBe("7.375%");
+    expect(makeFormatters("de", "EUR").percent(19)).toBe("19\u00a0%");
+  });
+});

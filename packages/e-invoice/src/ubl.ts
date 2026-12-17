@@ -9,5 +9,10 @@ export function toUBL(
   computed: ComputedInvoice,
   profile: CiiProfile = "en16931",
 ): string {
+  if (profile === "extended") {
+    throw new Error(
+      "Factur-X Extended is a CII profile - UBL has no Extended; write it with toCII.",
+    );
+  }
   return writeUbl(complete(invoice, computed, profile), GUIDELINE[profile]);
 }

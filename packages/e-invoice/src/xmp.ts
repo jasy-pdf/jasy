@@ -42,7 +42,8 @@ export function hybridEnvelope(profile: CiiProfile): HybridEnvelope {
     if (!version) throw new Error(`No XRechnung version in guideline ${GUIDELINE.xrechnung}`);
     return { documentFileName: "xrechnung.xml", conformanceLevel: "XRECHNUNG", version };
   }
-  return { documentFileName: "factur-x.xml", conformanceLevel: "EN 16931", version: "1.0" };
+  const conformanceLevel = profile === "extended" ? "EXTENDED" : "EN 16931";
+  return { documentFileName: "factur-x.xml", conformanceLevel, version: "1.0" };
 }
 
 // One property entry of the extension schema (name + value type + description).

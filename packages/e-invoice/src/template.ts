@@ -4,6 +4,7 @@ import {
   Divider,
   Document,
   PageBuilder,
+  Padding,
   Expanded,
   Page,
   type PDFDocumentElement,
@@ -22,7 +23,8 @@ import type {
   PostalAddress,
   Seller,
 } from "./invoice.ts";
-import { priced, type ComputedInvoice, type VatBreakdownEntry } from "./compute.ts";
+import type { ComputedInvoice, VatBreakdownEntry } from "./compute.ts";
+import { billed, lineTree } from "./line-kind.ts";
 import { Formatters, InvoiceLabels } from "./i18n.ts";
 import { resolveDiscounts } from "./skonto.ts";
 import { abs, isNegative, isZero } from "@jasy/decy";
@@ -295,8 +297,11 @@ function lineItemsTable(
   const head = (s: string, align: "left" | "right" = "left") =>
     Text(s, { size: 9, bold: true, color: BRAND, align });
 
-  const rows = invoice.lines.map((input, i) => {
-    const line = priced(input, i);
+  // Lines of a group are indented under it. A group's amount is the sum of its lines and an
+  // information line is not billed: neither is drawn like an amount that adds up to the total.
+  const tree = lineTree(invoice.lines);
+  const rows = invoice.lines.map((line, i) => {
+    const kind = tree.kinds[i];
     const itemIds = [line.sellerItemId, line.buyerItemId, line.standardItemId?.id]
       .filter((s): s is string => Boolean(s))
       .join(" · ");
@@ -318,8 +323,8 @@ function lineItemsTable(
     const objects = ids(line.objectRefs);
     const accounts = ids(line.buyerAccountingRefs);
 
-    const descr = Column({ gap: 1 }, [
-      Text(line.name, { size: 9.5, color: INK }),
+    const item = Column({ gap: 1 }, [
+      Text(line.name, { size: 9.5, color: INK, bold: kind === "GROUP" }),
       ...(line.description ? [sub(line.description)] : []),
       ...(linePeriod ? [sub(linePeriod)] : []),
       ...(itemIds ? [sub(`${L.itemNumber} ${itemIds}`)] : []),
@@ -336,17 +341,28 @@ function lineItemsTable(
       ...(line.grossPrice ? [sub(grossPriceText(line.grossPrice, L, fmt))] : []), // BT-148 / BT-147
       ...lineAdjustments.map(sub),
     ]);
+    const depth = tree.depths[i]!;
+    const descr = depth ? Padding({ left: 10 * depth }, item) : item;
+    const price = line.netUnitPrice;
+    const amount = fmt.money(c.lineNets[i]);
+    const priced = line.quantity !== undefined && price !== undefined;
     return [
       Text(line.id ?? String(i + 1), { size: 9.5, color: MUTED }),
       descr,
-      right(`${fmt.number(line.quantity)} ${line.unit}`),
+      right(line.quantity === undefined ? "" : `${fmt.number(line.quantity)} ${line.unit ?? ""}`),
       right(
-        line.priceBaseQuantity && line.priceBaseQuantity !== 1
-          ? `${fmt.price(unitPrice(line.netUnitPrice))} ${L.perQuantity} ${fmt.number(line.priceBaseQuantity)} ${line.unit}`
-          : fmt.price(unitPrice(line.netUnitPrice)),
+        price === undefined
+          ? ""
+          : line.priceBaseQuantity && line.priceBaseQuantity !== 1
+            ? `${fmt.price(unitPrice(price))} ${L.perQuantity} ${fmt.number(line.priceBaseQuantity)} ${line.unit ?? ""}`
+            : fmt.price(unitPrice(price)),
       ),
-      right(fmt.percent(line.vat.ratePercent ?? 0)),
-      right(fmt.money(c.lineNets[i]), true),
+      right(line.vat ? fmt.percent(line.vat.ratePercent ?? 0) : ""),
+      billed(kind)
+        ? right(amount, true)
+        : kind === "GROUP" || priced || line.totals?.net !== undefined
+          ? Text(amount, { size: 9.5, align: "right", color: MUTED })
+          : right(""),
     ];
   });
 
@@ -378,7 +394,8 @@ function totals(
   valueLine: (l: string, v: string, o?: { strong?: boolean; size?: number }) => PDFElement,
 ): PDFElement {
   const lines: PDFElement[] = [];
-  const hasDocAC = !isZero(c.allowanceTotal) || !isZero(c.chargeTotal);
+  const hasDocAC =
+    !isZero(c.allowanceTotal) || !isZero(c.chargeTotal) || !!invoice.logisticsCharges?.length;
 
   if (hasDocAC) {
     lines.push(valueLine(L.subtotal, fmt.money(c.lineTotal)));
@@ -390,6 +407,10 @@ function totals(
           `${ac.isCharge ? "" : "-"}${fmt.money(acAmount(ac))}`,
         ),
       );
+    }
+    // BG-X-42: a logistics service charge is a charge with a name of its own.
+    for (const l of invoice.logisticsCharges ?? []) {
+      lines.push(valueLine(l.description, fmt.money(cents(l.amount))));
     }
   }
   lines.push(valueLine(L.netTotal, fmt.money(c.taxBasisTotal)));
