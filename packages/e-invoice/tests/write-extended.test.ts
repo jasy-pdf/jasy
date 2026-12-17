@@ -171,6 +171,20 @@ describe("writing Factur-X Extended", () => {
     expect(() => toCII(set("DETAIL"), computeInvoice(set("DETAIL")), "extended")).toThrowError(
       "lines[7] is billed (DETAIL) and so is lines[8] below it - make lines[7] a GROUP, or the lines below it INFORMATION.",
     );
+    // At any depth: a group between them does not make the second one free.
+    const [billedSet, helmet] = set("DETAIL").lines.slice(7);
+    const deep = {
+      ...groupedInvoice,
+      lines: [
+        ...groupedInvoice.lines,
+        billedSet!,
+        { id: "4.1", parentId: "4", name: "Head protection" },
+        { ...helmet!, id: "4.1.1", parentId: "4.1" },
+      ],
+    };
+    expect(() => toCII(deep, computeInvoice(deep), "extended")).toThrowError(
+      "lines[7] is billed (DETAIL) and so is lines[9] below it",
+    );
   });
 
   it("is refused by name in EN 16931, and in UBL", () => {

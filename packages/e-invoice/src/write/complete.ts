@@ -116,12 +116,17 @@ export function derived(invoice: Invoice, computed: ComputedInvoice, profile: Ci
   const cycle = parentCycle(invoice.lines);
   if (cycle) throw new Error(cycle);
   const { kinds, children } = lineTree(invoice.lines);
-  // A billed line bills its own price: a billed line below it would be charged a second time.
-  const twiceBilled = kinds.findIndex(
-    (k, i) => billed(k) && children[i]!.some((c) => billed(kinds[c])),
-  );
+  // A billed line bills its own price: a billed line anywhere below it would be charged again.
+  const billedBelow = (i: number): number | undefined => {
+    for (const c of children[i]!) {
+      const found = billed(kinds[c]) ? c : billedBelow(c);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+  const twiceBilled = kinds.findIndex((k, i) => billed(k) && billedBelow(i) !== undefined);
   if (twiceBilled !== -1) {
-    const below = children[twiceBilled]!.find((c) => billed(kinds[c]));
+    const below = billedBelow(twiceBilled);
     throw new Error(
       `lines[${twiceBilled}] is billed (${kinds[twiceBilled] ?? "DETAIL"}) and so is lines[${below}] below it - make lines[${twiceBilled}] a GROUP, or the lines below it INFORMATION.`,
     );
