@@ -728,10 +728,19 @@ export function bindingOf(term: Term): Binding | undefined {
  */
 export function carriesData(term: Term): boolean {
   if (term.kind === "term" || term.kind === "attribute") return true;
-  return !TERMS.some(
-    (other) => other.path.startsWith(`${term.path}/`) && !other.path.startsWith(`${term.path}/@`),
-  );
+  return !HOLDS_ELEMENTS.has(term.path);
 }
+
+/** Every path with an element below it, from one pass over the register: asked per row, it is a cubic load. */
+const HOLDS_ELEMENTS: ReadonlySet<string> = new Set(
+  TERMS.flatMap(({ path }) => {
+    const above: string[] = [];
+    for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) {
+      if (path[i + 1] !== "@") above.push(path.slice(0, i));
+    }
+    return above;
+  }),
+);
 
 const repeats = (term: Term) => /\.\.(n|[2-9])$/.test(term.cardinality);
 
