@@ -13,6 +13,12 @@
   <code>npm i @jasy/e-invoice</code> &nbsp;·&nbsp; <code>npx @jasy/cli</code> &nbsp;·&nbsp; MIT
 </p>
 
+> [!WARNING]
+> **`@jasy/e-invoice` 1.0.0-rc.2 renames 40 invoice fields from rc.1.** An rc.1 invoice that sets one
+> of them will not render until you move it - every one is named in the error, and
+> [the upgrade table](https://github.com/jasy-pdf/jasy/tree/main/packages/e-invoice#upgrading-from-rc1)
+> shows where each goes. A minimal invoice (seller, buyer, lines) is not affected.
+
 ---
 
 ## Don't believe us. Point it at your own invoice.
