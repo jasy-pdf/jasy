@@ -230,6 +230,9 @@ const ALTERNATIVES: ReadonlyMap<Field, Field[]> = new Map(
 const modelPathOf = (value: Value, paths: string[]) =>
   paths.find((p) => p === value.path.replace(/\[\d+\]/g, "[]")) ?? paths[0]!;
 
+/** The model field holding a line's first price of each kind; further ones are `additionalPrices`. */
+const FIRST_PRICE: Record<string, string> = { gross: "grossPrice", net: "netUnitPrice" };
+
 /**
  * Profiles beyond EN 16931. A Factur-X Extended file is measured by the Extended register; the
  * XRechnung extension has rules of its own we hold no register for (a sub line may lack a unit), so
@@ -364,6 +367,24 @@ export function registerProblems(invoice: object, profile = "en16931"): Register
     }
   }
 
+  // Extended repeats a price up to its register maximum (0..3); the line's own price is the first.
+  const lines = (invoice as { lines?: Record<string, unknown>[] }).lines ?? [];
+  for (const [element, { set }] of beyond === "extended" ? Object.entries(OVERFLOW) : []) {
+    const kind = set?.kind;
+    const max = Number(TERMS.find((t) => t.path === element)?.cardinality.split("..")[1]);
+    if (!kind || !Number.isInteger(max)) continue;
+    lines.forEach((line, i) => {
+      const own = line[FIRST_PRICE[kind]!] === undefined ? 0 : 1;
+      const further = (line.additionalPrices as { kind: string }[] | undefined) ?? [];
+      if (own + further.filter((p) => p.kind === kind).length <= max) return;
+      report({
+        kind: "too-many",
+        path: `lines[${i}].additionalPrices`,
+        message: `lines[${i}] has more ${kind} prices than Factur-X Extended allows: ${max}.`,
+      });
+    });
+  }
+
   // A further price or tax beyond the first - only Factur-X Extended repeats them.
   for (const [element, { list }] of extended ? [] : Object.entries(OVERFLOW)) {
     for (const value of valuesAt(invoice, list)) {
@@ -381,17 +402,16 @@ export function registerProblems(invoice: object, profile = "en16931"): Register
 export class NotInProfileError extends Error {
   readonly problems: readonly RegisterProblem[];
 
-  constructor(problems: readonly RegisterProblem[]) {
-    super(
-      `EN 16931 and XRechnung cannot hold:\n${problems.map((p) => `  ${p.message}`).join("\n")}`,
-    );
+  constructor(problems: readonly RegisterProblem[], profile = "en16931") {
+    const name = profile === "extended" ? "Factur-X Extended" : "EN 16931 and XRechnung";
+    super(`${name} cannot hold:\n${problems.map((p) => `  ${p.message}`).join("\n")}`);
     this.name = "NotInProfileError";
     this.problems = problems;
   }
 }
 
 /** Throws `NotInProfileError` for what cannot be written; a missing term is the pre-flight's to say. */
-export function refuseOutsideProfile(invoice: object): void {
-  const refused = registerProblems(invoice).filter((p) => p.kind !== "missing");
-  if (refused.length) throw new NotInProfileError(refused);
+export function refuseOutsideProfile(invoice: object, profile = "en16931"): void {
+  const refused = registerProblems(invoice, profile).filter((p) => p.kind !== "missing");
+  if (refused.length) throw new NotInProfileError(refused, profile);
 }

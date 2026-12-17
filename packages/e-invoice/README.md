@@ -111,17 +111,34 @@ if you reach for an allowance instead.
 An attachment travels **twice**: base64 in the XML for a machine, and as an embedded file in the
 PDF/A-3 for a person.
 
-## ZUGFeRD and XRechnung. CII and UBL.
+## ZUGFeRD and XRechnung. CII and UBL. And Extended.
 
 ```ts
 import { renderZugferd, toCII, toUBL, computeInvoice } from "@jasy/e-invoice";
 
 await renderZugferd(invoice, { profile: "xrechnung" }); // the German B2G profile (Leitweg-ID, BR-DE)
+await renderZugferd(invoice, { profile: "extended" }); // Factur-X Extended: group lines, every Extended field
 toCII(invoice, computeInvoice(invoice)); // the raw UN/CEFACT CII XML
 toUBL(invoice, computeInvoice(invoice)); // the raw OASIS UBL XML
 ```
 
-EN 16931 and the German **XRechnung** profile, in **both** permitted syntaxes - out of the box.
+EN 16931 and the German **XRechnung** profile, in **both** permitted syntaxes - out of the box. And
+**Factur-X Extended** in CII (UBL has no Extended): every field of the model, logistics charges, and
+lines grouped under a line:
+
+```ts
+const vat = { category: "S", ratePercent: 19 } as const;
+const lines = [
+  { id: "1", name: "Office starter kit" }, // a group: the sum of its lines, never billed itself
+  { id: "1.1", parentId: "1", name: "Desk lamp", quantity: 2, unit: "H87", netUnitPrice: 25, vat },
+  { id: "1.2", parentId: "1", name: "Notebook", quantity: 10, unit: "H87", netUnitPrice: 3, vat },
+];
+await renderZugferd({ ...invoice, lines }, { profile: "extended" }); // billed: 80.00 net
+```
+
+Only the detail lines are billed; the group states their sum and is printed above them, its lines
+indented. Which line is a group and which a detail is derived - set `statusReasonCode` only for an
+`"INFORMATION"` line, one that is shown and never billed.
 
 ## Read any e-invoice
 
@@ -284,9 +301,9 @@ dependency-light. Now it has jasy.
 
 Every business term of EN 16931 and of Factur-X Extended has its place in the model, each field
 carrying its `BT-` / `BG-` code in its doc comment. jasy **writes** EN 16931 and XRechnung, in CII and
-UBL; it **reads** every profile. A field one syntax has no element for is refused by name when you
-write that syntax, never dropped - and so is a Factur-X Extended field, or a list longer than EN 16931
-allows (`NotInProfileError`), read off the EN 16931 schema itself. A term EN 16931 requires and an
+UBL, and Factur-X Extended in CII; it **reads** every profile. A field one syntax has no element for is
+refused by name when you write that syntax, never dropped - and so is a Factur-X Extended field in EN
+16931, or a list longer than the profile allows (`NotInProfileError`), read off the schema itself. A term EN 16931 requires and an
 invoice lacks (its register cardinality) is named by the pre-flight before the file exists and reported by
 the reader as `missing-term`. The conditional rules (reverse charge needs both VAT ids, ...) are the
 pre-flight's and the official validators' - `jasy validate` runs all of them on a file you received.

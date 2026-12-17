@@ -1,17 +1,19 @@
 import { equals, fromNumber, isZero, subtract, toDecimalString, type Decimal } from "@jasy/decy";
 import { acAmount, hasPercentage } from "../allowance.ts";
 import type { ComputedInvoice } from "../compute.ts";
+import { lineIds, lineTree } from "../line-kind.ts";
 import { refuseRc1Fields } from "../migration.ts";
 import { refuseOutsideProfile } from "../register-check.ts";
 import type { GrossPrice, Invoice, LineAllowanceCharge, LineVat } from "../invoice.ts";
 
-/** The profiles jasy writes. */
-export type CiiProfile = "en16931" | "xrechnung";
+/** The profiles jasy writes. Factur-X Extended is CII only. */
+export type CiiProfile = "en16931" | "xrechnung" | "extended";
 
-/** Specification identifier (BT-24) per profile: plain EN 16931, or the German XRechnung 3.0 CIUS. */
+/** Specification identifier (BT-24) per profile: plain EN 16931, the German XRechnung 3.0 CIUS, Factur-X Extended. */
 export const GUIDELINE: Record<CiiProfile, string> = {
   en16931: "urn:cen.eu:en16931:2017",
   xrechnung: "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0",
+  extended: "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended",
 };
 
 /** Business process (BT-23) - the Peppol billing process; XRechnung requires it. */
@@ -55,6 +57,9 @@ function withDiscount(gross: GrossPrice, line: Invoice["lines"][number], i: numb
   return { ...gross, allowancesCharges: [{ isCharge: false, amount: discount }] };
 }
 
+const priced = (line: Invoice["lines"][number]) =>
+  line.quantity !== undefined && line.netUnitPrice !== undefined;
+
 /**
  * A rate is written for every category but O: "not subject to VAT" carries NO rate on a line, an
  * allowance or a charge (BR-O-05/06/07), where every other untaxed category states 0.
@@ -70,7 +75,8 @@ function rated(vat: LineVat): LineVat {
  * The invoice as it is written: the input plus everything derived from it - line ids and net
  * amounts, every total, the VAT breakdown, the Skonto lines of BT-20, the defaults the profile
  * asks for. Both syntaxes and the paper write this, so none of them derives a figure of its own.
- * What EN 16931 cannot hold (a Factur-X Extended field, a list past its maximum) is refused here.
+ * What the profile cannot hold (a Factur-X Extended field in EN 16931, a list past its maximum) is
+ * refused here.
  */
 export function complete(
   invoice: Invoice,
@@ -78,7 +84,7 @@ export function complete(
   profile: CiiProfile,
 ): Invoice {
   const done = derived(invoice, computed, profile);
-  refuseOutsideProfile(done);
+  refuseOutsideProfile(done, profile);
   return done;
 }
 
@@ -93,7 +99,7 @@ export function derived(invoice: Invoice, computed: ComputedInvoice, profile: Ci
   void paidAmount;
   void roundingAmount;
 
-  const ids = invoice.lines.map((line, i) => line.id ?? String(i + 1));
+  const ids = lineIds(invoice.lines);
   const seen = new Set<string>();
   const twice = ids.findIndex((id) => seen.size === seen.add(id).size);
   if (twice !== -1) {
@@ -101,6 +107,13 @@ export function derived(invoice: Invoice, computed: ComputedInvoice, profile: Ci
       `lines[${twice}] has the id "${ids[twice]}" of an earlier line; give every line its own id.`,
     );
   }
+  const orphan = invoice.lines.findIndex((l) => l.parentId !== undefined && !seen.has(l.parentId));
+  if (orphan !== -1) {
+    throw new Error(
+      `lines[${orphan}].parentId "${invoice.lines[orphan]!.parentId}" names no line - a sub line belongs to a line of this invoice (BR-FXEXT-11).`,
+    );
+  }
+  const { kinds } = lineTree(invoice.lines);
   const statedGroups = invoice.totals?.vatBreakdown?.length ? invoice.totals.vatBreakdown : [];
 
   return {
@@ -116,13 +129,17 @@ export function derived(invoice: Invoice, computed: ComputedInvoice, profile: Ci
     lines: invoice.lines.map((line, i) => ({
       ...line,
       id: ids[i]!,
+      ...(kinds[i] ? { statusReasonCode: kinds[i] } : {}),
       ...(line.priceBaseQuantity !== undefined && !line.priceBaseUnit
         ? { priceBaseUnit: line.unit }
         : {}),
       ...(line.vat ? { vat: rated(line.vat) } : {}),
       ...(line.allowancesCharges ? { allowancesCharges: line.allowancesCharges.map(stated) } : {}),
       ...(line.grossPrice ? { grossPrice: withDiscount(line.grossPrice, line, i) } : {}),
-      totals: { ...line.totals, net: number(computed.lineNets[i]!) },
+      // An information line priced at nothing states no net rather than a 0 nobody billed.
+      ...(kinds[i] === "INFORMATION" && line.totals?.net === undefined && !priced(line)
+        ? {}
+        : { totals: { ...line.totals, net: number(computed.lineNets[i]!) } }),
     })),
     ...(invoice.allowancesCharges
       ? {
@@ -141,7 +158,9 @@ export function derived(invoice: Invoice, computed: ComputedInvoice, profile: Ci
     totals: {
       lineTotal: number(computed.lineTotal),
       // Written when there are entries, or when the file states it (a summary without its entries).
-      ...(charges.length || invoice.totals?.chargeTotal !== undefined
+      ...(charges.length ||
+      invoice.logisticsCharges?.length ||
+      invoice.totals?.chargeTotal !== undefined
         ? { chargeTotal: number(computed.chargeTotal) }
         : {}),
       ...(allowances.length || invoice.totals?.allowanceTotal !== undefined

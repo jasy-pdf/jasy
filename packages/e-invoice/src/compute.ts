@@ -10,6 +10,7 @@ import {
   type Decimal,
 } from "@jasy/decy";
 import { acAmount } from "./allowance.ts";
+import { billed, lineTree, type LineTree } from "./line-kind.ts";
 import { refuseRc1Fields } from "./migration.ts";
 import { cents, MODE, PRECISION, precise, unitPrice } from "./money.ts";
 import type {
@@ -108,19 +109,24 @@ export function computeInvoice(invoice: Invoice): ComputedInvoice {
   // Every write path computes first: an rc.1 invoice is named here, field by field, not crashed on.
   refuseRc1Fields(invoice);
   const stated = invoice.totals;
-  // Every line, a stated net or not: its price base is written either way.
-  const lineNets = invoice.lines.map((line, i) => {
-    priceBase(line, i);
-    return asStated(line.totals?.net, () => lineNet(priced(line, i), i));
-  });
-  const lineTotal = asStated(stated?.lineTotal, () => cents(sum(lineNets)));
+  const tree = lineTree(invoice.lines);
+  const lineNets = netsOf(invoice.lines, tree);
+  const lineTotal = asStated(stated?.lineTotal, () =>
+    cents(sum(lineNets.filter((_, i) => billed(tree.kinds[i])))),
+  );
 
   const docAC = invoice.allowancesCharges ?? [];
   const allowanceTotal = asStated(stated?.allowanceTotal, () =>
     cents(sum(docAC.filter((a) => !a.isCharge).map(acAmount))),
   );
+  // A logistics service charge (BG-X-42, Extended) is a document level charge with a name of its own.
   const chargeTotal = asStated(stated?.chargeTotal, () =>
-    cents(sum(docAC.filter((a) => a.isCharge).map(acAmount))),
+    cents(
+      sum([
+        ...docAC.filter((a) => a.isCharge).map(acAmount),
+        ...(invoice.logisticsCharges ?? []).map((l) => cents(l.amount)),
+      ]),
+    ),
   );
   const vatBreakdown = stated?.vatBreakdown?.length
     ? stated.vatBreakdown.map((g): VatBreakdownEntry => {
@@ -133,7 +139,7 @@ export function computeInvoice(invoice: Invoice): ComputedInvoice {
           ...(exemption ? { exemption } : {}),
         };
       })
-    : vatGroups(invoice, lineNets);
+    : vatGroups(invoice, lineNets, tree.kinds);
 
   const taxBasisTotal = asStated(stated?.taxBasisTotal, () =>
     add(subtract(lineTotal, allowanceTotal), chargeTotal),
@@ -165,8 +171,45 @@ export function computeInvoice(invoice: Invoice): ComputedInvoice {
   };
 }
 
-/** BG-23 derived: the line nets and document allowances and charges, by category and rate. */
-function vatGroups(invoice: Invoice, lineNets: Decimal[]): VatBreakdownEntry[] {
+/**
+ * Every line's net (BT-131), in order. A group's is the sum of the lines below it (BR-FXEXT-08), an
+ * information line's what it is priced at, else 0 - neither is billed. A stated net is taken as stated.
+ */
+function netsOf(lines: readonly InvoiceLine[], tree: LineTree): Decimal[] {
+  const nets: Decimal[] = [];
+  const open = new Set<number>();
+  const net = (i: number): Decimal => {
+    if (nets[i]) return nets[i]!;
+    if (open.has(i)) throw new Error(`lines[${i}] is inside its own group (parentId).`);
+    open.add(i);
+    const line = lines[i]!;
+    // Every line, a stated net or not: its price base is written either way.
+    priceBase(line, i);
+    const kind = tree.kinds[i];
+    nets[i] = asStated(line.totals?.net, () => {
+      if (kind === "GROUP") {
+        const below = tree.children[i]!.filter((c) => tree.kinds[c] !== "INFORMATION");
+        return cents(sum(below.map(net)));
+      }
+      if (kind === "INFORMATION") {
+        return line.quantity === undefined || line.netUnitPrice === undefined
+          ? cents(0)
+          : lineNet(line as PricedLine, i);
+      }
+      return lineNet(priced(line, i), i);
+    });
+    open.delete(i);
+    return nets[i]!;
+  };
+  return lines.map((_, i) => net(i));
+}
+
+/** BG-23 derived: the billed line nets and document allowances and charges, by category and rate. */
+function vatGroups(
+  invoice: Invoice,
+  lineNets: Decimal[],
+  kinds: (string | undefined)[],
+): VatBreakdownEntry[] {
   const docAC = invoice.allowancesCharges ?? [];
 
   // BG-23: group by (category, rate). Taxable = matching line nets +- matching document-level
@@ -185,11 +228,15 @@ function vatGroups(invoice: Invoice, lineNets: Decimal[]): VatBreakdownEntry[] {
     return group;
   };
   invoice.lines.forEach((line, i) => {
+    if (!billed(kinds[i])) return;
     if (!line.vat) throw new Error(`lines[${i}] has no vat (BG-30).`);
     groupFor(line.vat.category, line.vat.ratePercent ?? 0).parts.push(lineNets[i]!);
   });
   docAC.forEach((ac) => {
     groupFor(ac.vat.category, ac.vat.ratePercent ?? 0).parts.push(signed(ac));
+  });
+  invoice.logisticsCharges?.forEach((l) => {
+    groupFor(l.vat.category, l.vat.ratePercent ?? 0).parts.push(cents(l.amount));
   });
 
   return [...groups.values()].map((g) => {

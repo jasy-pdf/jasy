@@ -1,4 +1,4 @@
-import { equals, toDecimalString } from "@jasy/decy";
+import { equals, sum, toDecimalString } from "@jasy/decy";
 import type { Invoice, Period } from "./invoice.ts";
 import { cents } from "./money.ts";
 import { computeInvoice } from "./compute.ts";
@@ -7,6 +7,7 @@ import { registerProblems } from "./register-check.ts";
 import { derived } from "./write/complete.ts";
 import { acDerivedAmount } from "./allowance.ts";
 import { supportingDocumentProblems } from "./attachment.ts";
+import { lineTree } from "./line-kind.ts";
 
 // A friendly pre-flight for the XRechnung (German B2G) profile: it lists, in plain language, the
 // fields XRechnung makes mandatory on top of EN16931 - so the user gets actionable guidance BEFORE
@@ -25,7 +26,10 @@ import { supportingDocumentProblems } from "./attachment.ts";
  * tax number would REJECT a valid invoice, and this check throws - a false positive costs the user
  * more than a missing one.
  */
-export function en16931Problems(invoice: Invoice): string[] {
+export function en16931Problems(
+  invoice: Invoice,
+  profile: "en16931" | "extended" = "en16931",
+): string[] {
   // An rc.1 invoice first moves its fields; nothing below can be judged before.
   const moved = rc1Fields(invoice);
   if (moved.length) {
@@ -36,7 +40,7 @@ export function en16931Problems(invoice: Invoice): string[] {
   // sentence: nothing below can be judged without the figures.
   let problems: string[];
   try {
-    problems = registerProblems(derived(invoice, computeInvoice(invoice), "en16931")).map(
+    problems = registerProblems(derived(invoice, computeInvoice(invoice), profile), profile).map(
       (p) => p.message,
     );
   } catch (error) {
@@ -160,6 +164,24 @@ export function en16931Problems(invoice: Invoice): string[] {
       problems.push(`${where}.days must be a whole number of days, got ${d.days}.`);
     }
   }
+
+  // BR-FXEXT-08: a group that states its net states the sum of the lines below it.
+  const tree = lineTree(invoice.lines);
+  const { lineNets } = computeInvoice(invoice);
+  invoice.lines.forEach((line, i) => {
+    const net = line.totals?.net;
+    if (tree.kinds[i] !== "GROUP" || net === undefined) return;
+    const below = cents(
+      sum(
+        tree.children[i]!.filter((c) => tree.kinds[c] !== "INFORMATION").map((c) => lineNets[c]!),
+      ),
+    );
+    if (!equals(cents(net), below)) {
+      problems.push(
+        `lines[${i}] states the net ${toDecimalString(cents(net))}, the lines below it add up to ${toDecimalString(below)} (BR-FXEXT-08).`,
+      );
+    }
+  });
 
   return problems;
 }

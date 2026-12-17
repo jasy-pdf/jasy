@@ -24,7 +24,8 @@ export interface RenderZugferdOptions {
   labels?: Partial<InvoiceLabels>;
   /** FlateDecode-compress the PDF streams (default true). */
   compress?: boolean;
-  /** Conformance profile: `"en16931"` (ZUGFeRD, default) or the stricter German B2G `"xrechnung"`.
+  /** Conformance profile: `"en16931"` (ZUGFeRD, default), the stricter German B2G `"xrechnung"`, or
+   *  Factur-X `"extended"` (group lines, logistics charges, every Extended field).
    *  `"xrechnung"` pre-checks the mandatory B2G fields and throws a clear error if any are missing. */
   profile?: CiiProfile;
 }
@@ -56,9 +57,10 @@ export async function renderZugferd(
   const profile = options.profile ?? "en16931";
   // Rules that hold in every profile (BR-AE-3 / BR-IC-3) - the official validator would reject the
   // file anyway, so failing here names the missing field instead of returning a rule id later.
-  const universal = en16931Problems(invoice);
+  const universal = en16931Problems(invoice, profile === "extended" ? "extended" : "en16931");
   if (universal.length > 0 && profile !== "xrechnung") {
-    throw new Error(`Invoice is not EN 16931-ready:\n  - ${universal.join("\n  - ")}`);
+    const name = profile === "extended" ? "Factur-X Extended" : "EN 16931";
+    throw new Error(`Invoice is not ${name}-ready:\n  - ${universal.join("\n  - ")}`);
   }
   if (profile === "xrechnung") {
     // Catch the missing B2G-mandatory fields here, with guidance - not as a cryptic Schematron reject.
