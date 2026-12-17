@@ -56,13 +56,15 @@ export async function validateCommand(args: string[]): Promise<void> {
   }
   const pdfa: PdfaReport | null = read.isPdf ? checkPdfA3(bytes) : null;
 
-  // Full ISO 19005 (PDF/A) via veraPDF - only when installed; never blocks, just adds the official seal.
+  // Full ISO 19005 (PDF/A) via veraPDF - when installed; its verdict counts. A run that fails is
+  // said as such, never mistaken for "not installed".
   let vera: VeraReport | null = null;
+  let veraError: string | undefined;
   if (read.isPdf && findVerapdf()) {
     try {
       vera = runVeraPdf(resolve(base, file));
-    } catch {
-      vera = null;
+    } catch (error) {
+      veraError = error instanceof Error ? error.message : String(error);
     }
   }
 
@@ -73,11 +75,11 @@ export async function validateCommand(args: string[]): Promise<void> {
   if (!ok) process.exitCode = 1;
 
   if (json) {
-    console.log(JSON.stringify(toJson(file, read, rules, pdfa, vera, recognized, ok)));
+    console.log(JSON.stringify(toJson(file, read, rules, pdfa, vera, veraError, recognized, ok)));
     return;
   }
 
-  printReport(file, read, rules, pdfa, vera, recognized, ok, verbose);
+  printReport(file, read, rules, pdfa, vera, veraError, recognized, ok, verbose);
 }
 
 /** The machine-readable report (`--json`): the exact same data the printed report shows. */
@@ -87,6 +89,7 @@ function toJson(
   rules: ValidationReport | null,
   pdfa: PdfaReport | null,
   vera: VeraReport | null,
+  veraError: string | undefined,
   recognized: boolean,
   ok: boolean,
 ) {
@@ -95,6 +98,9 @@ function toJson(
     summary: describeInvoice(read.meta),
     recognized,
     valid: ok,
+    // false when a PDF was judged without veraPDF: then `valid` covers the rules and the PDF/A-3
+    // structure, not the full ISO 19005 check.
+    complete: !read.isPdf || vera !== null,
     businessRules: rules && {
       kind: rules.profile.startsWith("xrechnung") ? "XRechnung" : "EN 16931",
       profile: rules.profile,
@@ -118,7 +124,9 @@ function toJson(
             failedRules: vera.failedRules ?? vera.failures.length,
             failures: vera.failures,
           }
-        : { available: false }
+        : veraError
+          ? { available: true, error: veraError }
+          : { available: false }
       : null,
   };
 }
@@ -130,6 +138,7 @@ function printReport(
   rules: ValidationReport | null,
   pdfa: PdfaReport | null,
   vera: VeraReport | null,
+  veraError: string | undefined,
   recognized: boolean,
   ok: boolean,
   verbose: boolean,
@@ -179,6 +188,8 @@ function printReport(
     if (!vera.ok)
       for (const f of vera.failures)
         console.log(`    ${red("✗")} ISO clause ${f.clause}${dim(`  (${f.failedChecks} checks)`)}`);
+  } else if (veraError) {
+    console.log(`  ${label("PDF/A (veraPDF)")}${red(`✗ failed to run: ${veraError}`)}`);
   } else if (read.isPdf) {
     console.log(
       `  ${label("PDF/A (veraPDF)")}${dim("n/a - `jasy verapdf --install` for the full ISO check")}`,
@@ -189,5 +200,11 @@ function printReport(
     console.log(
       `\n  → ${red(bold("NOT A ZUGFeRD / XRECHNUNG INVOICE"))}  ${dim("(no EN 16931 data found)")}\n`,
     );
-  else console.log(`\n  → ${ok ? green(bold("VALID")) : red(bold("INVALID"))}\n`);
+  else if (ok && read.isPdf && !vera) {
+    // Valid as far as checked: the full ISO 19005 check is veraPDF's, and it did not run.
+    const why = veraError
+      ? "veraPDF failed to run, see above"
+      : "the full PDF/A check needs veraPDF: jasy verapdf --install";
+    console.log(`\n  → ${green(bold("VALID"))} ${dim(`as far as checked - ${why}`)}\n`);
+  } else console.log(`\n  → ${ok ? green(bold("VALID")) : red(bold("INVALID"))}\n`);
 }

@@ -55,8 +55,12 @@ jasy verapdf            # a doctor: is Java here? is veraPDF here? what to run i
 jasy verapdf --install  # downloads + installs it locally (the one requirement is a Java runtime)
 ```
 
-Once present, `jasy validate` adds the full ISO check automatically. It is never a gate - your own
-structural checks carry the everyday case.
+Once present, `jasy validate` runs it on every PDF, and its verdict counts: a veraPDF failure is
+INVALID. Without it, the verdict says so - `VALID as far as checked` - and `--json` reports
+`complete: false`: the rules and the PDF/A-3 structure were checked, ISO 19005 in full was not.
+
+The built-in structural checks read the parsed PDF, compressed object streams included - the way
+most producers other than jasy store a file.
 
 ## Under the hood
 
