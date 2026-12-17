@@ -24,8 +24,8 @@ npx @jasy/cli validate ./your-invoice.pdf
 </p>
 
 That `✓` runs the **same official KoSIT Schematron + veraPDF the big tools use** - the EN 16931 **and**
-the German XRechnung (BR-DE) rules, plus PDF/A-3. It exits non-zero when invalid, so it drops straight
-into CI. Your file, your terminal, in seconds.
+the German XRechnung (BR-DE) rules, the Factur-X rules for Minimum, Basic WL and Extended, plus PDF/A-3.
+It exits non-zero when invalid, so it drops straight into CI. Your file, your terminal, in seconds.
 
 > Java has **Mustang**. PHP has **horstoeko**. Python has **factur-x**.
 > Node had nothing. Now it has jasy.
@@ -64,8 +64,8 @@ most producers other than jasy store a file.
 
 ## Under the hood
 
-- **Schematron, local** - the official EN-16931 + XRechnung rules run via saxon-js (the real XSLT, in
-  pure JS). No upload, DSGVO-safe.
+- **Schematron, local** - the official EN-16931, XRechnung and Factur-X rules run via saxon-js (the real
+  XSLT, in pure JS). No upload, DSGVO-safe.
 - **Excel by hand** - the `.xlsx` is a ZIP we build ourselves, deflated with our own writer and CRC32.
 - **Reads multi-file PDFs** - pulls the right e-invoice XML out even when a tool embedded its own JSON too.
 - Generates with [`@jasy/e-invoice`](https://npmx.dev/@jasy/e-invoice) on the hand-rolled
