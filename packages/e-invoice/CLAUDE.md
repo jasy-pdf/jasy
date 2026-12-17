@@ -117,7 +117,9 @@ crashed. Output is `toDecimalString`, never `toFixed`
 **A group line is not billed.** In Factur-X Extended a line may belong to another (`parentId`); the line
 above states the SUM of its lines (GROUP), an INFORMATION line is shown and never billed. Only DETAIL
 lines (and lines without a kind) count in BT-106 and the VAT breakdown - counted the EN 16931 way, the
-group is billed twice, and EN 16931's rules call a valid Extended file invalid for exactly that.
+group is billed twice, and EN 16931's rules call a valid Extended file invalid for exactly that. A
+billed line may list its parts below it as INFORMATION (a set sold as one, FeRD X06); a billed line
+below a billed line is refused by `complete()`.
 `line-kind.ts` is the one place that knows the kinds; totals, writer, pre-flight and paper ask it. A
 logistics service charge (BG-X-42) is a document charge: in BT-108 and its VAT group.
 

@@ -1,7 +1,7 @@
 import { equals, fromNumber, isZero, subtract, toDecimalString, type Decimal } from "@jasy/decy";
 import { acAmount, hasPercentage } from "../allowance.ts";
 import type { ComputedInvoice } from "../compute.ts";
-import { lineIds, lineTree, parentCycle } from "../line-kind.ts";
+import { billed, lineIds, lineTree, parentCycle } from "../line-kind.ts";
 import { refuseRc1Fields } from "../migration.ts";
 import { refuseOutsideProfile } from "../register-check.ts";
 import type { GrossPrice, Invoice, LineAllowanceCharge, LineVat } from "../invoice.ts";
@@ -115,7 +115,17 @@ export function derived(invoice: Invoice, computed: ComputedInvoice, profile: Ci
   }
   const cycle = parentCycle(invoice.lines);
   if (cycle) throw new Error(cycle);
-  const { kinds } = lineTree(invoice.lines);
+  const { kinds, children } = lineTree(invoice.lines);
+  // A billed line bills its own price: a billed line below it would be charged a second time.
+  const twiceBilled = kinds.findIndex(
+    (k, i) => billed(k) && children[i]!.some((c) => billed(kinds[c])),
+  );
+  if (twiceBilled !== -1) {
+    const below = children[twiceBilled]!.find((c) => billed(kinds[c]));
+    throw new Error(
+      `lines[${twiceBilled}] is billed (${kinds[twiceBilled] ?? "DETAIL"}) and so is lines[${below}] below it - make lines[${twiceBilled}] a GROUP, or the lines below it INFORMATION.`,
+    );
+  }
   const statedGroups = invoice.totals?.vatBreakdown?.length ? invoice.totals.vatBreakdown : [];
 
   return {

@@ -138,6 +138,41 @@ describe("writing Factur-X Extended", () => {
     ]);
   });
 
+  it("a billed line may list its parts as information, never bill them again", () => {
+    const set = (kind: string) => ({
+      ...groupedInvoice,
+      lines: [
+        ...groupedInvoice.lines,
+        {
+          id: "4",
+          name: "Safety set",
+          quantity: 1,
+          unit: "H87",
+          netUnitPrice: 100,
+          vat: { category: "S" as const, ratePercent: 19 },
+          statusReasonCode: "DETAIL",
+        },
+        {
+          id: "4.1",
+          parentId: "4",
+          name: "Helmet",
+          quantity: 1,
+          unit: "H87",
+          netUnitPrice: 40,
+          vat: { category: "S" as const, ratePercent: 19 },
+          statusReasonCode: kind,
+        },
+      ],
+    });
+    // FeRD's own X06: a set billed once, its parts listed below it.
+    expect(() =>
+      toCII(set("INFORMATION"), computeInvoice(set("INFORMATION")), "extended"),
+    ).not.toThrow();
+    expect(() => toCII(set("DETAIL"), computeInvoice(set("DETAIL")), "extended")).toThrowError(
+      "lines[7] is billed (DETAIL) and so is lines[8] below it - make lines[7] a GROUP, or the lines below it INFORMATION.",
+    );
+  });
+
   it("is refused by name in EN 16931, and in UBL", () => {
     expect(() => toCII(groupedInvoice, computeInvoice(groupedInvoice), "en16931")).toThrowError(
       NotInProfileError,
