@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile } from "svelte/compiler";
 import type { Plugin } from "vite";
@@ -18,7 +18,8 @@ export interface JasyPluginOptions {
 // server. Not `.js`: that would read as a Svelte module (`*.svelte.js`) to it.
 const SUFFIX = ".jasy-pdf.mjs";
 const RENDERER = "@jasy/svelte/renderer";
-const ownDir = join(dirname(fileURLToPath(import.meta.url)), "..");
+// Our own modules (`dist`, or `src` in our tests): their imports of Svelte take the client runtime too.
+const ownDir = dirname(fileURLToPath(import.meta.url)) + sep;
 
 /**
  * `jasy()` in `vite.config`: compiles every `*.jasy.svelte` against the PDF renderer, in the browser
@@ -68,6 +69,13 @@ export function jasy(options: JasyPluginOptions = {}): Plugin {
         experimental: { customRenderer: () => RENDERER },
       });
       return { code: js.code, map: js.map };
+    },
+    // Vite knows the module by our id, not by the file that changed, so it would keep the old one.
+    hotUpdate({ file, modules }) {
+      if (!isPdfFile(file)) return;
+      const ours = [...(this.environment.moduleGraph.getModulesByFile(file + SUFFIX) ?? [])];
+      for (const m of ours) this.environment.moduleGraph.invalidateModule(m);
+      return [...modules, ...ours];
     },
   };
 }

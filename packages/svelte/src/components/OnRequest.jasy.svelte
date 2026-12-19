@@ -27,7 +27,7 @@
   } = $props();
 
   let asked: { info: T }[] = $state.raw([]);
-  const markers: JNode[] = [];
+  let host: JNode | null = null;
   let mounted = true;
   onDestroy(() => (mounted = false));
 
@@ -40,13 +40,15 @@
     }
     asked = [...asked, { info }];
     flushSync();
-    return childDescriptors(markers[asked.length - 1]!);
+    // Each request renders below the last one, so the newest rendering is the last marker.
+    const markers = host!.children.filter((c) => c.type === "rendered-on-request");
+    return childDescriptors(markers.at(-1)!);
   }
 </script>
 
-<svelte:element this={type} props={{ ...props, [callback]: request }}>
-  {#each asked as entry, i (entry)}
-    <rendered-on-request bind:this={markers[i]}>{@render render(entry.info)}</rendered-on-request>
+<svelte:element this={type} props={{ ...props, [callback]: request }} bind:this={host}>
+  {#each asked as entry (entry)}
+    <rendered-on-request>{@render render(entry.info)}</rendered-on-request>
   {/each}
   {@render children?.()}
 </svelte:element>
