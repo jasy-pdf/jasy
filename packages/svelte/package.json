@@ -42,6 +42,8 @@
     "build": "svelte-package -i src -o dist",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "prepack": "pnpm run build",
+    "play": "pnpm build && pnpm --dir playground dev",
+    "play:build": "pnpm build && pnpm --dir playground build",
     "test": "vitest run"
   },
   "devDependencies": {

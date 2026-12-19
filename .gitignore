@@ -31,3 +31,4 @@ packages/angular/schematics/**/*.js
 
 # SvelteKit / svelte-package working directory of @jasy/svelte.
 .svelte-kit/
+packages/svelte/playground/build/
