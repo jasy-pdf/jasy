@@ -28,3 +28,7 @@ packages/e-invoice/COVERAGE.md
 
 # @jasy/angular schematics, compiled next to their .cts source by its build.
 packages/angular/schematics/**/*.js
+
+# SvelteKit / svelte-package working directory of @jasy/svelte.
+.svelte-kit/
+packages/svelte/playground/build/

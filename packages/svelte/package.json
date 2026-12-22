@@ -1,0 +1,68 @@
+{
+  "name": "@jasy/svelte",
+  "version": "0.0.0",
+  "description": "Author PDFs as Svelte components - layout, pagination, fonts, forms - rendered in the browser or in SvelteKit. A thin Svelte custom renderer over @jasy/pdf.",
+  "keywords": [
+    "browser",
+    "declarative",
+    "invoice",
+    "jasy",
+    "pdf",
+    "pdf-generation",
+    "pdf-generator",
+    "renderer",
+    "svelte",
+    "sveltekit"
+  ],
+  "license": "MIT",
+  "author": "Florian Heuberger",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "svelte": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "svelte": "./dist/index.js",
+      "import": "./dist/index.js"
+    },
+    "./renderer": {
+      "types": "./dist/renderer.d.ts",
+      "import": "./dist/renderer.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "import": "./dist/vite.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "svelte-package -i src -o dist",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "prepack": "pnpm run build",
+    "play": "pnpm build && pnpm --dir playground dev",
+    "play:build": "pnpm build && pnpm --dir playground build",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@jasy/pdf": "workspace:*",
+    "@sveltejs/package": "^3.0.3",
+    "@types/node": "^25.9.3",
+    "svelte": "~5.61.1",
+    "svelte-check": "^4.8.1",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.4"
+  },
+  "peerDependencies": {
+    "@jasy/pdf": "workspace:^",
+    "svelte": "~5.61.0",
+    "vite": ">=6.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  }
+}
