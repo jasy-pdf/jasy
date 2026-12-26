@@ -70,9 +70,27 @@ describe("inflateBounded: zlib streams without the Adler-32 trailer", () => {
     const noise = new Uint8Array(6000).map((_, i) => (i * 2654435761) >>> 24);
     const full = zlibSync(noise, { level: 0 });
     expect(inflateBounded(noTrailer(full), 1024 * 1024)).toEqual(noise);
+    // Guards the first-attempt ceiling (Unzlib throws PdfStreamTooLargeError before hitting EOF).
     expect(() =>
       inflateBounded(noTrailer(zlibSync(new Uint8Array(48 * 1024 * 1024))), 1024 * 1024),
     ).toThrow(PdfStreamTooLargeError);
+  });
+
+  it("reads a trailerless stream ending 2 bytes past a 16 KiB slice boundary (code 6)", () => {
+    // 2-byte zlib header + 5-byte non-final stored block + 65529 payload bytes + 2-byte final block = 65538 bytes.
+    // The final push carries only 2 bytes, so fflate's Unzlib raises code 6 ("invalid zlib data") before inflating.
+    const payloadLen = 65529;
+    const buf = new Uint8Array(2 + 5 + payloadLen + 2);
+    buf[0] = 0x78;
+    buf[1] = 0x01;
+    buf[2] = 0x00;
+    buf[3] = payloadLen & 0xff;
+    buf[4] = (payloadLen >> 8) & 0xff;
+    buf[5] = ~payloadLen & 0xff;
+    buf[6] = (~payloadLen >> 8) & 0xff;
+    buf[buf.length - 2] = 0x03;
+    buf[buf.length - 1] = 0x00;
+    expect(inflateBounded(buf, 1024 * 1024)).toEqual(new Uint8Array(payloadLen));
   });
 
   it("also accepts a trailer cut to 1-3 bytes", () => {

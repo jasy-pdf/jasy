@@ -32,6 +32,12 @@ const MAX_DEFLATE_RATIO = 1032;
 const UNEXPECTED_EOF = 0;
 
 /**
+ * fflate's `FlateErrorCode.InvalidHeader` (6): `Unzlib.prototype.push` also raises this on `final` when fewer
+ * than 4 bytes remain in the current slice buffer (e.g. a trailerless stream ending 1-3 bytes past a slice edge).
+ */
+const INVALID_HEADER = 6;
+
+/**
  * Offset of the DEFLATE body inside a zlib stream, or -1 when `data` does not start with a plain zlib
  * header (RFC 1950: CM = 8, valid FCHECK, no preset dictionary).
  */
@@ -47,7 +53,7 @@ function zlibBodyOffset(data: Uint8Array): number {
  * Inflates a FlateDecode stream under a ceiling.
  *
  * Some producers (seen: PDFsharp-extended 1.3.0 embedding `factur-x.xml`) write a complete DEFLATE body but
- * omit the 4-byte Adler-32 trailer that closes a zlib stream. fflate then reports "unexpected EOF" even though
+ * omit the 4-byte Adler-32 trailer that closes a zlib stream. fflate then reports "unexpected EOF" (or "invalid zlib data", code 6, on short final slices) even though
  * every byte of the payload is present, and Acrobat, pdf.js and the ELSTER validator all accept the file. Only
  * that case is retried: with the zlib wrapper stripped, a stream whose DEFLATE body is itself cut short still
  * fails with the original error, and a corrupt DEFLATE body or an unsupported header is never forgiven.
@@ -57,7 +63,8 @@ export function inflateBounded(data: Uint8Array, limit: number): Uint8Array {
     return inflateWithin(data, limit, false);
   } catch (e) {
     const body = zlibBodyOffset(data);
-    if ((e as { code?: number }).code !== UNEXPECTED_EOF || body < 0) throw e;
+    const code = (e as { code?: number }).code;
+    if ((code !== UNEXPECTED_EOF && code !== INVALID_HEADER) || body < 0) throw e;
     try {
       return inflateWithin(data.subarray(body), limit, true);
     } catch (retry) {
