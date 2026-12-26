@@ -1,4 +1,4 @@
-import { Unzlib, unzlibSync } from "fflate";
+import { Inflate, Unzlib, inflateSync, unzlibSync } from "fflate";
 
 /**
  * Inflating with a ceiling, so a hostile or mistaken input cannot exhaust memory.
@@ -28,15 +28,62 @@ const INPUT_SLICE = 16 * 1024;
 /** DEFLATE's maximum expansion (a 258-byte match in its shortest encoding). A format property. */
 const MAX_DEFLATE_RATIO = 1032;
 
+/** fflate's error code for input that ends before the stream is complete (`FlateErrorCode.UnexpectedEOF`). */
+const UNEXPECTED_EOF = 0;
+
+/**
+ * fflate's `FlateErrorCode.InvalidHeader` (6): `Unzlib.prototype.push` also raises this on `final` when fewer
+ * than 4 bytes remain in the current slice buffer (e.g. a trailerless stream ending 1-3 bytes past a slice edge).
+ */
+const INVALID_HEADER = 6;
+
+/**
+ * Offset of the DEFLATE body inside a zlib stream, or -1 when `data` does not start with a plain zlib
+ * header (RFC 1950: CM = 8, valid FCHECK, no preset dictionary).
+ */
+function zlibBodyOffset(data: Uint8Array): number {
+  if (data.length < 2) return -1;
+  const cmf = data[0];
+  const flg = data[1];
+  if ((cmf & 0x0f) !== 8 || ((cmf << 8) | flg) % 31 !== 0 || (flg & 0x20) !== 0) return -1;
+  return 2;
+}
+
+/**
+ * Inflates a FlateDecode stream under a ceiling.
+ *
+ * Some producers (seen: PDFsharp-extended 1.3.0 embedding `factur-x.xml`) write a complete DEFLATE body but
+ * omit the 4-byte Adler-32 trailer that closes a zlib stream. fflate then reports "unexpected EOF" (or "invalid zlib data", code 6, on short final slices) even though
+ * every byte of the payload is present, and Acrobat, pdf.js and the ELSTER validator all accept the file. Only
+ * that case is retried: with the zlib wrapper stripped, a stream whose DEFLATE body is itself cut short still
+ * fails with the original error, and a corrupt DEFLATE body or an unsupported header is never forgiven.
+ */
 export function inflateBounded(data: Uint8Array, limit: number): Uint8Array {
+  try {
+    return inflateWithin(data, limit, false);
+  } catch (e) {
+    const body = zlibBodyOffset(data);
+    const code = (e as { code?: number }).code;
+    if ((code !== UNEXPECTED_EOF && code !== INVALID_HEADER) || body < 0) throw e;
+    try {
+      return inflateWithin(data.subarray(body), limit, true);
+    } catch (retry) {
+      // The body is truncated too: report the first error, which names the stream as a whole.
+      if ((retry as { code?: number }).code === UNEXPECTED_EOF) throw e;
+      throw retry;
+    }
+  }
+}
+
+function inflateWithin(data: Uint8Array, limit: number, raw: boolean): Uint8Array {
   // Too small to reach the ceiling even at maximum compression, so checking as it grows is pointless.
   // Nearly every stream in a real PDF lands here, which is why the guard costs nothing.
-  if (data.length <= limit / MAX_DEFLATE_RATIO) return unzlibSync(data);
+  if (data.length <= limit / MAX_DEFLATE_RATIO) return raw ? inflateSync(data) : unzlibSync(data);
 
   const parts: Uint8Array[] = [];
   let total = 0;
 
-  const inflater = new Unzlib();
+  const inflater = raw ? new Inflate() : new Unzlib();
   inflater.ondata = (chunk: Uint8Array) => {
     total += chunk.length;
     if (total > limit) {
