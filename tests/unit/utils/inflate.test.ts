@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { zlibSync } from "fflate";
+import { unzlibSync, zlibSync } from "fflate";
 import {
   DEFAULT_MAX_STREAM_SIZE,
   inflateBounded,
@@ -50,6 +50,56 @@ describe("inflateBounded", () => {
     // bounded, or the ceiling is decorative. A stream just under it must still come through whole.
     const justUnder = zlibSync(new Uint8Array(500 * 1024));
     expect(inflateBounded(justUnder, 1024 * 1024).length).toBe(500 * 1024);
+  });
+});
+
+describe("inflateBounded: zlib streams without the Adler-32 trailer", () => {
+  // Seen in the wild: PDFsharp-extended 1.3.0 embeds `factur-x.xml` as a complete DEFLATE body but leaves out
+  // the 4 trailer bytes. Acrobat and pdf.js read it; strict zlib (and fflate's unzlibSync) throw "unexpected EOF".
+  const text = new TextEncoder().encode("<rsm:CrossIndustryInvoice>".repeat(400));
+  const noTrailer = (full: Uint8Array) => full.subarray(0, full.length - 4);
+
+  it("reads a stream whose Adler-32 trailer is missing (small path)", () => {
+    const full = zlibSync(text);
+    expect(() => unzlibSync(noTrailer(full))).toThrow(); // the premise: strict decoding fails
+    expect(inflateBounded(noTrailer(full), DEFAULT_MAX_STREAM_SIZE)).toEqual(text);
+  });
+
+  it("reads it on the streamed path too, ceiling intact", () => {
+    // Incompressible input, so the compressed size is above limit / 1032 and the streamed branch runs.
+    const noise = new Uint8Array(6000).map((_, i) => (i * 2654435761) >>> 24);
+    const full = zlibSync(noise, { level: 0 });
+    expect(inflateBounded(noTrailer(full), 1024 * 1024)).toEqual(noise);
+    expect(() =>
+      inflateBounded(noTrailer(zlibSync(new Uint8Array(48 * 1024 * 1024))), 1024 * 1024),
+    ).toThrow(PdfStreamTooLargeError);
+  });
+
+  it("also accepts a trailer cut to 1-3 bytes", () => {
+    const full = zlibSync(text);
+    for (const cut of [1, 2, 3]) {
+      expect(inflateBounded(full.subarray(0, full.length - cut), DEFAULT_MAX_STREAM_SIZE)).toEqual(
+        text,
+      );
+    }
+  });
+
+  it("still rejects a stream whose DEFLATE body is truncated", () => {
+    const full = zlibSync(
+      new TextEncoder().encode(Array.from({ length: 2000 }, (_, i) => i).join(",")),
+    );
+    expect(() =>
+      inflateBounded(full.subarray(0, Math.floor(full.length / 2)), DEFAULT_MAX_STREAM_SIZE),
+    ).toThrow();
+  });
+
+  it("still rejects a corrupt DEFLATE body and a non-zlib header", () => {
+    const bad = zlibSync(text).slice();
+    bad.fill(0xff, 2, 40);
+    expect(() => inflateBounded(bad, DEFAULT_MAX_STREAM_SIZE)).toThrow();
+    expect(() =>
+      inflateBounded(new Uint8Array([0x00, 0x01, 0x02, 0x03]), DEFAULT_MAX_STREAM_SIZE),
+    ).toThrow();
   });
 });
 
